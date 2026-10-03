@@ -1,0 +1,765 @@
+<sdf version='1.12'>
+  <model name='Dog Final Final.SLDASM'>
+    <self_collide>false</self_collide>
+    <link name='base_link'>
+      <inertial>
+        <pose>0.046783 -0.002231 -0.000495 0 0 0</pose>
+        <mass>0.400</mass>
+        <inertia>
+          <ixx>0.00031</ixx>
+          <ixy>-1.05e-06</ixy>
+          <ixz>-7.4e-06</ixz>
+          <iyy>0.00090</iyy>
+          <iyz>7.6e-08</iyz>
+          <izz>0.00063</izz>
+        </inertia>
+      </inertial>
+      <collision name='base_link_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/base_link.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='base_link_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/base_link.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='left_back_1' type='revolute'>
+      <pose relative_to='base_link'>0.1065 -0.0011019000000000001 0.047237000000000001 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link3</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link3'>
+      <pose relative_to='left_back_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.014460000000000001 0.0039380999999999999 0.0066220999999999997 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.5850999999999998e-07</ixx>
+          <ixy>-1.4753e-07</ixy>
+          <ixz>-6.0645999999999998e-12</ixz>
+          <iyy>8.5130999999999996e-07</iyy>
+          <iyz>-2.9842000000000001e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link3_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link3.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link3_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link3.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='left_back_2' type='revolute'>
+      <pose relative_to='base_link'>0.1187 -0.0011019000000000001 0.047237000000000001 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link4</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link4'>
+      <pose relative_to='left_back_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.014421 -0.0025619000000000002 0.0066217999999999997 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.5837000000000003e-07</ixx>
+          <ixy>-1.5622000000000001e-07</ixy>
+          <ixz>-6.4219000000000003e-12</ixz>
+          <iyy>8.5143999999999995e-07</iyy>
+          <iyz>-2.9836000000000002e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link4_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link4.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link4_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link4.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='left_front_1' type='revolute'>
+      <pose relative_to='base_link'>-0.023900000000000001 -0.0011019000000000001 0.047237000000000001 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link1</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link1'>
+      <pose relative_to='left_front_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.014286999999999999 -0.0012555999999999999 0.0066217999999999997 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.483e-07</ixx>
+          <ixy>1.6386000000000001e-07</ixy>
+          <ixz>6.7357000000000001e-12</ixz>
+          <iyy>8.6150999999999999e-07</iyy>
+          <iyz>-2.9421999999999998e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link1_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link1.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link1_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link1.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='left_front_2' type='revolute'>
+      <pose relative_to='base_link'>-0.0117 -0.0011019000000000001 0.047237000000000001 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link2</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link2'>
+      <pose relative_to='left_front_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.014079 0.0073264999999999997 0.0066222 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.5376000000000005e-07</ixx>
+          <ixy>1.2590000000000001e-07</ixy>
+          <ixz>5.1753999999999999e-12</ixz>
+          <iyy>8.5606e-07</iyy>
+          <iyz>-2.9647000000000002e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link2_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link2.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link2_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link2.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='right_back_1' type='revolute'>
+      <pose relative_to='base_link'>0.1065 -0.0011019000000000001 -0.047232999999999997 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link7</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link7'>
+      <pose relative_to='right_back_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.014411 0.0018435000000000001 -0.0066220000000000003 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.6191000000000002e-07</ixx>
+          <ixy>-1.6068999999999999e-07</ixy>
+          <ixz>6.6054999999999997e-12</ixz>
+          <iyy>8.4791000000000003e-07</iyy>
+          <iyz>2.9982e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link7_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link7.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link7_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link7.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='right_back_2' type='revolute'>
+      <pose relative_to='base_link'>0.1187 -0.0011019000000000001 -0.047232999999999997 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link8</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link8'>
+      <pose relative_to='right_back_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.014504 -0.0043671999999999999 -0.0066217000000000003 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.6186999999999998e-07</ixx>
+          <ixy>-1.4476000000000001e-07</ixy>
+          <ixz>5.9504999999999997e-12</ixz>
+          <iyy>8.4794999999999997e-07</iyy>
+          <iyz>2.9980000000000003e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link8_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link8.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link8_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link8.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='right_front_1' type='revolute'>
+      <pose relative_to='base_link'>-0.023900000000000001 -0.0011019000000000001 -0.047232999999999997 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link5</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link5'>
+      <pose relative_to='right_front_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.014246 0.00070109000000000002 -0.0066219 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.7942000000000003e-07</ixx>
+          <ixy>1.7547e-07</ixy>
+          <ixz>-7.2128999999999997e-12</ixz>
+          <iyy>8.3040000000000002e-07</iyy>
+          <iyz>3.0701999999999999e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link5_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link5.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link5_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link5.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+    <joint name='right_front_2' type='revolute'>
+      <pose relative_to='base_link'>-0.0117 -0.0011019000000000001 -0.047232999999999997 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>link6</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.1415899999999999</lower>
+          <upper>3.1415899999999999</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link6'>
+      <pose relative_to='right_front_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.014664 0.0061393000000000003 -0.0066220999999999997 0 0 0</pose>
+        <mass>0.0125</mass>
+        <inertia>
+          <ixx>7.7715000000000005e-07</ixx>
+          <ixy>1.3238e-07</ixy>
+          <ixz>-5.4415999999999998e-12</ixz>
+          <iyy>8.3266000000000005e-07</iyy>
+          <iyz>3.0608e-11</iyz>
+          <izz>1.5772999999999999e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link6_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link6.STL</uri>
+          </mesh>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>1.5</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>100000.0</kp>
+              <kd>100.0</kd>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
+      </collision>
+      <visual name='link6_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final Final.SLDASM/meshes/link6.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1.0</ambient>
+          <diffuse>0.15 0.15 0.15 1.0</diffuse>
+          <specular>0.4 0.4 0.4 1.0</specular>
+        </material>
+      </visual>
+    </link>
+
+    <!-- Joint State Publisher Plugin -->
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>/dog_robot/joint_states</topic>
+    </plugin>
+
+    <!-- Joint Position Controllers for all 8 Actuated Joints -->
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_front_1</joint_name>
+      <topic>/dog_robot/left_front_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_front_2</joint_name>
+      <topic>/dog_robot/left_front_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_back_1</joint_name>
+      <topic>/dog_robot/left_back_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_back_2</joint_name>
+      <topic>/dog_robot/left_back_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_front_1</joint_name>
+      <topic>/dog_robot/right_front_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_front_2</joint_name>
+      <topic>/dog_robot/right_front_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_back_1</joint_name>
+      <topic>/dog_robot/right_back_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_back_2</joint_name>
+      <topic>/dog_robot/right_back_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+  </model>
+</sdf>

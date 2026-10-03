@@ -1,0 +1,350 @@
+<?xml version="1.0" ?>
+<sdf version="1.10">
+    <world name="quadruped_world">
+        <!-- Bullet Featherstone physics: avoids DART/ODE-LCP singular-matrix crashes
+             that occur with many simultaneous small-link contact constraints. -->
+        <physics name="1ms" type="bullet">
+            <max_step_size>0.001</max_step_size>
+            <real_time_factor>1.0</real_time_factor>
+            <bullet>
+                <solver>
+                    <iters>50</iters>
+                    <sor>1.0</sor>
+                </solver>
+                <constraints>
+                    <cfm>1e-5</cfm>
+                    <erp>0.2</erp>
+                    <contact_surface_layer>0.001</contact_surface_layer>
+                </constraints>
+            </bullet>
+        </physics>
+
+        <!-- Core World Plugins -->
+        <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"></plugin>
+        <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"></plugin>
+        <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"></plugin>
+
+        <!-- Directional World Light (avoid conflict with Gazebo default 'sun') -->
+        <light type="directional" name="world_light">
+            <cast_shadows>true</cast_shadows>
+            <pose>0 0 10 0 0 0</pose>
+            <diffuse>0.9 0.9 0.9 1</diffuse>
+            <specular>0.3 0.3 0.3 1</specular>
+            <attenuation>
+                <range>1000</range>
+                <constant>0.9</constant>
+                <linear>0.01</linear>
+                <quadratic>0.001</quadratic>
+            </attenuation>
+            <direction>-0.5 0.1 -0.9</direction>
+        </light>
+
+        <!-- Ground Plane with High Traction Surface Friction -->
+        <model name="ground_plane">
+            <static>true</static>
+            <link name="link">
+                <collision name="collision">
+                    <geometry><plane><normal>0 0 1</normal></plane></geometry>
+                    <surface>
+                        <friction>
+                            <ode><mu>1.5</mu><mu2>1.5</mu2><slip1>0.0</slip1><slip2>0.0</slip2></ode>
+                            <torsional><coefficient>1.5</coefficient></torsional>
+                        </friction>
+                    </surface>
+                </collision>
+                <visual name="visual">
+                    <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+                    <material>
+                        <ambient>0.2 0.25 0.3 1</ambient>
+                        <diffuse>0.3 0.35 0.4 1</diffuse>
+                        <specular>0.1 0.1 0.1 1</specular>
+                    </material>
+                </visual>
+            </link>
+        </model>
+
+        <!-- ======================================================================== -->
+        <!-- Q8 Quadruped Robot (4x 5-bar planar linkage legs)                        -->
+        <!--                                                                           -->
+        <!-- Kinematic tree per leg (no closed loop in SDF - DART compatible):        -->
+        <!--   base_link                                                               -->
+        <!--   ├── rear_upper_link  [fl_rear_hip_joint]    Motor 1 (actuated)         -->
+        <!--   │   └── rear_lower_link  [fl_rear_knee_joint]  Ball bearing D (passive)-->
+        <!--   │       └── front_lower_link  [fl_foot_joint]  Ball bearing C (active) -->
+        <!--   └── front_upper_link  [fl_front_hip_joint]  Motor 2 (actuated visual)  -->
+        <!--                                                                           -->
+        <!-- fl_foot_joint at C is IK-commanded, eliminating the C joint glitch.      -->
+        <!-- ======================================================================== -->
+        <model name="q8_quadruped">
+            <pose>0 0 0.055 0 0 0</pose>
+            <static>false</static>
+            <self_collide>false</self_collide>
+
+            <!-- Joint State Publisher (attached to model, not world) -->
+            <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher"></plugin>
+
+            <!-- ==================== CHASSIS ==================== -->
+            <link name="base_link">
+                <inertial>
+                    <mass>0.350</mass>
+                    <inertia><ixx>0.0003</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.0008</iyy><iyz>0</iyz><izz>0.0009</izz></inertia>
+                </inertial>
+                <collision name="chassis_col">
+                    <geometry><box><size>0.120 0.036 0.016</size></box></geometry>
+                </collision>
+                <visual name="chassis_vis">
+                    <geometry><box><size>0.120 0.036 0.016</size></box></geometry>
+                    <material><ambient>0.12 0.16 0.24 1</ambient><diffuse>0.18 0.24 0.36 1</diffuse><specular>0.5 0.5 0.5 1</specular></material>
+                </visual>
+                <visual name="front_indicator">
+                    <pose>0.050 0 0.009 0 0 0</pose>
+                    <geometry><box><size>0.015 0.020 0.002</size></box></geometry>
+                    <material><ambient>0 0.8 0.4 1</ambient><diffuse>0 0.9 0.45 1</diffuse></material>
+                </visual>
+                <!-- Motor stators (visual hubs for all 8 hip motors) -->
+                <visual name="fl_rear_m"><pose>0.02825 0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+                <visual name="fl_front_m"><pose>0.04775 0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.2 0.5 0.9 1</ambient><diffuse>0.2 0.5 0.95 1</diffuse></material></visual>
+                <visual name="fr_rear_m"><pose>0.02825 -0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+                <visual name="fr_front_m"><pose>0.04775 -0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.2 0.5 0.9 1</ambient><diffuse>0.2 0.5 0.95 1</diffuse></material></visual>
+                <visual name="rl_rear_m"><pose>-0.04775 0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+                <visual name="rl_front_m"><pose>-0.02825 0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.2 0.5 0.9 1</ambient><diffuse>0.2 0.5 0.95 1</diffuse></material></visual>
+                <visual name="rr_rear_m"><pose>-0.04775 -0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+                <visual name="rr_front_m"><pose>-0.02825 -0.024 0 1.5708 0 0</pose><geometry><cylinder><radius>0.007</radius><length>0.006</length></cylinder></geometry><material><ambient>0.2 0.5 0.9 1</ambient><diffuse>0.2 0.5 0.95 1</diffuse></material></visual>
+            </link>
+
+            <!-- ===================================================================== -->
+            <!-- FRONT-LEFT LEG (FL) – Plane Y = +0.024 m                             -->
+            <!-- ===================================================================== -->
+
+            <!-- FL Rear Upper Crank: Motor 1 rigid output, knee D bearing at tip -->
+            <link name="fl_rear_upper_link">
+                <pose relative_to="base_link">0.02825 0.026 0 0 2.260 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="fl_ru_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="fl_ru_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.98 0.45 0.1 1</diffuse></material></visual>
+                <visual name="fl_d_bearing"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <!-- FL Front Upper Crank: Motor 2 rigid output (visual tracking of B_elbow) -->
+            <link name="fl_front_upper_link">
+                <pose relative_to="base_link">0.04775 0.022 0 0 0.881 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="fl_fu_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="fl_fu_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.15 0.45 0.9 1</ambient><diffuse>0.2 0.5 0.98 1</diffuse></material></visual>
+                <visual name="fl_b_bearing_tip"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+
+            <!-- FL Rear Lower Coupler: ball bearing at D (proximal) and foot C (distal)
+                 FOOT CONTACT SPHERE IS HERE at the tip (C point, 0.040 m along link) -->
+            <link name="fl_rear_lower_link">
+                <pose relative_to="fl_rear_upper_link">0.025 0 0 0 -1.385 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <collision name="fl_rl_col"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry></collision>
+                <visual name="fl_rl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.98 0.55 0.2 1</ambient><diffuse>0.98 0.6 0.25 1</diffuse></material></visual>
+                <!-- Foot Contact Sphere at C (tip) with high ground friction -->
+                <collision name="fl_foot_col">
+                    <pose>0.040 -0.002 0 0 0 0</pose>
+                    <geometry><sphere><radius>0.005</radius></sphere></geometry>
+                    <surface>
+                        <friction>
+                            <ode><mu>1.5</mu><mu2>1.5</mu2><slip1>0.0</slip1><slip2>0.0</slip2></ode>
+                            <torsional><coefficient>1.5</coefficient></torsional>
+                        </friction>
+                    </surface>
+                </collision>
+                <visual name="fl_foot_vis"><pose>0.040 -0.002 0 0 0 0</pose><geometry><sphere><radius>0.005</radius></sphere></geometry><material><ambient>0.1 0.8 0.4 1</ambient><diffuse>0.1 0.85 0.45 1</diffuse></material></visual>
+                <!-- C bearing hub -->
+                <visual name="fl_c_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+
+            <!-- FL Front Lower Coupler: child of rear_lower_link at C (ball bearing fl_foot_joint)
+                 Extends FROM C toward elbow B. No foot sphere here. -->
+            <!-- FL Front Lower Coupler: VISUAL ONLY — no collision needed.
+                 This coupler extends from C toward B_elbow and stays above ground.
+                 Collision removed to prevent degenerate LCP constraint matrices. -->
+            <link name="fl_front_lower_link">
+                <pose relative_to="fl_rear_lower_link">0.040 0 0 0 -1.712 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <visual name="fl_fl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.25 0.6 0.98 1</ambient><diffuse>0.3 0.65 1 1</diffuse></material></visual>
+                <visual name="fl_b_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+
+            <!-- FL Hip Joints (Actuated by Motors) -->
+            <joint name="fl_rear_hip_joint" type="revolute">
+                <pose relative_to="base_link">0.02825 0.026 0 0 0 0</pose>
+                <parent>base_link</parent><child>fl_rear_upper_link</child>
+                <axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis>
+            </joint>
+            <joint name="fl_front_hip_joint" type="revolute">
+                <pose relative_to="base_link">0.04775 0.022 0 0 0 0</pose>
+                <parent>base_link</parent><child>fl_front_upper_link</child>
+                <axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis>
+            </joint>
+            <!-- FL Rear Knee: passive ball bearing at D -->
+            <joint name="fl_rear_knee_joint" type="revolute">
+                <pose relative_to="fl_rear_upper_link">0.025 0 0 0 0 0</pose>
+                <parent>fl_rear_upper_link</parent><child>fl_rear_lower_link</child>
+                <axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis>
+            </joint>
+            <!-- FL Foot Joint: active ball bearing at C between rear_lower and front_lower
+                 Commanded by IK-derived foot angle. Eliminates C joint glitch. -->
+            <joint name="fl_foot_joint" type="revolute">
+                <pose relative_to="fl_rear_lower_link">0.040 0 0 0 0 0</pose>
+                <parent>fl_rear_lower_link</parent><child>fl_front_lower_link</child>
+                <axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis>
+            </joint>
+
+            <!-- FL Motor Controllers -->
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+                <joint_name>fl_rear_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>2.260</initial_position><topic>/q8_robot/fl_rear_hip/cmd_pos</topic>
+            </plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+                <joint_name>fl_front_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>0.881</initial_position><topic>/q8_robot/fl_front_hip/cmd_pos</topic>
+            </plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+                <joint_name>fl_foot_joint</joint_name><p_gain>4.0</p_gain><d_gain>0.15</d_gain><initial_position>-1.712</initial_position><topic>/q8_robot/fl_foot/cmd_pos</topic>
+            </plugin>
+
+            <!-- ===================================================================== -->
+            <!-- FRONT-RIGHT LEG (FR) – Plane Y = -0.024 m                            -->
+            <!-- ===================================================================== -->
+
+            <link name="fr_rear_upper_link">
+                <pose relative_to="base_link">0.02825 -0.026 0 0 2.260 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="fr_ru_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="fr_ru_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.98 0.45 0.1 1</diffuse></material></visual>
+                <visual name="fr_d_bearing"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="fr_front_upper_link">
+                <pose relative_to="base_link">0.04775 -0.022 0 0 0.881 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="fr_fu_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="fr_fu_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.15 0.45 0.9 1</ambient><diffuse>0.2 0.5 0.98 1</diffuse></material></visual>
+                <visual name="fr_b_bearing_tip"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="fr_rear_lower_link">
+                <pose relative_to="fr_rear_upper_link">0.025 0 0 0 -1.385 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <collision name="fr_rl_col"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry></collision>
+                <visual name="fr_rl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.98 0.55 0.2 1</ambient><diffuse>0.98 0.6 0.25 1</diffuse></material></visual>
+                <collision name="fr_foot_col">
+                    <pose>0.040 0.002 0 0 0 0</pose>
+                    <geometry><sphere><radius>0.005</radius></sphere></geometry>
+                    <surface><friction><ode><mu>1.5</mu><mu2>1.5</mu2><slip1>0.0</slip1><slip2>0.0</slip2></ode><torsional><coefficient>1.5</coefficient></torsional></friction></surface>
+                </collision>
+                <visual name="fr_foot_vis"><pose>0.040 0.002 0 0 0 0</pose><geometry><sphere><radius>0.005</radius></sphere></geometry><material><ambient>0.1 0.8 0.4 1</ambient><diffuse>0.1 0.85 0.45 1</diffuse></material></visual>
+                <visual name="fr_c_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="fr_front_lower_link">
+                <pose relative_to="fr_rear_lower_link">0.040 0 0 0 -1.712 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <visual name="fr_fl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.25 0.6 0.98 1</ambient><diffuse>0.3 0.65 1 1</diffuse></material></visual>
+                <visual name="fr_b_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+
+            <joint name="fr_rear_hip_joint" type="revolute"><pose relative_to="base_link">0.02825 -0.026 0 0 0 0</pose><parent>base_link</parent><child>fr_rear_upper_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis></joint>
+            <joint name="fr_front_hip_joint" type="revolute"><pose relative_to="base_link">0.04775 -0.022 0 0 0 0</pose><parent>base_link</parent><child>fr_front_upper_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis></joint>
+            <joint name="fr_rear_knee_joint" type="revolute"><pose relative_to="fr_rear_upper_link">0.025 0 0 0 0 0</pose><parent>fr_rear_upper_link</parent><child>fr_rear_lower_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis></joint>
+            <joint name="fr_foot_joint" type="revolute"><pose relative_to="fr_rear_lower_link">0.040 0 0 0 0 0</pose><parent>fr_rear_lower_link</parent><child>fr_front_lower_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis></joint>
+
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>fr_rear_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>2.260</initial_position><topic>/q8_robot/fr_rear_hip/cmd_pos</topic></plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>fr_front_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>0.881</initial_position><topic>/q8_robot/fr_front_hip/cmd_pos</topic></plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>fr_foot_joint</joint_name><p_gain>4.0</p_gain><d_gain>0.15</d_gain><initial_position>-1.712</initial_position><topic>/q8_robot/fr_foot/cmd_pos</topic></plugin>
+
+            <!-- ===================================================================== -->
+            <!-- REAR-LEFT LEG (RL) – Plane Y = +0.024 m                              -->
+            <!-- ===================================================================== -->
+
+            <link name="rl_rear_upper_link">
+                <pose relative_to="base_link">-0.04775 0.026 0 0 2.260 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="rl_ru_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="rl_ru_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.98 0.45 0.1 1</diffuse></material></visual>
+                <visual name="rl_d_bearing"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="rl_front_upper_link">
+                <pose relative_to="base_link">-0.02825 0.022 0 0 0.881 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="rl_fu_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="rl_fu_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.15 0.45 0.9 1</ambient><diffuse>0.2 0.5 0.98 1</diffuse></material></visual>
+                <visual name="rl_b_bearing_tip"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="rl_rear_lower_link">
+                <pose relative_to="rl_rear_upper_link">0.025 0 0 0 -1.385 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <collision name="rl_rl_col"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry></collision>
+                <visual name="rl_rl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.98 0.55 0.2 1</ambient><diffuse>0.98 0.6 0.25 1</diffuse></material></visual>
+                <collision name="rl_foot_col">
+                    <pose>0.040 -0.002 0 0 0 0</pose>
+                    <geometry><sphere><radius>0.005</radius></sphere></geometry>
+                    <surface><friction><ode><mu>1.5</mu><mu2>1.5</mu2><slip1>0.0</slip1><slip2>0.0</slip2></ode><torsional><coefficient>1.5</coefficient></torsional></friction></surface>
+                </collision>
+                <visual name="rl_foot_vis"><pose>0.040 -0.002 0 0 0 0</pose><geometry><sphere><radius>0.005</radius></sphere></geometry><material><ambient>0.1 0.8 0.4 1</ambient><diffuse>0.1 0.85 0.45 1</diffuse></material></visual>
+                <visual name="rl_c_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="rl_front_lower_link">
+                <pose relative_to="rl_rear_lower_link">0.040 0 0 0 -1.712 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <visual name="rl_fl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.25 0.6 0.98 1</ambient><diffuse>0.3 0.65 1 1</diffuse></material></visual>
+                <visual name="rl_b_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+
+            <joint name="rl_rear_hip_joint" type="revolute"><pose relative_to="base_link">-0.04775 0.026 0 0 0 0</pose><parent>base_link</parent><child>rl_rear_upper_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis></joint>
+            <joint name="rl_front_hip_joint" type="revolute"><pose relative_to="base_link">-0.02825 0.022 0 0 0 0</pose><parent>base_link</parent><child>rl_front_upper_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis></joint>
+            <joint name="rl_rear_knee_joint" type="revolute"><pose relative_to="rl_rear_upper_link">0.025 0 0 0 0 0</pose><parent>rl_rear_upper_link</parent><child>rl_rear_lower_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis></joint>
+            <joint name="rl_foot_joint" type="revolute"><pose relative_to="rl_rear_lower_link">0.040 0 0 0 0 0</pose><parent>rl_rear_lower_link</parent><child>rl_front_lower_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis></joint>
+
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>rl_rear_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>2.260</initial_position><topic>/q8_robot/rl_rear_hip/cmd_pos</topic></plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>rl_front_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>0.881</initial_position><topic>/q8_robot/rl_front_hip/cmd_pos</topic></plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>rl_foot_joint</joint_name><p_gain>4.0</p_gain><d_gain>0.15</d_gain><initial_position>-1.712</initial_position><topic>/q8_robot/rl_foot/cmd_pos</topic></plugin>
+
+            <!-- ===================================================================== -->
+            <!-- REAR-RIGHT LEG (RR) – Plane Y = -0.024 m                             -->
+            <!-- ===================================================================== -->
+
+            <link name="rr_rear_upper_link">
+                <pose relative_to="base_link">-0.04775 -0.026 0 0 2.260 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="rr_ru_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="rr_ru_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.98 0.45 0.1 1</diffuse></material></visual>
+                <visual name="rr_d_bearing"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="rr_front_upper_link">
+                <pose relative_to="base_link">-0.02825 -0.022 0 0 0.881 0</pose>
+                <inertial><pose>0.0125 0 0 0 0 0</pose><mass>0.012</mass><inertia><ixx>1e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz></inertia></inertial>
+                <collision name="rr_fu_col"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry></collision>
+                <visual name="rr_fu_vis"><pose>0.0125 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.0035</radius><length>0.025</length></cylinder></geometry><material><ambient>0.15 0.45 0.9 1</ambient><diffuse>0.2 0.5 0.98 1</diffuse></material></visual>
+                <visual name="rr_b_bearing_tip"><pose>0.025 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="rr_rear_lower_link">
+                <pose relative_to="rr_rear_upper_link">0.025 0 0 0 -1.385 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <collision name="rr_rl_col"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry></collision>
+                <visual name="rr_rl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.98 0.55 0.2 1</ambient><diffuse>0.98 0.6 0.25 1</diffuse></material></visual>
+                <collision name="rr_foot_col">
+                    <pose>0.040 0.002 0 0 0 0</pose>
+                    <geometry><sphere><radius>0.005</radius></sphere></geometry>
+                    <surface><friction><ode><mu>1.5</mu><mu2>1.5</mu2><slip1>0.0</slip1><slip2>0.0</slip2></ode><torsional><coefficient>1.5</coefficient></torsional></friction></surface>
+                </collision>
+                <visual name="rr_foot_vis"><pose>0.040 0.002 0 0 0 0</pose><geometry><sphere><radius>0.005</radius></sphere></geometry><material><ambient>0.1 0.8 0.4 1</ambient><diffuse>0.1 0.85 0.45 1</diffuse></material></visual>
+                <visual name="rr_c_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+            <link name="rr_front_lower_link">
+                <pose relative_to="rr_rear_lower_link">0.040 0 0 0 -1.712 0</pose>
+                <inertial><pose>0.020 0 0 0 0 0</pose><mass>0.015</mass><inertia><ixx>1e-6</ixx><iyy>4e-6</iyy><izz>4e-6</izz></inertia></inertial>
+                <visual name="rr_fl_vis"><pose>0.020 0 0 0 1.5708 0</pose><geometry><cylinder><radius>0.003</radius><length>0.040</length></cylinder></geometry><material><ambient>0.25 0.6 0.98 1</ambient><diffuse>0.3 0.65 1 1</diffuse></material></visual>
+                <visual name="rr_b_bearing"><pose>0.040 0 0 1.5708 0 0</pose><geometry><cylinder><radius>0.0045</radius><length>0.004</length></cylinder></geometry><material><ambient>0.8 0.8 0.85 1</ambient><diffuse>0.9 0.9 0.95 1</diffuse></material></visual>
+            </link>
+
+            <joint name="rr_rear_hip_joint" type="revolute"><pose relative_to="base_link">-0.04775 -0.026 0 0 0 0</pose><parent>base_link</parent><child>rr_rear_upper_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis></joint>
+            <joint name="rr_front_hip_joint" type="revolute"><pose relative_to="base_link">-0.02825 -0.022 0 0 0 0</pose><parent>base_link</parent><child>rr_front_upper_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper><effort>2.0</effort><velocity>15.0</velocity></limit><dynamics><damping>0.002</damping><friction>0.0001</friction></dynamics></axis></joint>
+            <joint name="rr_rear_knee_joint" type="revolute"><pose relative_to="rr_rear_upper_link">0.025 0 0 0 0 0</pose><parent>rr_rear_upper_link</parent><child>rr_rear_lower_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis></joint>
+            <joint name="rr_foot_joint" type="revolute"><pose relative_to="rr_rear_lower_link">0.040 0 0 0 0 0</pose><parent>rr_rear_lower_link</parent><child>rr_front_lower_link</child><axis><xyz>0 1 0</xyz><limit><lower>-3.14</lower><upper>3.14</upper></limit><dynamics><damping>0.005</damping><friction>0.001</friction></dynamics></axis></joint>
+
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>rr_rear_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>2.260</initial_position><topic>/q8_robot/rr_rear_hip/cmd_pos</topic></plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>rr_front_hip_joint</joint_name><p_gain>5.0</p_gain><d_gain>0.2</d_gain><initial_position>0.881</initial_position><topic>/q8_robot/rr_front_hip/cmd_pos</topic></plugin>
+            <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController"><joint_name>rr_foot_joint</joint_name><p_gain>4.0</p_gain><d_gain>0.15</d_gain><initial_position>-1.712</initial_position><topic>/q8_robot/rr_foot/cmd_pos</topic></plugin>
+
+        </model>
+    </world>
+</sdf>

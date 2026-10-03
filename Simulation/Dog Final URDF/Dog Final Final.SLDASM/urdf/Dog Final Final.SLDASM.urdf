@@ -1,0 +1,257 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="Dog Final Final.SLDASM">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0.046783 -0.0022306 -0.00049525" rpy="0 0 0" />
+      <mass value="0.400" />
+      <inertia ixx="0.00031" ixy="-1.7971E-07" ixz="-1.2583E-06" iyy="0.00090" iyz="1.2963E-08" izz="0.00063" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/base_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link1">
+    <inertial>
+      <origin xyz="-0.014287 -0.0012556 0.0066218" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.483E-07" ixy="1.6386E-07" ixz="6.7357E-12" iyy="8.6151E-07" iyz="-2.9422E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link1.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_front_1" type="revolute">
+    <origin xyz="-0.0239 -0.0011019 0.047237" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link1" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+  <link name="link2">
+    <inertial>
+      <origin xyz="0.014079 0.0073265 0.0066222" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.5376E-07" ixy="1.259E-07" ixz="5.1754E-12" iyy="8.5606E-07" iyz="-2.9647E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link2.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_front_2" type="revolute">
+    <origin xyz="-0.0117 -0.0011019 0.047237" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link2" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+  <link name="link3">
+    <inertial>
+      <origin xyz="-0.01446 0.0039381 0.0066221" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.5851E-07" ixy="-1.4753E-07" ixz="-6.0646E-12" iyy="8.5131E-07" iyz="-2.9842E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link3.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_back_1" type="revolute">
+    <origin xyz="0.1065 -0.0011019 0.047237" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link3" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+  <link name="link4">
+    <inertial>
+      <origin xyz="0.014421 -0.0025619 0.0066218" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.5837E-07" ixy="-1.5622E-07" ixz="-6.4219E-12" iyy="8.5144E-07" iyz="-2.9836E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link4.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_back_2" type="revolute">
+    <origin xyz="0.1187 -0.0011019 0.047237" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link4" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+  <link name="link5">
+    <inertial>
+      <origin xyz="-0.014246 0.00070109 -0.0066219" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.7942E-07" ixy="1.7547E-07" ixz="-7.2129E-12" iyy="8.304E-07" iyz="3.0702E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link5.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_front_1" type="revolute">
+    <origin xyz="-0.0239 -0.0011019 -0.047233" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link5" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+  <link name="link6">
+    <inertial>
+      <origin xyz="0.014664 0.0061393 -0.0066221" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.7715E-07" ixy="1.3238E-07" ixz="-5.4416E-12" iyy="8.3266E-07" iyz="3.0608E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link6.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_front_2" type="revolute">
+    <origin xyz="-0.0117 -0.0011019 -0.047233" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link6" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+  <link name="link7">
+    <inertial>
+      <origin xyz="-0.014411 0.0018435 -0.006622" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.6191E-07" ixy="-1.6069E-07" ixz="6.6055E-12" iyy="8.4791E-07" iyz="2.9982E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link7.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link7.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_back_1" type="revolute">
+    <origin xyz="0.1065 -0.0011019 -0.047233" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link7" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+  <link name="link8">
+    <inertial>
+      <origin xyz="0.014504 -0.0043672 -0.0066217" rpy="0 0 0" />
+      <mass value="0.0125" />
+      <inertia ixx="7.6187E-07" ixy="-1.4476E-07" ixz="5.9505E-12" iyy="8.4795E-07" iyz="2.998E-11" izz="1.5773E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link8.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.15 0.15 0.15 1.0" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://Dog Final Final.SLDASM/meshes/link8.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_back_2" type="revolute">
+    <origin xyz="0.1187 -0.0011019 -0.047233" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link8" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
+  </joint>
+</robot>
