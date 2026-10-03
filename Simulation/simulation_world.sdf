@@ -11,6 +11,7 @@
         <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"></plugin>
         <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"></plugin>
         <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"></plugin>
+        <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"></plugin>
 
         <!-- Sun Light -->
         <light type="directional" name="sun">
@@ -70,7 +71,7 @@
         <include>
             <uri>model://Dog Final Final.SLDASM</uri>
             <name>dog_robot</name>
-            <pose>0 0 0.0560 1.5707963 0 0</pose>
+            <pose>0 0 0.120 1.5707963 0 0</pose>
         </include>
     </world>
 </sdf>

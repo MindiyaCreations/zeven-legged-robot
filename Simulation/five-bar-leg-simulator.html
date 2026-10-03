@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>5-Bar Leg Linkage Simulator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg: #080b13;
+      --bg-grid: #0d1220;
+      --panel: #11172a;
+      --panel-2: #0d1322;
+      --border: #22304d;
+      --border-soft: #1a2438;
+      --text: #dbe4f3;
+      --text-dim: #7f8db3;
+      --text-faint: #4d5b7d;
+      --cyan: #3ee0e8;
+      --orange: #ff9d4d;
+      --green: #3ee88a;
+      --red: #ff5d6c;
+      --violet: #b98cff;
+      --yellow: #f7d564;
+      --mono: 'JetBrains Mono', monospace;
+      --sans: 'Space Grotesk', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      background-image:
+        radial-gradient(circle at 15% 0%, rgba(62, 224, 232, 0.06), transparent 40%),
+        radial-gradient(circle at 85% 100%, rgba(255, 157, 77, 0.05), transparent 40%);
+    }
+
+    .wrap {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 22px 22px 60px;
+    }
+
+    header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      margin-bottom: 18px;
+      gap: 6px;
+    }
+
+    .eyebrow {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: .22em;
+      color: var(--text-faint);
+      text-transform: uppercase;
+    }
+
+    h1 {
+      font-size: 26px;
+      margin: 2px 0 4px;
+      font-weight: 700;
+      letter-spacing: -.01em;
+      background: linear-gradient(90deg, var(--cyan), var(--violet) 60%, var(--orange));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .sub {
+      font-size: 13px;
+      color: var(--text-dim);
+      max-width: 640px;
+      line-height: 1.5;
+    }
+
+    .sub b {
+      color: var(--text);
+    }
+
+    nav.tabs {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin: 18px 0 16px;
+      flex-wrap: wrap;
+    }
+
+    nav.tabs button {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      letter-spacing: .03em;
+      color: var(--text-dim);
+      background: var(--panel);
+      border: 1px solid var(--border-soft);
+      padding: 9px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all .15s ease;
+    }
+
+    nav.tabs button:hover {
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    nav.tabs button.active {
+      color: #031017;
+      background: var(--cyan);
+      border-color: var(--cyan);
+      font-weight: 600;
+      box-shadow: 0 0 20px rgba(62, 224, 232, .35);
+    }
+
+    nav.tabs button.active.orange-active {
+      background: var(--orange);
+      box-shadow: 0 0 20px rgba(255, 157, 77, .35);
+    }
+
+    .view {
+      display: none;
+    }
+
+    .view.active {
+      display: block;
+    }
+
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width:980px) {
+      .grid2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 16px 16px 18px;
+    }
+
+    .panel+.panel {
+      margin-top: 14px;
+    }
+
+    .panel h3 {
+      margin: 0 0 10px;
+      font-size: 11.5px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .panel h3 .tag {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      color: var(--text-faint);
+      letter-spacing: .05em;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 10px;
+      background:
+        linear-gradient(var(--bg-grid), var(--bg-grid));
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .statusbar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .stat {
+      background: var(--panel-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .stat .l {
+      font-size: 9.5px;
+      letter-spacing: .08em;
+      color: var(--text-faint);
+      text-transform: uppercase;
+      font-family: var(--mono);
+    }
+
+    .stat .v {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      margin-top: 2px;
+    }
+
+    .stat .v.err {
+      color: var(--red);
+    }
+
+    .stat .v.cyan {
+      color: var(--cyan);
+    }
+
+    .stat .v.orange {
+      color: var(--orange);
+    }
+
+    .stat .v.green {
+      color: var(--green);
+    }
+
+    label.field {
+      display: block;
+      margin-bottom: 14px;
+    }
+
+    label.field .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 5px;
+    }
+
+    label.field .name {
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    label.field .val {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    input[type=range] {
+      width: 100%;
+      accent-color: var(--cyan);
+      height: 4px;
+    }
+
+    input[type=number] {
+      width: 70px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 7px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .checkrow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .checkrow input {
+      accent-color: var(--orange);
+    }
+
+    .btnrow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    button.chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      padding: 7px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: .15s;
+    }
+
+    button.chip:hover {
+      color: var(--text);
+      border-color: var(--cyan);
+    }
+
+    button.chip.on {
+      background: var(--cyan);
+      color: #031017;
+      border-color: var(--cyan);
+      font-weight: 600;
+    }
+
+    button.chip.on.orange {
+      background: var(--orange);
+      border-color: var(--orange);
+    }
+
+    button.primary {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      background: linear-gradient(90deg, var(--green), var(--cyan));
+      color: #031017;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    button.primary:hover {
+      filter: brightness(1.08);
+    }
+
+    select {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 8px;
+    }
+
+    .mathgrid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width:700px) {
+      .mathgrid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .mathbox {
+      border-radius: 10px;
+      padding: 12px 13px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.85;
+    }
+
+    .mathbox.left {
+      background: rgba(255, 157, 77, .06);
+      border: 1px solid rgba(255, 157, 77, .35);
+    }
+
+    .mathbox.right {
+      background: rgba(62, 224, 232, .06);
+      border: 1px solid rgba(62, 224, 232, .35);
+    }
+
+    .mathbox .title {
+      font-size: 10.5px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .mathbox.left .title {
+      color: var(--orange);
+    }
+
+    .mathbox.right .title {
+      color: var(--cyan);
+    }
+
+    .mathbox .line {
+      color: var(--text-dim);
+    }
+
+    .mathbox .line b {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .mathbox .result {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed rgba(255, 255, 255, .12);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .mathbox.left .result {
+      color: var(--orange);
+    }
+
+    .mathbox.right .result {
+      color: var(--cyan);
+    }
+
+    .mathbox.err {
+      background: rgba(255, 93, 108, .08);
+      border-color: rgba(255, 93, 108, .45);
+    }
+
+    .mathbox.err .result {
+      color: var(--red);
+    }
+
+    .footnote {
+      font-size: 11px;
+      color: var(--text-faint);
+      margin-top: 10px;
+      line-height: 1.6;
+    }
+
+    /* quad view */
+    .quadgrid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 2px;
+      background: var(--border-soft);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .quadcell {
+      background: var(--bg-grid);
+      position: relative;
+    }
+
+    .quadcell .lbl {
+      position: absolute;
+      top: 6px;
+      left: 9px;
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .08em;
+      color: var(--text-faint);
+    }
+
+    .quadcanvaswrap canvas {
+      border-radius: 0;
+    }
+
+    table.motortable {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12px;
+      margin-top: 4px;
+    }
+
+    table.motortable th {
+      text-align: left;
+      color: var(--text-faint);
+      font-weight: 500;
+      font-size: 10px;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    table.motortable td {
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--text);
+    }
+
+    table.motortable td.stance {
+      color: var(--green);
+    }
+
+    table.motortable td.swing {
+      color: var(--orange);
+    }
+
+    .gaitchart {
+      width: 100%;
+      border-radius: 8px;
+      background: var(--bg-grid);
+    }
+
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 8px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <header>
+      <div class="eyebrow">Planar 2-DOF Mechanism &middot; Analytical IK/FK</div>
+      <h1>5-Bar Leg Linkage &amp; Stride Simulator</h1>
+      <div class="sub">Interactive simulation of a <b>2-DOF parallel five-bar leg</b> — the mechanism behind most
+        direct-drive quadruped legs.
+        Drag the foot target and watch both motors solve their own 2-link triangle in real time, or drive the motors
+        directly in
+        Forward Kinematics mode. The <b>4-Leg Robot</b> tab wires four of these legs into a trotting quadruped.</div>
+    </header>
+
+    <nav class="tabs">
+      <button data-tab="ik" class="active">Inverse Kinematics · Set C(x,y)</button>
+      <button data-tab="fk">Forward Kinematics · Set θL, θR</button>
+      <button data-tab="quad">4-Leg Robot · Gait Preview</button>
+    </nav>
+
+    <!-- ================= IK VIEW ================= -->
+    <div class="view active" id="view-ik">
+      <div class="grid2">
+        <div class="panel">
+          <h3>Leg Mechanism <span class="tag" id="ik-mode-tag">IK MODE</span></h3>
+          <canvas id="canvasIK" width="640" height="520"></canvas>
+          <div class="legend">
+            <span><span class="dot" style="background:var(--orange)"></span>Left leg (D → E → C)</span>
+            <span><span class="dot" style="background:var(--cyan)"></span>Right leg (A → B → C)</span>
+            <span><span class="dot" style="background:var(--green)"></span>Foot C (end effector)</span>
+            <span><span class="dot" style="background:var(--text-faint)"></span>Ground level (Cy)</span>
+            <span><span class="dot" style="background:rgba(185,140,255,.6)"></span>Workspace samples</span>
+          </div>
+          <div class="statusbar">
+            <div class="stat">
+              <div class="l">Ground Cy</div>
+              <div class="v cyan" id="s-cy">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Foot Cx</div>
+              <div class="v cyan" id="s-cx">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Min reachable Cx</div>
+              <div class="v" id="s-mincx">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Max reachable Cx</div>
+              <div class="v" id="s-maxcx">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Stride width</div>
+              <div class="v green" id="s-stride">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Status</div>
+              <div class="v" id="s-status">—</div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="panel">
+            <h3>Foot Position Input <span class="tag">IK</span></h3>
+            <label class="field">
+              <div class="row"><span class="name">Ground height / depth (Cy)</span><span class="val" id="lbl-cy">-110.0
+                  mm</span></div>
+              <input type="range" id="in-cy" min="-160" max="-30" step="0.5" value="-110">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Horizontal foot position (Cx)</span><span class="val" id="lbl-cx">0.0
+                  mm</span></div>
+              <input type="range" id="in-cx" min="-140" max="140" step="0.5" value="0">
+            </label>
+            <div class="checkrow"><input type="checkbox" id="in-oob"><label for="in-oob">Allow out-of-bounds Cx
+                (simulate IK error)</label></div>
+            <div class="checkrow"><input type="checkbox" id="in-envelope" checked><label for="in-envelope">Show
+                workspace envelope (sampled)</label></div>
+            <div class="row" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+              <span class="name" style="font-size:12px;color:var(--text-dim);">Elbow configuration</span>
+              <select id="in-elbow">
+                <option value="out">Elbow Out (bows away from centerline)</option>
+                <option value="in">Elbow In (crosses toward centerline)</option>
+              </select>
+            </div>
+            <div class="btnrow" style="margin-top:12px;">
+              <button class="chip" data-preset="stance">Default stance</button>
+              <button class="chip" data-preset="crouch">Crouch</button>
+              <button class="chip" data-preset="reach">Max reach</button>
+              <button class="primary" id="btn-stride">▶ Preview stride sweep</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Linkage Geometry</h3>
+            <label class="field">
+              <div class="row"><span class="name">Proximal link L1 (motor → elbow)</span><span class="val"
+                  id="lbl-l1">55.0 mm</span></div>
+              <input type="range" id="in-l1" min="25" max="95" step="0.5" value="45">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Distal link L2 (elbow → foot)</span><span class="val" id="lbl-l2">95.0
+                  mm</span></div>
+              <input type="range" id="in-l2" min="45" max="150" step="0.5" value="64">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Motor base separation Bx</span><span class="val" id="lbl-bx">36.0
+                  mm</span></div>
+              <input type="range" id="in-bx" min="10" max="90" step="0.5" value="12">
+            </label>
+          </div>
+
+          <div class="panel">
+            <h3>Motor Angles — Analytically Solved</h3>
+            <div class="mathgrid">
+              <div class="mathbox left" id="box-left"></div>
+              <div class="mathbox right" id="box-right"></div>
+            </div>
+            <div class="footnote">Each motor solves an independent 2-link (RR) inverse-kinematics triangle from its own
+              base pivot to the shared foot point C.
+              θ = φ ± α, where φ is the bearing from pivot to foot and α comes from the law of cosines on the triangle
+              formed by L1, L2 and the pivot–foot distance d.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= FK VIEW ================= -->
+    <div class="view" id="view-fk">
+      <div class="grid2">
+        <div class="panel">
+          <h3>Leg Mechanism <span class="tag" id="fk-mode-tag" style="background:transparent;">FK MODE</span></h3>
+          <canvas id="canvasFK" width="640" height="520"></canvas>
+          <div class="legend">
+            <span><span class="dot" style="background:var(--orange)"></span>Left leg (D → E → C)</span>
+            <span><span class="dot" style="background:var(--cyan)"></span>Right leg (A → B → C)</span>
+            <span><span class="dot" style="background:var(--green)"></span>Foot C (solved)</span>
+          </div>
+          <div class="statusbar">
+            <div class="stat">
+              <div class="l">Foot Cx</div>
+              <div class="v cyan" id="fk-cx">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Foot Cy</div>
+              <div class="v cyan" id="fk-cy">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Elbow E</div>
+              <div class="v orange" id="fk-e">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Elbow B</div>
+              <div class="v cyan" id="fk-b">—</div>
+            </div>
+            <div class="stat">
+              <div class="l">Status</div>
+              <div class="v" id="fk-status">—</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="panel">
+            <h3>Direct Motor Drive <span class="tag">FK</span></h3>
+            <label class="field">
+              <div class="row"><span class="name">Left motor angle θ<sub>L</sub> (about D)</span><span class="val"
+                  id="lbl-thl">200.0°</span></div>
+              <input type="range" id="in-thl" min="90" max="330" step="0.5" value="200">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Right motor angle θ<sub>R</sub> (about A)</span><span class="val"
+                  id="lbl-thr">-20.0°</span></div>
+              <input type="range" id="in-thr" min="-150" max="90" step="0.5" value="-20">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Foot solution branch</span><span class="val"></span></div>
+              <select id="in-fkbranch" style="width:100%;">
+                <option value="lower">Lower intersection (leg hangs down)</option>
+                <option value="upper">Upper intersection (leg folds up)</option>
+              </select>
+            </label>
+            <div class="footnote">Both elbows are placed directly from their motor angles, then the foot C is found as
+              the
+              intersection of two circles of radius L2 centered on the elbows — the same geometry a real 5-bar leg's
+              distal
+              links enforce mechanically.</div>
+          </div>
+          <div class="panel">
+            <h3>Circle–Circle Intersection</h3>
+            <div class="mathbox right" id="box-fk"
+              style="background:rgba(185,140,255,.06);border-color:rgba(185,140,255,.35);">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= QUAD VIEW ================= -->
+    <div class="view" id="view-quad">
+      <div class="grid2">
+        <div class="panel">
+          <h3>Four Legs — Trot / Walk Preview <span class="tag" id="quad-tag">t = 0.00</span></h3>
+          <div class="quadgrid">
+            <div class="quadcell quadcanvaswrap"><span class="lbl">FL — Front Left</span><canvas id="c-fl" width="330"
+                height="230"></canvas></div>
+            <div class="quadcell quadcanvaswrap"><span class="lbl">FR — Front Right</span><canvas id="c-fr" width="330"
+                height="230"></canvas></div>
+            <div class="quadcell quadcanvaswrap"><span class="lbl">RL — Rear Left</span><canvas id="c-rl" width="330"
+                height="230"></canvas></div>
+            <div class="quadcell quadcanvaswrap"><span class="lbl">RR — Rear Right</span><canvas id="c-rr" width="330"
+                height="230"></canvas></div>
+          </div>
+          <h3 style="margin-top:16px;">Hildebrand Gait Chart</h3>
+          <canvas id="canvasGait" class="gaitchart" width="1200" height="140"></canvas>
+          <div class="legend">
+            <span><span class="dot" style="background:var(--green)"></span>Stance (foot on ground)</span>
+            <span><span class="dot" style="background:var(--orange)"></span>Swing (foot lifted)</span>
+            <span><span class="dot" style="background:var(--cyan)"></span>Current time cursor</span>
+          </div>
+        </div>
+        <div>
+          <div class="panel">
+            <h3>Gait Controls</h3>
+            <div class="row" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <span class="name" style="font-size:12px;color:var(--text-dim);">Gait pattern</span>
+              <select id="in-gait">
+                <option value="trot">Trot (diagonal pairs)</option>
+                <option value="walk">Walk (4-beat)</option>
+                <option value="pace">Pace (same-side pairs)</option>
+              </select>
+            </div>
+            <label class="field">
+              <div class="row"><span class="name">Cycle speed</span><span class="val" id="lbl-speed">0.35 Hz</span>
+              </div>
+              <input type="range" id="in-speed" min="0.05" max="1.2" step="0.01" value="0.35">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Stride length</span><span class="val" id="lbl-stridelen">70.0
+                  mm</span></div>
+              <input type="range" id="in-stridelen" min="20" max="120" step="1" value="70">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Ground clearance (lift)</span><span class="val" id="lbl-lift">28.0
+                  mm</span></div>
+              <input type="range" id="in-lift" min="5" max="60" step="1" value="28">
+            </label>
+            <label class="field">
+              <div class="row"><span class="name">Body / stance height</span><span class="val" id="lbl-bodyh">-115.0
+                  mm</span></div>
+              <input type="range" id="in-bodyh" min="-155" max="-50" step="1" value="-115">
+            </label>
+            <div class="btnrow">
+              <button class="primary" id="btn-gaitplay">▶ Play gait</button>
+              <button class="chip" id="btn-gaitreset">Reset phase</button>
+            </div>
+          </div>
+          <div class="panel">
+            <h3>Live Motor Angles</h3>
+            <table class="motortable">
+              <thead>
+                <tr>
+                  <th>Leg</th>
+                  <th>Phase</th>
+                  <th>State</th>
+                  <th>θ inner</th>
+                  <th>θ outer</th>
+                </tr>
+              </thead>
+              <tbody id="motor-table-body"></tbody>
+            </table>
+            <div class="footnote">"Inner" / "outer" motor angles are each leg's independent 5-bar solve (identical
+              geometry
+              to the IK tab), driven by that leg's position along the shared gait cycle. Diagonal pairs share phase in
+              Trot,
+              opposite pairs alternate in Pace, and all four are offset by a quarter-cycle in Walk.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p class="footnote" style="text-align:center;margin-top:22px;">
+      All geometry solved analytically each frame (law of cosines + circle–circle intersection) — nothing here is
+      pre-baked animation.
+      Units are millimetres; angles are in degrees relative to the +X axis (screen mode: worked in a Y-up math frame,
+      motors at y = 0).
+    </p>
+  </div>
+
+  <script>
+    (function () {
+      const TAU = Math.PI * 2;
+      const rad = d => d * Math.PI / 180;
+      const deg = r => r * 180 / Math.PI;
+      const fmt = (v, d = 1) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d);
+
+      // ---------- shared math ----------
+      // Solve 2-link RR chain from pivot (px,py) to target (cx,cy), link lengths L1,L2, elbow sign +-1
+      function solve2R(px, py, cx, cy, L1, L2, sign) {
+        const dx = cx - px, dy = cy - py;
+        const d = Math.hypot(dx, dy);
+        const reachMax = L1 + L2, reachMin = Math.abs(L1 - L2);
+        const out = { px, py, cx, cy, L1, L2, d, reachMax, reachMin, ok: true };
+        if (d === 0 || d > reachMax || d < reachMin) { out.ok = false; return out; }
+        const a = Math.atan2(dy, dx);
+        let cosAlpha = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d);
+        cosAlpha = Math.max(-1, Math.min(1, cosAlpha));
+        const alpha = Math.acos(cosAlpha);
+        const theta = a + sign * alpha;
+        const ex = px + L1 * Math.cos(theta);
+        const ey = py + L1 * Math.sin(theta);
+        Object.assign(out, { a, cosAlpha, alpha, theta, ex, ey });
+        return out;
+      }
+
+      // Circle-circle intersection, equal radius L2, centers e1,e2. branch 'lower'|'upper' picks by y.
+      function circleIntersect(e1x, e1y, e2x, e2y, L2, branch) {
+        const dx = e2x - e1x, dy = e2y - e1y;
+        const d = Math.hypot(dx, dy);
+        const out = { d, ok: true };
+        if (d === 0 || d > 2 * L2) { out.ok = false; return out; }
+        const a = d / 2;
+        const h2 = L2 * L2 - a * a;
+        if (h2 < 0) { out.ok = false; return out; }
+        const h = Math.sqrt(h2);
+        const mx = e1x + a * dx / d, my = e1y + a * dy / d;
+        const rx = -dy / d, ry = dx / d;
+        const p1 = { x: mx + h * rx, y: my + h * ry };
+        const p2 = { x: mx - h * rx, y: my - h * ry };
+        const lower = p1.y <= p2.y ? p1 : p2;
+        const upper = p1.y <= p2.y ? p2 : p1;
+        Object.assign(out, { p1, p2, lower, upper, pick: branch === 'upper' ? upper : lower });
+        return out;
+      }
+
+      function findReachableCxRange(Cy, L1, L2, Bx, elbowConfig, lo, hi, step) {
+        const sR = elbowConfig === 'out' ? 1 : -1, sL = elbowConfig === 'out' ? -1 : 1;
+        let min = null, max = null;
+        for (let x = lo; x <= hi; x += step) {
+          const L = solve2R(-Bx / 2, 0, x, Cy, L1, L2, sL);
+          const R = solve2R(Bx / 2, 0, x, Cy, L1, L2, sR);
+          if (L.ok && R.ok) { if (min === null) min = x; max = x; }
+        }
+        return { min, max };
+      }
+
+      function sampleWorkspace(L1, L2, Bx, n) {
+        const pts = [];
+        const pivR = { x: Bx / 2, y: 0 }, pivL = { x: -Bx / 2, y: 0 };
+        for (let i = 0; i < n; i++) {
+          const thR = Math.random() * TAU;
+          const thL = Math.random() * TAU;
+          const bx = pivR.x + L1 * Math.cos(thR), by = pivR.y + L1 * Math.sin(thR);
+          const ex = pivL.x + L1 * Math.cos(thL), ey = pivL.y + L1 * Math.sin(thL);
+          const ci = circleIntersect(ex, ey, bx, by, L2, 'lower');
+          if (ci.ok && ci.pick.y < -1) {
+            pts.push(ci.pick);
+          }
+        }
+        return pts;
+      }
+
+      // ---------- canvas helpers ----------
+      function makeXform(canvas, scale, originX, originY) {
+        return {
+          toScreen: (x, y) => ({ sx: originX + x * scale, sy: originY - y * scale }),
+          scale
+        };
+      }
+
+      function drawGridBg(ctx, w, h, ox, oy, scale, step) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+        ctx.lineWidth = 1;
+        for (let x = ox % (step * scale); x < w; x += step * scale) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+        for (let y = oy % (step * scale); y < h; y += step * scale) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+        ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+        ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(w, oy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawPoint(ctx, sx, sy, color, r, label, labelColor) {
+        ctx.beginPath(); ctx.arc(sx, sy, r, 0, TAU); ctx.fillStyle = color; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.stroke();
+        if (label) {
+          ctx.font = '600 11px "JetBrains Mono", monospace';
+          ctx.fillStyle = labelColor || color;
+          ctx.fillText(label, sx + 9, sy - 7);
+        }
+      }
+
+      function drawLink(ctx, x1, y1, x2, y2, color, width) {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color; ctx.lineWidth = width || 4; ctx.lineCap = 'round'; ctx.stroke();
+      }
+
+      // =========================================================
+      // STATE
+      // =========================================================
+      const state = {
+        L1: 55, L2: 95, Bx: 36,
+        Cx: 0, Cy: -110,
+        elbowConfig: 'out',
+        allowOOB: false,
+        showEnvelope: true,
+        envelopePts: null, envelopeKey: '',
+        striding: false, strideT: 0,
+        thL: rad(200), thR: rad(-20),
+        fkBranch: 'lower',
+      };
+
+      const quad = {
+        gait: 'trot', speed: 0.35, strideLen: 70, lift: 28, bodyH: -115,
+        playing: false, t: 0, lastTs: null,
+      };
+
+      // =========================================================
+      // TABS
+      // =========================================================
+      const tabs = document.querySelectorAll('nav.tabs button');
+      const views = { ik: document.getElementById('view-ik'), fk: document.getElementById('view-fk'), quad: document.getElementById('view-quad') };
+      tabs.forEach(btn => {
+        btn.addEventListener('click', () => {
+          tabs.forEach(b => b.classList.remove('active', 'orange-active'));
+          btn.classList.add('active');
+          Object.values(views).forEach(v => v.classList.remove('active'));
+          views[btn.dataset.tab].classList.add('active');
+          if (btn.dataset.tab === 'fk') btn.classList.add('orange-active');
+        });
+      });
+
+      // =========================================================
+      // IK VIEW
+      // =========================================================
+      const cIK = document.getElementById('canvasIK');
+      const xIK = ctx => ctx;
+      function ensureEnvelope() {
+        const key = state.L1 + '|' + state.L2 + '|' + state.Bx;
+        if (state.envelopeKey !== key) {
+          state.envelopePts = sampleWorkspace(state.L1, state.L2, state.Bx, 1400);
+          state.envelopeKey = key;
+        }
+      }
+
+      function drawIK() {
+        const ctx = cIK.getContext('2d');
+        const w = cIK.width, h = cIK.height;
+        ctx.clearRect(0, 0, w, h);
+        const scale = 2.0;
+        const ox = w / 2, oy = 130;
+        drawGridBg(ctx, w, h, ox, oy, scale, 20);
+        const T = (x, y) => ({ sx: ox + x * scale, sy: oy - y * scale });
+
+        ensureEnvelope();
+        if (state.showEnvelope) {
+          ctx.fillStyle = 'rgba(185,140,255,0.16)';
+          state.envelopePts.forEach(p => {
+            const s = T(p.x, p.y);
+            ctx.fillRect(s.sx - 1, s.sy - 1, 2, 2);
+          });
+        }
+
+        const Bx = state.Bx, L1 = state.L1, L2 = state.L2;
+        const pivL = { x: -Bx / 2, y: 0 }, pivR = { x: Bx / 2, y: 0 };
+        const sR = state.elbowConfig === 'out' ? 1 : -1, sL = state.elbowConfig === 'out' ? -1 : 1;
+
+        const range = findReachableCxRange(state.Cy, L1, L2, Bx, state.elbowConfig, -140, 140, 0.5);
+        state._range = range;
+
+        let Cx = state.Cx;
+        if (!state.allowOOB && range.min !== null) { Cx = Math.max(range.min, Math.min(range.max, Cx)); }
+
+        const solL = solve2R(pivL.x, pivL.y, Cx, state.Cy, L1, L2, sL);
+        const solR = solve2R(pivR.x, pivR.y, Cx, state.Cy, L1, L2, sR);
+        state._solL = solL; state._solR = solR; state._Cx = Cx;
+
+        // ground line
+        const gL = T(-140, state.Cy), gR = T(140, state.Cy);
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.beginPath(); ctx.moveTo(gL.sx, gL.sy); ctx.lineTo(gR.sx, gR.sy); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '500 10.5px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillText('Ground Cy = ' + fmt(state.Cy, 1) + ' mm', gL.sx + 4, gL.sy - 6);
+
+        // base link D-A
+        const pL = T(pivL.x, pivL.y), pR = T(pivR.x, pivR.y);
+        drawLink(ctx, pL.sx, pL.sy, pR.sx, pR.sy, 'rgba(255,255,255,0.25)', 3);
+
+        const ok = solL.ok && solR.ok;
+
+        if (solL.ok) {
+          const e = T(solL.ex, solL.ey);
+          drawLink(ctx, pL.sx, pL.sy, e.sx, e.sy, '#ff9d4d', 5);
+          drawPoint(ctx, pL.sx, pL.sy, '#ffb877', 5, 'D(' + fmt(pivL.x, 1) + ', 0)', '#ffb877');
+          drawPoint(ctx, e.sx, e.sy, '#ff9d4d', 5, 'E(' + fmt(solL.ex, 1) + ', ' + fmt(solL.ey, 1) + ')', '#ffb877');
+        } else {
+          drawPoint(ctx, pL.sx, pL.sy, '#ffb877', 5, 'D', '#ffb877');
+        }
+        if (solR.ok) {
+          const b = T(solR.ex, solR.ey);
+          drawLink(ctx, pR.sx, pR.sy, b.sx, b.sy, '#3ee0e8', 5);
+          drawPoint(ctx, pR.sx, pR.sy, '#7be9ef', 5, 'A(' + fmt(pivR.x, 1) + ', 0)', '#7be9ef');
+          drawPoint(ctx, b.sx, b.sy, '#3ee0e8', 5, 'B(' + fmt(solR.ex, 1) + ', ' + fmt(solR.ey, 1) + ')', '#7be9ef');
+        } else {
+          drawPoint(ctx, pR.sx, pR.sy, '#7be9ef', 5, 'A', '#7be9ef');
+        }
+
+        if (ok) {
+          const c = T(Cx, state.Cy);
+          const e = T(solL.ex, solL.ey), b = T(solR.ex, solR.ey);
+          drawLink(ctx, e.sx, e.sy, c.sx, c.sy, '#ff9d4d', 5);
+          drawLink(ctx, b.sx, b.sy, c.sx, c.sy, '#3ee0e8', 5);
+          drawPoint(ctx, c.sx, c.sy, '#3ee88a', 7, 'C(' + fmt(Cx, 1) + ', ' + fmt(state.Cy, 1) + ')', '#3ee88a');
+        } else {
+          const c = T(Cx, state.Cy);
+          drawPoint(ctx, c.sx, c.sy, '#ff5d6c', 7, 'C — unreachable', '#ff5d6c');
+        }
+
+        updateIKUI(ok);
+      }
+
+      function mathBoxHTML(sol, color, name, pivotName, elbowName, sideLabel) {
+        if (!sol.ok) {
+          return '<div class="title"><span>' + sideLabel + ' motor solve</span><span>' + pivotName + ' → ' + elbowName + ' → C</span></div>' +
+            '<div class="line">Distance |' + pivotName + elbowName + 'C|-line d = <b>' + fmt(sol.d, 1) + ' mm</b></div>' +
+            '<div class="line">Reachable range: <b>' + fmt(sol.reachMin, 1) + ' – ' + fmt(sol.reachMax, 1) + ' mm</b></div>' +
+            '<div class="result">⨯ Target outside reachable annulus — no real solution</div>';
+        }
+        return '<div class="title"><span>' + sideLabel + ' motor solve</span><span>' + pivotName + ' → ' + elbowName + ' → C</span></div>' +
+          '<div class="line">d = dist(' + pivotName + ', C) = <b>' + fmt(sol.d, 1) + ' mm</b></div>' +
+          '<div class="line">φ = atan2(Δy, Δx) = <b>' + fmt(deg(sol.a), 1) + '°</b></div>' +
+          '<div class="line">cos(α) = (L1²+d²−L2²)/(2·L1·d) = <b>' + fmt(sol.cosAlpha, 3) + '</b></div>' +
+          '<div class="line">α = arccos(cos α) = <b>' + fmt(deg(sol.alpha), 1) + '°</b></div>' +
+          '<div class="line">θ = φ ' + (sol.theta - sol.a >= 0 ? '+' : '−') + ' α</div>' +
+          '<div class="result">θ<sub>' + sideLabel[0] + '</sub> = <b>' + fmt(deg(sol.theta), 1) + '°</b> &nbsp;·&nbsp; ' + elbowName + ' = (' + fmt(sol.ex, 1) + ', ' + fmt(sol.ey, 1) + ')</div>';
+      }
+
+      function updateIKUI(ok) {
+        document.getElementById('s-cy').textContent = fmt(state.Cy, 1) + ' mm';
+        document.getElementById('s-cx').textContent = fmt(state._Cx, 1) + ' mm';
+        const r = state._range;
+        document.getElementById('s-mincx').textContent = r && r.min !== null ? fmt(r.min, 1) + ' mm' : '—';
+        document.getElementById('s-maxcx').textContent = r && r.max !== null ? fmt(r.max, 1) + ' mm' : '—';
+        document.getElementById('s-stride').textContent = r && r.min !== null ? fmt(r.max - r.min, 1) + ' mm' : '—';
+        const statusEl = document.getElementById('s-status');
+        statusEl.textContent = ok ? 'OK — both motors solved' : 'IK ERROR';
+        statusEl.className = 'v ' + (ok ? 'green' : 'err');
+
+        document.getElementById('box-left').className = 'mathbox left' + (state._solL.ok ? '' : ' err');
+        document.getElementById('box-left').innerHTML = mathBoxHTML(state._solL, 'orange', 'D', 'D', 'E', 'Left');
+        document.getElementById('box-right').className = 'mathbox right' + (state._solR.ok ? '' : ' err');
+        document.getElementById('box-right').innerHTML = mathBoxHTML(state._solR, 'cyan', 'A', 'A', 'B', 'Right');
+      }
+
+      // --- IK inputs ---
+      const inCy = document.getElementById('in-cy'), inCx = document.getElementById('in-cx');
+      const lblCy = document.getElementById('lbl-cy'), lblCx = document.getElementById('lbl-cx');
+      const inOOB = document.getElementById('in-oob'), inEnv = document.getElementById('in-envelope'), inElbow = document.getElementById('in-elbow');
+      const inL1 = document.getElementById('in-l1'), inL2 = document.getElementById('in-l2'), inBx = document.getElementById('in-bx');
+      const lblL1 = document.getElementById('lbl-l1'), lblL2 = document.getElementById('lbl-l2'), lblBx = document.getElementById('lbl-bx');
+
+      inCy.addEventListener('input', () => { state.Cy = parseFloat(inCy.value); lblCy.textContent = fmt(state.Cy, 1) + ' mm'; drawIK(); });
+      inCx.addEventListener('input', () => { state.Cx = parseFloat(inCx.value); lblCx.textContent = fmt(state.Cx, 1) + ' mm'; drawIK(); });
+      inOOB.addEventListener('change', () => { state.allowOOB = inOOB.checked; inCx.min = state.allowOOB ? -200 : -140; inCx.max = state.allowOOB ? 200 : 140; drawIK(); });
+      inEnv.addEventListener('change', () => { state.showEnvelope = inEnv.checked; drawIK(); });
+      inElbow.addEventListener('change', () => { state.elbowConfig = inElbow.value; drawIK(); });
+      inL1.addEventListener('input', () => { state.L1 = parseFloat(inL1.value); lblL1.textContent = fmt(state.L1, 1) + ' mm'; drawIK(); });
+      inL2.addEventListener('input', () => { state.L2 = parseFloat(inL2.value); lblL2.textContent = fmt(state.L2, 1) + ' mm'; drawIK(); });
+      inBx.addEventListener('input', () => { state.Bx = parseFloat(inBx.value); lblBx.textContent = fmt(state.Bx, 1) + ' mm'; drawIK(); });
+
+      document.querySelectorAll('[data-preset]').forEach(b => {
+        b.addEventListener('click', () => {
+          const p = b.dataset.preset;
+          if (p === 'stance') { state.Cy = -110; state.Cx = 0; }
+          if (p === 'crouch') { state.Cy = -70; state.Cx = 0; }
+          if (p === 'reach') { state.Cy = -150; state.Cx = 0; }
+          inCy.value = state.Cy; inCx.value = state.Cx;
+          lblCy.textContent = fmt(state.Cy, 1) + ' mm'; lblCx.textContent = fmt(state.Cx, 1) + ' mm';
+          drawIK();
+        });
+      });
+
+      // stride sweep animation
+      let strideAnimId = null, strideStart = null;
+      const btnStride = document.getElementById('btn-stride');
+      btnStride.addEventListener('click', () => {
+        if (state.striding) { state.striding = false; btnStride.textContent = '▶ Preview stride sweep'; if (strideAnimId) cancelAnimationFrame(strideAnimId); return; }
+        state.striding = true; btnStride.textContent = '■ Stop preview';
+        strideStart = null;
+        function step(ts) {
+          if (!state.striding) return;
+          if (strideStart === null) strideStart = ts;
+          const t = (ts - strideStart) / 1600;
+          const r = state._range || { min: -60, max: 60 };
+          const mn = r.min === null ? -60 : r.min, mx = r.max === null ? 60 : r.max;
+          const p = (Math.sin(t * TAU - Math.PI / 2) + 1) / 2;
+          state.Cx = mn + p * (mx - mn);
+          inCx.value = state.Cx; lblCx.textContent = fmt(state.Cx, 1) + ' mm';
+          drawIK();
+          strideAnimId = requestAnimationFrame(step);
+        }
+        strideAnimId = requestAnimationFrame(step);
+      });
+
+      // =========================================================
+      // FK VIEW
+      // =========================================================
+      const cFK = document.getElementById('canvasFK');
+      function drawFK() {
+        const ctx = cFK.getContext('2d');
+        const w = cFK.width, h = cFK.height;
+        ctx.clearRect(0, 0, w, h);
+        const scale = 2.0, ox = w / 2, oy = 130;
+        drawGridBg(ctx, w, h, ox, oy, scale, 20);
+        const T = (x, y) => ({ sx: ox + x * scale, sy: oy - y * scale });
+
+        const Bx = state.Bx, L1 = state.L1, L2 = state.L2;
+        const pivL = { x: -Bx / 2, y: 0 }, pivR = { x: Bx / 2, y: 0 };
+        const ex = pivL.x + L1 * Math.cos(state.thL), ey = pivL.y + L1 * Math.sin(state.thL);
+        const bx = pivR.x + L1 * Math.cos(state.thR), by = pivR.y + L1 * Math.sin(state.thR);
+
+        const pL = T(pivL.x, pivL.y), pR = T(pivR.x, pivR.y);
+        drawLink(ctx, pL.sx, pL.sy, pR.sx, pR.sy, 'rgba(255,255,255,0.25)', 3);
+
+        const eS = T(ex, ey), bS = T(bx, by);
+        drawLink(ctx, pL.sx, pL.sy, eS.sx, eS.sy, '#ff9d4d', 5);
+        drawLink(ctx, pR.sx, pR.sy, bS.sx, bS.sy, '#3ee0e8', 5);
+        drawPoint(ctx, pL.sx, pL.sy, '#ffb877', 5, 'D', '#ffb877');
+        drawPoint(ctx, pR.sx, pR.sy, '#7be9ef', 5, 'A', '#7be9ef');
+        drawPoint(ctx, eS.sx, eS.sy, '#ff9d4d', 5, 'E(' + fmt(ex, 1) + ',' + fmt(ey, 1) + ')', '#ffb877');
+        drawPoint(ctx, bS.sx, bS.sy, '#3ee0e8', 5, 'B(' + fmt(bx, 1) + ',' + fmt(by, 1) + ')', '#7be9ef');
+
+        const ci = circleIntersect(ex, ey, bx, by, L2, state.fkBranch);
+        let statusOk = ci.ok;
+        let cx = null, cy = null;
+        if (ci.ok) {
+          cx = ci.pick.x; cy = ci.pick.y;
+          const c = T(cx, cy);
+          drawLink(ctx, eS.sx, eS.sy, c.sx, c.sy, '#ff9d4d', 5);
+          drawLink(ctx, bS.sx, bS.sy, c.sx, c.sy, '#3ee0e8', 5);
+          drawPoint(ctx, c.sx, c.sy, '#3ee88a', 7, 'C(' + fmt(cx, 1) + ',' + fmt(cy, 1) + ')', '#3ee88a');
+          // faint circles to show construction
+          ctx.setLineDash([3, 5]);
+          ctx.strokeStyle = 'rgba(255,157,77,0.25)';
+          ctx.beginPath(); ctx.arc(eS.sx, eS.sy, L2 * scale, 0, TAU); ctx.stroke();
+          ctx.strokeStyle = 'rgba(62,224,232,0.25)';
+          ctx.beginPath(); ctx.arc(bS.sx, bS.sy, L2 * scale, 0, TAU); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        document.getElementById('fk-cx').textContent = cx !== null ? fmt(cx, 1) + ' mm' : '—';
+        document.getElementById('fk-cy').textContent = cy !== null ? fmt(cy, 1) + ' mm' : '—';
+        document.getElementById('fk-e').textContent = fmt(ex, 1) + ', ' + fmt(ey, 1);
+        document.getElementById('fk-b').textContent = fmt(bx, 1) + ', ' + fmt(by, 1);
+        const stEl = document.getElementById('fk-status');
+        stEl.textContent = statusOk ? 'OK — links intersect' : 'ERROR — links cannot meet';
+        stEl.className = 'v ' + (statusOk ? 'green' : 'err');
+
+        const box = document.getElementById('box-fk');
+        if (ci.ok) {
+          box.innerHTML = '<div class="title"><span>Circle ∩ circle</span><span>E,B → C</span></div>' +
+            '<div class="line">d = dist(E,B) = <b>' + fmt(ci.d, 1) + ' mm</b> &nbsp;(each circle radius L2 = ' + fmt(L2, 1) + ' mm)</div>' +
+            '<div class="line">a = d/2 = <b>' + fmt(ci.d / 2, 1) + ' mm</b>, h = √(L2²−a²) = <b>' + fmt(Math.sqrt(L2 * L2 - (ci.d / 2) * (ci.d / 2)), 1) + ' mm</b></div>' +
+            '<div class="line">Midpoint M = E + a·(B−E)/d, offset ±h along the perpendicular</div>' +
+            '<div class="result">C = <b>(' + fmt(cx, 1) + ', ' + fmt(cy, 1) + ')</b> — ' + state.fkBranch + ' branch selected</div>';
+        } else {
+          box.className = 'mathbox err';
+          box.innerHTML = '<div class="title"><span>Circle ∩ circle</span><span>E,B → C</span></div>' +
+            '<div class="line">d = dist(E,B) = <b>' + fmt(ci.d, 1) + ' mm</b></div>' +
+            '<div class="result">⨯ Circles of radius L2 do not intersect — distal links cannot reach a common point</div>';
+        }
+      }
+
+      const inThl = document.getElementById('in-thl'), inThr = document.getElementById('in-thr');
+      const lblThl = document.getElementById('lbl-thl'), lblThr = document.getElementById('lbl-thr');
+      const inFkBranch = document.getElementById('in-fkbranch');
+      inThl.addEventListener('input', () => { state.thL = rad(parseFloat(inThl.value)); lblThl.textContent = fmt(parseFloat(inThl.value), 1) + '°'; drawFK(); });
+      inThr.addEventListener('input', () => { state.thR = rad(parseFloat(inThr.value)); lblThr.textContent = fmt(parseFloat(inThr.value), 1) + '°'; drawFK(); });
+      inFkBranch.addEventListener('change', () => { state.fkBranch = inFkBranch.value; drawFK(); });
+
+      // =========================================================
+      // QUAD VIEW
+      // =========================================================
+      const legCanvases = {
+        FL: document.getElementById('c-fl'), FR: document.getElementById('c-fr'),
+        RL: document.getElementById('c-rl'), RR: document.getElementById('c-rr'),
+      };
+      const gaitCanvas = document.getElementById('canvasGait');
+
+      function phaseOffsets(gait) {
+        if (gait === 'trot') return { FL: 0, RR: 0, FR: 0.5, RL: 0.5 };
+        if (gait === 'pace') return { FL: 0, RL: 0, FR: 0.5, RR: 0.5 };
+        return { FL: 0, RR: 0.25, FR: 0.5, RL: 0.75 }; // walk
+      }
+
+      function footTrajectory(phase, strideLen, liftH, baseCy) {
+        const p = ((phase % 1) + 1) % 1;
+        if (p < 0.5) {
+          const t = p / 0.5;
+          return { x: strideLen / 2 - t * strideLen, y: baseCy, stance: true };
+        } else {
+          const t = (p - 0.5) / 0.5;
+          const x = -strideLen / 2 + t * strideLen;
+          const y = baseCy + liftH * Math.sin(Math.PI * t);
+          return { x, y, stance: false };
+        }
+      }
+
+      function drawMiniLeg(canvas, Cx, Cy, elbowConfig, color1, color2, swing) {
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width, h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        const scale = 1.05, ox = w / 2, oy = 54;
+        drawGridBg(ctx, w, h, ox, oy, scale, 20);
+        const T = (x, y) => ({ sx: ox + x * scale, sy: oy - y * scale });
+        const Bx = state.Bx, L1 = state.L1, L2 = state.L2;
+        const pivL = { x: -Bx / 2, y: 0 }, pivR = { x: Bx / 2, y: 0 };
+        const sR = elbowConfig === 'out' ? 1 : -1, sL = elbowConfig === 'out' ? -1 : 1;
+        const solL = solve2R(pivL.x, pivL.y, Cx, Cy, L1, L2, sL);
+        const solR = solve2R(pivR.x, pivR.y, Cx, Cy, L1, L2, sR);
+        const pL = T(pivL.x, pivL.y), pR = T(pivR.x, pivR.y);
+        drawLink(ctx, pL.sx, pL.sy, pR.sx, pR.sy, 'rgba(255,255,255,0.2)', 2);
+        if (solL.ok && solR.ok) {
+          const e = T(solL.ex, solL.ey), b = T(solR.ex, solR.ey), c = T(Cx, Cy);
+          drawLink(ctx, pL.sx, pL.sy, e.sx, e.sy, '#ff9d4d', 3);
+          drawLink(ctx, e.sx, e.sy, c.sx, c.sy, '#ff9d4d', 3);
+          drawLink(ctx, pR.sx, pR.sy, b.sx, b.sy, '#3ee0e8', 3);
+          drawLink(ctx, b.sx, b.sy, c.sx, c.sy, '#3ee0e8', 3);
+          drawPoint(ctx, c.sx, c.sy, swing ? '#ff9d4d' : '#3ee88a', 5);
+        }
+        // ground reference line at nominal stance height
+        const gy = T(-100, quad.bodyH).sy;
+        ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); ctx.setLineDash([]);
+        return { solL, solR };
+      }
+
+      function drawGaitChart() {
+        const ctx = gaitCanvas.getContext('2d');
+        const w = gaitCanvas.width, h = gaitCanvas.height;
+        ctx.clearRect(0, 0, w, h);
+        const legs = ['FL', 'FR', 'RL', 'RR'];
+        const offs = phaseOffsets(quad.gait);
+        const rowH = h / legs.length;
+        ctx.font = '600 12px "JetBrains Mono", monospace';
+        legs.forEach((leg, i) => {
+          const y0 = i * rowH, y1 = (i + 1) * rowH;
+          ctx.fillStyle = 'rgba(255,255,255,0.03)';
+          ctx.fillRect(0, y0, w, rowH - 4);
+          // draw stance/swing bar across two cycles for context
+          for (let cyc = -1; cyc <= 1; cyc++) {
+            const phStart = offs[leg];
+            // stance segment [0,0.5) relative to that leg's own cycle start point
+            const segStartX = ((cyc + (0.5 - (phStart % 1) + 1) % 1)) * w / 1; // not used; simpler approach below
+          }
+          // simpler: sample across width directly
+          const N = 400;
+          for (let k = 0; k < N; k++) {
+            const tGlobal = k / N; // one full displayed cycle across width
+            const localPhase = (tGlobal + offs[leg]) % 1;
+            const stance = localPhase < 0.5;
+            ctx.fillStyle = stance ? 'rgba(62,232,138,0.55)' : 'rgba(255,157,77,0.35)';
+            ctx.fillRect(k * w / N, y0 + 8, Math.ceil(w / N) + 1, rowH - 24);
+          }
+          ctx.fillStyle = '#dbe4f3';
+          ctx.fillText(leg, 8, y0 + 18);
+        });
+        // time cursor
+        const cursorX = ((quad.t) % 1) * w;
+        ctx.strokeStyle = '#3ee0e8'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(cursorX, 0); ctx.lineTo(cursorX, h); ctx.stroke();
+      }
+
+      function renderQuad() {
+        const offs = phaseOffsets(quad.gait);
+        document.getElementById('quad-tag').textContent = 't = ' + fmt(quad.t % 1, 2);
+        const rows = [];
+        ['FL', 'FR', 'RL', 'RR'].forEach(leg => {
+          const traj = footTrajectory(quad.t + offs[leg], quad.strideLen, quad.lift, quad.bodyH);
+          const res = drawMiniLeg(legCanvases[leg], traj.x, traj.y, 'out', null, null, !traj.stance);
+          const okL = res.solL.ok, okR = res.solR.ok;
+          rows.push({
+            leg, phase: ((quad.t + offs[leg]) % 1 + 1) % 1, stance: traj.stance,
+            thL: okL ? deg(res.solL.theta) : null, thR: okR ? deg(res.solR.theta) : null
+          });
+        });
+        drawGaitChart();
+        const tbody = document.getElementById('motor-table-body');
+        tbody.innerHTML = rows.map(r =>
+          '<tr><td>' + r.leg + '</td><td>' + fmt(r.phase, 2) + '</td>' +
+          '<td class="' + (r.stance ? 'stance' : 'swing') + '">' + (r.stance ? 'STANCE' : 'SWING') + '</td>' +
+          '<td>' + (r.thL !== null ? fmt(r.thL, 1) + '°' : '—') + '</td>' +
+          '<td>' + (r.thR !== null ? fmt(r.thR, 1) + '°' : '—') + '</td></tr>'
+        ).join('');
+      }
+
+      // quad controls
+      const inGait = document.getElementById('in-gait'), inSpeed = document.getElementById('in-speed'),
+        inStrideLen = document.getElementById('in-stridelen'), inLift = document.getElementById('in-lift'),
+        inBodyH = document.getElementById('in-bodyh');
+      const lblSpeed = document.getElementById('lbl-speed'), lblStrideLen = document.getElementById('lbl-stridelen'),
+        lblLift = document.getElementById('lbl-lift'), lblBodyH = document.getElementById('lbl-bodyh');
+
+      inGait.addEventListener('change', () => { quad.gait = inGait.value; renderQuad(); });
+      inSpeed.addEventListener('input', () => { quad.speed = parseFloat(inSpeed.value); lblSpeed.textContent = fmt(quad.speed, 2) + ' Hz'; });
+      inStrideLen.addEventListener('input', () => { quad.strideLen = parseFloat(inStrideLen.value); lblStrideLen.textContent = fmt(quad.strideLen, 1) + ' mm'; renderQuad(); });
+      inLift.addEventListener('input', () => { quad.lift = parseFloat(inLift.value); lblLift.textContent = fmt(quad.lift, 1) + ' mm'; renderQuad(); });
+      inBodyH.addEventListener('input', () => { quad.bodyH = parseFloat(inBodyH.value); lblBodyH.textContent = fmt(quad.bodyH, 1) + ' mm'; renderQuad(); });
+
+      const btnGaitPlay = document.getElementById('btn-gaitplay');
+      btnGaitPlay.addEventListener('click', () => {
+        quad.playing = !quad.playing;
+        btnGaitPlay.textContent = quad.playing ? '❚❚ Pause gait' : '▶ Play gait';
+        quad.lastTs = null;
+        if (quad.playing) requestAnimationFrame(gaitLoop);
+      });
+      document.getElementById('btn-gaitreset').addEventListener('click', () => { quad.t = 0; renderQuad(); });
+
+      function gaitLoop(ts) {
+        if (!quad.playing) return;
+        if (quad.lastTs === null) quad.lastTs = ts;
+        const dt = (ts - quad.lastTs) / 1000;
+        quad.lastTs = ts;
+        quad.t += dt * quad.speed;
+        renderQuad();
+        requestAnimationFrame(gaitLoop);
+      }
+
+      // =========================================================
+      // INIT
+      // =========================================================
+      drawIK();
+      drawFK();
+      renderQuad();
+    })();
+  </script>
+</body>
+
+</html>

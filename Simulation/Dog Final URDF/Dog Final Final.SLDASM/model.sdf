@@ -761,5 +761,9 @@
       <cmd_min>-0.25</cmd_min>
       <d_gain>0.08</d_gain>
     </plugin>
-  </model>
+    <joint name="fixed_to_world" type="fixed">
+    <parent>world</parent>
+    <child>base_link</child>
+  </joint>
+</model>
 </sdf>

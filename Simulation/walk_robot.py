@@ -1,18 +1,41 @@
 #!/usr/bin/env python3
 """
-walk_robot.py - Gait and Locomotion Controller for Gazebo Sim based on Lowrie Quadruped.
+walk_robot.py - Gait controller for the Gazebo Sim quadruped, driven by the SAME
+five-bar kinematics and foot trajectory as five-bar-leg-simulator.html.
 
-Implements the complete inverse kinematics and gait patterns from the Arduino codebase
-in Simulation/source_data/lowrie (lowrie.ino, servo.ino, patterns.ino, shift.ino, counter.ino, path.ino).
+Geometry (from the simulator, mm):
+    motor base separation  Bx = 12.2   (motors D at x=-6.1, A at x=+6.1, y=0)
+    proximal link          L1 = 44.62  (motor -> elbow)
+    distal link            L2 = 64.0   (elbow -> foot)
+    ground height          Cy = -54.4  (foot is 54.4 mm below the motor line)
+    stride length          20 .. 100 mm
+    ground clearance       20 mm  (swing foot peak lift)
+
+Foot trajectory (simulator's footTrajectory()):
+    phase 0.0-0.5  STANCE : foot slides  +S/2 -> -S/2 at ground height
+    phase 0.5-1.0  SWING  : foot returns -S/2 -> +S/2, y += lift*sin(pi*t)
+
+Gait phase offsets (simulator's phaseOffsets()):
+    trot : FL=0   RR=0    FR=0.5 RL=0.5
+    pace : FL=0   RL=0    FR=0.5 RR=0.5
+    walk : FL=0   RR=0.25 FR=0.5 RL=0.75
+
+Joint angle convention
+    joint_1 = delta of the LEFT  motor D (x=-Bx/2)  (theta_L - theta_L_stand)
+    joint_2 = delta of the RIGHT motor A (x=+Bx/2)  (theta_R - theta_R_stand)
+    "Elbow Out" configuration, angles in radians, 0.0 = standing pose
+    (foot directly below the motor midpoint at ground height).
+    Both deltas increase when the foot moves forward (+X), as in the previous
+    controller.
 
 Usage:
-    python3 walk_robot.py                    # Walk forward continuously
-    python3 walk_robot.py --cycles 5         # Walk forward for 5 gait cycles
-    python3 walk_robot.py --action turn_left # Turn left
-    python3 walk_robot.py --action turn_right# Turn right
-    python3 walk_robot.py --action backward  # Walk backward
-    python3 walk_robot.py --action stand     # Move to standard standing stance (0.0 rad)
-    python3 walk_robot.py --action crouch    # Move to low crouch stance (H=80mm)
+    python3 walk_robot.py                         # trot, stride 60 mm, forever
+    python3 walk_robot.py --stride 100 --cycles 5
+    python3 walk_robot.py --gait walk --speed 0.25
+    python3 walk_robot.py --action backward
+    python3 walk_robot.py --action turn_left
+    python3 walk_robot.py --action stand | crouch
+    python3 walk_robot.py --dry-run               # no Gazebo, print angles
 """
 
 import sys
@@ -21,8 +44,11 @@ import math
 import argparse
 import signal
 import subprocess
+import os
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-# Native Gazebo Sim Transport
 try:
     from gz import transport
     from gz.msgs.double_pb2 import Double
@@ -32,355 +58,201 @@ except ImportError:
 
 
 # -----------------------------------------------------------------------------
-# Robot Joint Mappings
+# Robot geometry (mm) - from the simulator
 # -----------------------------------------------------------------------------
-JOINTS = [
-    # Left front leg
-    {"joint": "left_front_1", "leg": "FL", "motor": 1, "link": "link1"},
-    {"joint": "left_front_2", "leg": "FL", "motor": 2, "link": "link2"},
-    # Left back leg
-    {"joint": "left_back_1",  "leg": "RL", "motor": 1, "link": "link3"},
-    {"joint": "left_back_2",  "leg": "RL", "motor": 2, "link": "link4"},
-    # Right front leg
-    {"joint": "right_front_1","leg": "FR", "motor": 1, "link": "link5"},
-    {"joint": "right_front_2","leg": "FR", "motor": 2, "link": "link6"},
-    # Right back leg
-    {"joint": "right_back_1", "leg": "RR", "motor": 1, "link": "link7"},
-    {"joint": "right_back_2", "leg": "RR", "motor": 2, "link": "link8"},
-]
+BASE_SEPARATION = 12.2     # Bx
+L1 = 44.62                 # proximal link
+L2 = 64.0                  # distal link
+GROUND_HEIGHT = 54.4       # foot depth below motor line  (Cy = -54.4)
+GROUND_CLEARANCE = 20.0    # swing lift
+STRIDE_MIN, STRIDE_MAX = 20.0, 100.0
 
+JOINTS = [
+    {"joint": "left_front_1",  "leg": "FL", "motor": 1, "link": "link1", "desc": "Front Left  - Motor 1 (link1)"},
+    {"joint": "left_front_2",  "leg": "FL", "motor": 2, "link": "link2", "desc": "Front Left  - Motor 2 (link2)"},
+    {"joint": "left_back_1",   "leg": "RL", "motor": 1, "link": "link3", "desc": "Back Left   - Motor 1 (link3)"},
+    {"joint": "left_back_2",   "leg": "RL", "motor": 2, "link": "link4", "desc": "Back Left   - Motor 2 (link4)"},
+    {"joint": "right_front_1", "leg": "FR", "motor": 1, "link": "link5", "desc": "Front Right - Motor 1 (link5)"},
+    {"joint": "right_front_2", "leg": "FR", "motor": 2, "link": "link6", "desc": "Front Right - Motor 2 (link6)"},
+    {"joint": "right_back_1",  "leg": "RR", "motor": 1, "link": "link7", "desc": "Back Right  - Motor 1 (link7)"},
+    {"joint": "right_back_2",  "leg": "RR", "motor": 2, "link": "link8", "desc": "Back Right  - Motor 2 (link8)"},
+]
+LEG_JOINTS = {
+    "FL": ("left_front_1", "left_front_2"),
+    "RL": ("left_back_1", "left_back_2"),
+    "FR": ("right_front_1", "right_front_2"),
+    "RR": ("right_back_1", "right_back_2"),
+}
 TOPIC_TEMPLATE = "/dog_robot/{joint}/cmd_pos"
 
 
 # -----------------------------------------------------------------------------
-# Lowrie Kinematics Engine (Port of servo.ino: _calculateMotorAngle)
+# Five-bar kinematics (port of solve2R from the simulator)
 # -----------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
-# CALIBRATED PARAMETERS (measured from the actual SolidWorks model)
-# ---------------------------------------------------------------------------
-#  Upper arm (servo horn length)    : 50.5 mm  — avg of link1,3,5,7 from STL
-#  Lower rod (connecting rod)       : 76.5 mm  — arm × Lowrie ratio (106/70)
-#  Half inter-motor distance        : 6.1  mm  — (12.2 mm total, from URDF joints)
-#  Neutral standing height          : 54.6 mm  — measured in Gazebo at joint = 0
-#  Swing lift clearance             : 18   mm  — stance / 3  (≈ Lowrie's 40/120 ratio)
-#  Shift-forward init offset        : -6   mm  — Lowrie -14 × (54.6 / 120)
-#  Walk speed (stride/tick)         : 1.0       — Lowrie 2.0 × (54.6 / 120)
-# ---------------------------------------------------------------------------
+class IKError(Exception):
+    pass
 
-class LowrieKinematics:
-    """
-    Inverse kinematics for the 5-bar linkage parallel leg mechanism.
 
-    Measured from Dog Final Final.SLDASM:
-      Upper link (servo arm)  : 50.5 mm  (avg of Motor-1 arms: link1,3,5,7)
-      Lower rod (coupler rod) : 76.5 mm  (arm × Lowrie arm/rod ratio 1.514)
-      Half inter-motor dist   : 6.1  mm  (12.2 mm measured from URDF joint origins)
-      Standing height H₀      : 54.6 mm  (shaft world-Z at robot pose z=0.0557 m)
-    """
-    def __init__(self, upper_link: float = 50.5, lower_link: float = 76.5, half_motor_dist: float = 6.1):
-        self.a = upper_link          # servo arm length [mm]
-        self.b = lower_link          # coupler/connecting rod length [mm]
-        self.half_dist = half_motor_dist  # half inter-motor distance [mm]
-        # Precomputed: a² - b²  (used in law-of-cosines form)
-        self.a2_minus_b2 = self.a**2 - self.b**2
-        self.two_a = 2.0 * self.a
+class FiveBarLeg:
+    def __init__(self, bx=BASE_SEPARATION, l1=L1, l2=L2, ground=GROUND_HEIGHT):
+        self.bx, self.l1, self.l2 = bx, l1, l2
+        self.ground = ground
+        # standing reference (foot at x=0, y=-ground)
+        self.stand_l, self.stand_r = self._thetas(0.0, -ground)
 
-        # Neutral standing angle at actual stance height H=54.6 mm, S=0 mm
-        self.stand_angle = self.calculate_motor_angle(54.6, 0.0, 1)
+    def _solve2r(self, px, py, cx, cy, sign):
+        dx, dy = cx - px, cy - py
+        d = math.hypot(dx, dy)
+        if d == 0 or d > self.l1 + self.l2 or d < abs(self.l1 - self.l2):
+            raise IKError(f"foot ({cx:.1f},{cy:.1f}) unreachable (d={d:.1f})")
+        a = math.atan2(dy, dx)
+        cos_alpha = (self.l1**2 + d**2 - self.l2**2) / (2 * self.l1 * d)
+        alpha = math.acos(max(-1.0, min(1.0, cos_alpha)))
+        return a + sign * alpha
 
-    def calculate_motor_angle(self, Hval: float, Sval: float, motor_num: int) -> float:
-        """
-        Calculates servo angle in degrees for motor 1 or motor 2 given foot stance (H, S).
-        """
-        s = -Sval if motor_num == 1 else Sval
-        s -= self.half_dist  # Shift relative to motor shoulder position
+    def _thetas(self, cx, cy):
+        """Absolute motor angles (rad, +X axis, CCW). Elbow Out: L=-1, R=+1."""
+        th_l = self._solve2r(-self.bx / 2, 0.0, cx, cy, -1)
+        th_r = self._solve2r(+self.bx / 2, 0.0, cx, cy, +1)
+        return th_l, th_r
 
-        Lval = math.sqrt(Hval * Hval + s * s)
-        if Lval < 1e-4:
-            return 0.0
+    def reach_x(self, cy):
+        """(min, max) reachable foot x at height cy."""
+        lo = hi = None
+        x = -150.0
+        while x <= 150.0:
+            try:
+                self._thetas(x, cy)
+                lo = x if lo is None else lo
+                hi = x
+            except IKError:
+                pass
+            x += 0.5
+        return lo, hi
 
-        # Angle C: angle of line (motor -> foot) with vertical
-        cos_c = max(-1.0, min(1.0, Hval / Lval))
-        angle_c = math.degrees(math.acos(cos_c))
-        if s < 0:
-            angle_c = -angle_c
-
-        # Angle B: angle between line (motor -> foot) and upper link
-        # Angle B: from law of cosines on triangle (motor→foot, motor→armtip→rod→foot)
-        cos_b = max(-1.0, min(1.0, (Lval * Lval + self.a2_minus_b2) / (Lval * self.two_a)))
-        angle_b = math.degrees(math.acos(cos_b))
-
-        return 90.0 - angle_b - angle_c
-
-    def leg_to_joint_angles(self, Hval: float, Sval: float):
-        """
-        Converts (H, S) to joint delta angles in radians relative to CAD standing pose.
-        Motor 1: angle increases forward (+X)
-        Motor 2: angle decreases forward (+X)
-        """
-        a1 = self.calculate_motor_angle(Hval, Sval, 1)
-        a2 = self.calculate_motor_angle(Hval, Sval, 2)
-
-        # Delta relative to CAD standing baseline
-        d1 = math.radians(a1 - self.stand_angle)
-        d2 = math.radians(-(a2 - self.stand_angle))
-        return d1, d2
+    def joint_deltas(self, cx, cy):
+        """Foot (x, y) in mm -> (joint_1, joint_2) deltas in radians vs standing."""
+        th_l, th_r = self._thetas(cx, cy)
+        return th_l - self.stand_l, th_r - self.stand_r
 
 
 # -----------------------------------------------------------------------------
-# Lowrie Gait Controller (Port of counter.ino, patterns.ino, shift.ino, path.ino)
+# Gait (port of footTrajectory / phaseOffsets from the simulator)
 # -----------------------------------------------------------------------------
-# Leg States
-LEG_LINEAR         = 0  # Stance support phase
-LEG_BEFORE_LIFTING = 1
-LEG_LIFTING        = 2
-LEG_LIFTED_BEFORE  = 3  # Swing forward phase (first half)
-LEG_LIFTED_AFTER   = 4  # Swing forward phase (second half)
-LEG_LOWERING       = 5  # Touchdown
-LEG_AFTER_LOWERING = 6
-
-STATE_NAMES = {
-    LEG_LINEAR:         "STANCE",
-    LEG_BEFORE_LIFTING: "PRE_LIFT",
-    LEG_LIFTING:        "LIFTING",
-    LEG_LIFTED_BEFORE:  "SWING_1",
-    LEG_LIFTED_AFTER:   "SWING_2",
-    LEG_LOWERING:       "LOWERING",
-    LEG_AFTER_LOWERING: "TOUCHDN",
+PHASE_OFFSETS = {
+    "trot": {"FL": 0.0, "RR": 0.0,  "FR": 0.5, "RL": 0.5},
+    "pace": {"FL": 0.0, "RL": 0.0,  "FR": 0.5, "RR": 0.5},
+    "walk": {"FL": 0.0, "RR": 0.25, "FR": 0.5, "RL": 0.75},
 }
 
 
-class LegData:
-    def __init__(self):
-        self.hight = 120.0
-        self.shift = 0.0
-        self.state = LEG_LINEAR
-        self.count = 0
-        self.lift_point = 5
-        self.speed = 2.0
-        self.leg_lift_now = 0.0
-        self.shift_buffer = 0.0
+def foot_trajectory(phase, stride, lift, base_cy):
+    """Returns (x, y, in_stance) exactly like the simulator. y is up-positive."""
+    p = phase % 1.0
+    if p < 0.5:
+        t = p / 0.5
+        return stride / 2 - t * stride, base_cy, True
+    t = (p - 0.5) / 0.5
+    return (-stride / 2 + t * stride,
+            base_cy + lift * math.sin(math.pi * t),
+            False)
 
 
-class LowrieGaitController:
-    def __init__(self, height_default: float = 54.6, lift_height: float = 18.0, speed: float = 1.0):
-        self.kinematics = LowrieKinematics()
+class GaitController:
+    def __init__(self, gait="trot", stride=60.0, lift=GROUND_CLEARANCE,
+                 ground=GROUND_HEIGHT):
+        self.leg = FiveBarLeg(ground=ground)
+        self.gait = gait
+        self.stride = stride
+        self.lift = lift
+        self.base_cy = -ground
+        self.offsets = PHASE_OFFSETS[gait]
+        self._check_reach()
 
-        # Gait cycle timing
-        self.full_cycle = 64
-        self.half_cycle = 32
-        self.quarter_cycle = 16
-        self.legs_pair_shift = 16
+    def _check_reach(self):
+        # worst cases: full stride at ground level, and mid-swing at peak lift
+        for (x, y) in [(self.stride / 2, self.base_cy),
+                       (-self.stride / 2, self.base_cy),
+                       (0.0, self.base_cy + self.lift)]:
+            self.leg.joint_deltas(x, y)   # raises IKError if unreachable
 
-        # Pattern parameters (calibrated for actual model dimensions)
-        self.height_default = height_default  # 54.6 mm standing height
-        self.lift_default = lift_height        # 18 mm swing clearance
-        self.speed_param = speed               # stride mm per tick
-        self.shift_forward_init = -6.0         # body CoM forward lean offset [mm]
-
-        # Compensation constants (scaled proportionally from Lowrie)
-        self.rock_compensation = 3.0   # Lowrie 6 × (54.6/120)
-        self.lifting_speed = 5.0       # Lowrie 10 × (54.6/120)
-        self.lowering_speed = 3.0      # Lowrie 6 × (54.6/120)
-
-        # Phase height compensations (scaled from Lowrie)
-        self.lifting_leg_comp = 4.0    # Lowrie 8 × (54.6/120)
-        self.pair_leg_comp = 1.0       # Lowrie 2 × (54.6/120)
-        self.nearby_leg_comp = 1.0     # Lowrie 2 × (54.6/120)
-        self.opposite_leg_comp = 2.0   # Lowrie 4 × (54.6/120)
-
-        # Legs
-        self.legs = {
-            "FL": LegData(),
-            "FR": LegData(),
-            "RL": LegData(),
-            "RR": LegData(),
-        }
-
-        # Initialize legs
-        self.reset_standing()
-
-    def reset_standing(self):
-        """Reset all legs to standard standing position."""
-        for leg in self.legs.values():
-            leg.hight = self.height_default
-            leg.shift = 0.0
-            leg.state = LEG_LINEAR
-            leg.count = 0
-            leg.lift_point = int(self.speed_param) + 3
-            leg.speed = self.speed_param
-            leg.leg_lift_now = 0.0
-            leg.shift_buffer = 0.0
-
-    def _get_leg_state(self, counter: int, lift_point: int) -> int:
-        if counter < lift_point:
-            return LEG_LIFTED_AFTER
-        elif counter > self.full_cycle - lift_point:
-            return LEG_LIFTED_BEFORE
-        elif counter == lift_point:
-            return LEG_LOWERING
-        elif counter == self.full_cycle - lift_point:
-            return LEG_LIFTING
-        elif counter == lift_point + 1:
-            return LEG_AFTER_LOWERING
-        elif counter == self.full_cycle - lift_point - 1:
-            return LEG_BEFORE_LIFTING
-        else:
-            return LEG_LINEAR
-
-    def _get_rock_forward(self, state: int) -> float:
-        if state in [LEG_BEFORE_LIFTING, LEG_AFTER_LOWERING]:
-            return self.rock_compensation / 2.0
-        elif state in [LEG_LIFTING, LEG_LIFTED_BEFORE, LEG_LIFTED_AFTER, LEG_LOWERING]:
-            return self.rock_compensation
-        return 0.0
-
-    def _get_leg_shift_forward(self, counter: int, state: int, quick_mult: float, side_speed: float, shift_buf: float) -> float:
-        shift_buf += side_speed
-        if state == LEG_LIFTED_AFTER:
-            shift_buf = -counter * quick_mult * side_speed
-        elif state == LEG_LIFTED_BEFORE:
-            shift_buf = (self.full_cycle - counter) * quick_mult * side_speed
-        elif state == LEG_LOWERING:
-            shift_buf = (counter - self.half_cycle) * side_speed
-        return shift_buf
-
-    def _update_leg_lift(self, current_lift: float, state: int) -> float:
-        target = -self.lift_default
-        if state in [LEG_LIFTED_BEFORE, LEG_LIFTED_AFTER, LEG_LIFTING]:
-            if current_lift > target:
-                return max(target, current_lift - self.lifting_speed)
-            return target
-        elif state == LEG_LOWERING:
-            if current_lift < 0:
-                return min(0.0, current_lift + self.lowering_speed)
-            return 0.0
-        return 0.0
-
-    def step(self, tick: int, speed_l: float, speed_r: float, walk_forward: bool = True):
+    def targets(self, t, stride_scale_l=1.0, stride_scale_r=1.0, direction=+1):
         """
-        Executes one gait tick (0 to 63) and returns joint target angles for all 8 joints.
+        t: gait time in cycles (phase). direction=+1 forward, -1 backward.
+        Returns (joint_targets dict, per-leg info dict).
         """
-        # 1. Update cycle counters for 4 legs (counter.ino)
-        fl = self.legs["FL"]
-        fr = self.legs["FR"]
-        rl = self.legs["RL"]
-        rr = self.legs["RR"]
+        joints, info = {}, {}
+        for leg, off in self.offsets.items():
+            scale = stride_scale_l if leg in ("FL", "RL") else stride_scale_r
+            x, y, stance = foot_trajectory(direction * t + off,
+                                           self.stride * scale,
+                                           self.lift, self.base_cy)
+            if direction < 0:
+                x = -x  # mirror trajectory so the body moves backwards
+            d1, d2 = self.leg.joint_deltas(x, y)
+            j1, j2 = LEG_JOINTS[leg]
+            joints[j1], joints[j2] = d1, d2
+            info[leg] = (x, y, stance)
+        return joints, info
 
-        fl.count = tick % self.full_cycle
-        fr.count = (fl.count + self.half_cycle) % self.full_cycle
-
-        if walk_forward:
-            rr.count = (fl.count - self.legs_pair_shift) % self.full_cycle
-        else:
-            rr.count = (fl.count + self.legs_pair_shift) % self.full_cycle
-        rl.count = (rr.count + self.half_cycle) % self.full_cycle
-
-        # Set leg speeds
-        fl.speed = speed_l if walk_forward else -speed_l
-        rl.speed = speed_l if walk_forward else -speed_l
-        fr.speed = speed_r if walk_forward else -speed_r
-        rr.speed = speed_r if walk_forward else -speed_r
-
-        # Quick shift multipliers
-        fl.lift_point = max(3, int(abs(fl.speed)) + 3)
-        fr.lift_point = max(3, int(abs(fr.speed)) + 3)
-        rl.lift_point = fl.lift_point
-        rr.lift_point = fr.lift_point
-
-        quick_mult_l = (self.half_cycle - fl.lift_point) / float(fl.lift_point)
-        quick_mult_r = (self.half_cycle - fr.lift_point) / float(fr.lift_point)
-
-        # 2. Determine leg states
-        fl.state = self._get_leg_state(fl.count, fl.lift_point)
-        fr.state = self._get_leg_state(fr.count, fr.lift_point)
-        rl.state = self._get_leg_state(rl.count, rl.lift_point)
-        rr.state = self._get_leg_state(rr.count, rr.lift_point)
-
-        # 3. Calculate forward shifts (shift.ino)
-        fl.shift_buffer = self._get_leg_shift_forward(fl.count, fl.state, quick_mult_l, fl.speed, fl.shift_buffer)
-        fr.shift_buffer = self._get_leg_shift_forward(fr.count, fr.state, quick_mult_r, fr.speed, fr.shift_buffer)
-        rl.shift_buffer = self._get_leg_shift_forward(rl.count, rl.state, quick_mult_l, rl.speed, rl.shift_buffer)
-        rr.shift_buffer = self._get_leg_shift_forward(rr.count, rr.state, quick_mult_r, rr.speed, rr.shift_buffer)
-
-        # Center-of-mass rock compensation
-        rock_forward = (self._get_rock_forward(rl.state) + self._get_rock_forward(rr.state)
-                        - self._get_rock_forward(fl.state) - self._get_rock_forward(fr.state))
-
-        fl.shift = rock_forward + fl.shift_buffer + self.shift_forward_init
-        fr.shift = rock_forward + fr.shift_buffer + self.shift_forward_init
-        rl.shift = rock_forward + rl.shift_buffer + self.shift_forward_init
-        rr.shift = rock_forward + rr.shift_buffer + self.shift_forward_init
-
-        # 4. Calculate heights and lifting (patterns.ino)
-        fl.leg_lift_now = self._update_leg_lift(fl.leg_lift_now, fl.state)
-        fr.leg_lift_now = self._update_leg_lift(fr.leg_lift_now, fr.state)
-        rl.leg_lift_now = self._update_leg_lift(rl.leg_lift_now, rl.state)
-        rr.leg_lift_now = self._update_leg_lift(rr.leg_lift_now, rr.state)
-
-        # Phase height compensation buffer
-        phase_fl = phase_fr = phase_rl = phase_rr = 0.0
-        for leg_name, leg_obj in [("FL", fl), ("FR", fr), ("RL", rl), ("RR", rr)]:
-            if leg_obj.state in [LEG_LIFTING, LEG_LOWERING, LEG_LIFTED_BEFORE, LEG_LIFTED_AFTER]:
-                if leg_name == "FL":
-                    phase_fl += self.lifting_leg_comp
-                    phase_fr += self.pair_leg_comp
-                    phase_rl += self.nearby_leg_comp
-                    phase_rr -= self.opposite_leg_comp
-                elif leg_name == "FR":
-                    phase_fr += self.lifting_leg_comp
-                    phase_fl += self.pair_leg_comp
-                    phase_rr += self.nearby_leg_comp
-                    phase_rl -= self.opposite_leg_comp
-                elif leg_name == "RL":
-                    phase_rl += self.lifting_leg_comp
-                    phase_rr += self.pair_leg_comp
-                    phase_fl += self.nearby_leg_comp
-                    phase_fr -= self.opposite_leg_comp
-                elif leg_name == "RR":
-                    phase_rr += self.lifting_leg_comp
-                    phase_rl += self.pair_leg_comp
-                    phase_fr += self.nearby_leg_comp
-                    phase_fl -= self.opposite_leg_comp
-
-        fl.hight = self.height_default + fl.leg_lift_now + phase_fl
-        fr.hight = self.height_default + fr.leg_lift_now + phase_fr
-        rl.hight = self.height_default + rl.leg_lift_now + phase_rl
-        rr.hight = self.height_default + rr.leg_lift_now + phase_rr
-
-        # 5. Convert (height, shift) to joint angles
-        joint_targets = {}
-        for leg_name, leg_obj in self.legs.items():
-            # Clamp height to kinematic limits for model arm=50.5mm, rod=76.5mm
-            h_clamped = max(37.0, min(65.0, leg_obj.hight))
-            s_clamped = max(-30.0, min(30.0, leg_obj.shift))
-            d1, d2 = self.kinematics.leg_to_joint_angles(h_clamped, s_clamped)
-
-            if leg_name == "FL":
-                joint_targets["left_front_1"] = d1
-                joint_targets["left_front_2"] = d2
-            elif leg_name == "RL":
-                joint_targets["left_back_1"] = d1
-                joint_targets["left_back_2"] = d2
-            elif leg_name == "FR":
-                joint_targets["right_front_1"] = d1
-                joint_targets["right_front_2"] = d2
-            elif leg_name == "RR":
-                joint_targets["right_back_1"] = d1
-                joint_targets["right_back_2"] = d2
-
-        return joint_targets
 
 
 # -----------------------------------------------------------------------------
-# Gazebo Sim Communication Bridge
+# Live monitor web server: exposes exactly what is sent to Gazebo
+# -----------------------------------------------------------------------------
+STATE_LOCK = threading.Lock()
+STATE = {"joints": {}, "legs": {}, "phase": 0.0, "ts": 0.0, "action": "idle"}
+
+
+def update_state(**kw):
+    with STATE_LOCK:
+        STATE.update(kw)
+
+
+class MonitorHandler(BaseHTTPRequestHandler):
+    def _send(self, body, ctype):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith("/state"):
+            with STATE_LOCK:
+                body = json.dumps(STATE).encode()
+            self._send(body, "application/json")
+        elif self.path in ("/", "/index.html"):
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "robot_monitor.html")
+            try:
+                with open(path, "rb") as f:
+                    self._send(f.read(), "text/html; charset=utf-8")
+            except OSError:
+                self.send_error(404, "robot_monitor.html not found next to walk_robot.py")
+        else:
+            self.send_error(404)
+
+    def log_message(self, *a):
+        pass
+
+
+def start_web(port):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), MonitorHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"✓ Live monitor: http://localhost:{port}")
+
+# -----------------------------------------------------------------------------
+# Gazebo bridge
 # -----------------------------------------------------------------------------
 class GazeboBridge:
-    def __init__(self):
-        self.use_native = GZ_TRANSPORT_AVAILABLE
+    def __init__(self, dry_run=False):
+        self.dry_run = dry_run
+        self.use_native = GZ_TRANSPORT_AVAILABLE and not dry_run
         self.publishers = {}
-
-        if self.use_native:
+        if dry_run:
+            print("! Dry run: nothing is sent to Gazebo")
+        elif self.use_native:
             self.node = transport.Node()
             for item in JOINTS:
                 topic = TOPIC_TEMPLATE.format(joint=item["joint"])
@@ -389,140 +261,147 @@ class GazeboBridge:
         else:
             print("! Gazebo Sim Transport: Fallback (CLI subprocess)")
 
-    def send_joint_positions(self, joint_angles: dict):
-        """Sends target positions to all joints."""
-        for joint, angle in joint_angles.items():
+    def send(self, angles):
+        update_state(joints={j: float(a) for j, a in angles.items()}, ts=time.time())
+        if self.dry_run:
+            return
+        for joint, angle in angles.items():
             if self.use_native and joint in self.publishers:
                 msg = Double()
                 msg.data = float(angle)
                 self.publishers[joint].publish(msg)
             else:
-                topic = TOPIC_TEMPLATE.format(joint=joint)
-                subprocess.run([
-                    "gz", "topic", "-t", topic,
-                    "-m", "gz.msgs.Double",
-                    "-p", f"data: {angle}"
-                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(
+                    ["gz", "topic", "-t", TOPIC_TEMPLATE.format(joint=joint),
+                     "-m", "gz.msgs.Double", "-p", f"data: {angle}"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def reset_to_stand(self):
-        """Smoothly reset all 8 joints to 0.0 rad (standing CAD pose)."""
-        zero_angles = {item["joint"]: 0.0 for item in JOINTS}
+    def stand(self):
+        zero = {item["joint"]: 0.0 for item in JOINTS}
         for _ in range(5):
-            self.send_joint_positions(zero_angles)
+            self.send(zero)
             time.sleep(0.02)
 
 
+def smoothstep(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
+
+
 # -----------------------------------------------------------------------------
-# Main Application
+# Main
 # -----------------------------------------------------------------------------
 def main():
-    parser = argparse.ArgumentParser(description="Lowrie Walking Robot Controller for Gazebo Sim")
-    parser.add_argument("--action", choices=["walk", "backward", "turn_left", "turn_right", "stand", "crouch"],
-                        default="walk", help="Action to execute")
-    parser.add_argument("--cycles", type=int, default=0, help="Number of gait cycles (0 = continuous)")
-    parser.add_argument("--speed", type=float, default=1.0, help="Walking speed in mm/tick (default 1.0)")
-    parser.add_argument("--height", type=float, default=54.6, help="Stance height in mm (default 54.6, = actual model)")
-    parser.add_argument("--lift", type=float, default=18.0, help="Leg lift clearance in mm (default 18)")
-    parser.add_argument("--delay", type=float, default=24.0, help="Loop delay in ms (default 24)")
+    ap = argparse.ArgumentParser(description="Five-bar quadruped walker (Gazebo Sim)")
+    ap.add_argument("--action", default="walk",
+                    choices=["walk", "backward", "turn_left", "turn_right", "stand", "crouch"])
+    ap.add_argument("--gait", default="trot", choices=list(PHASE_OFFSETS))
+    ap.add_argument("--stride", type=float, default=60.0,
+                    help=f"stride length mm ({STRIDE_MIN:.0f}-{STRIDE_MAX:.0f}, default 60)")
+    ap.add_argument("--lift", type=float, default=GROUND_CLEARANCE,
+                    help="ground clearance mm (default 20)")
+    ap.add_argument("--ground", type=float, default=GROUND_HEIGHT,
+                    help="ground height mm (default 54.4)")
+    ap.add_argument("--speed", type=float, default=0.35,
+                    help="gait cycles per second (default 0.35, as in the simulator)")
+    ap.add_argument("--cycles", type=int, default=0, help="0 = continuous")
+    ap.add_argument("--rate", type=float, default=50.0, help="command rate Hz (default 50)")
+    ap.add_argument("--ramp", type=float, default=1.0, help="seconds to ease into the gait")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--web", action="store_true", help="serve live monitor page")
+    ap.add_argument("--port", type=int, default=8000, help="monitor port (default 8000)")
+    args = ap.parse_args()
 
-    args = parser.parse_args()
+    if not (STRIDE_MIN <= args.stride <= STRIDE_MAX):
+        ap.error(f"--stride must be between {STRIDE_MIN:.0f} and {STRIDE_MAX:.0f} mm")
 
-    bridge = GazeboBridge()
-    controller = LowrieGaitController(height_default=args.height, lift_height=args.lift, speed=args.speed)
+    bridge = GazeboBridge(dry_run=args.dry_run)
+    ref = FiveBarLeg(ground=args.ground)
+    update_state(action=args.action, gait=args.gait, stride=args.stride, lift=args.lift,
+                 ground=args.ground, speed=args.speed,
+                 geometry={"bx": BASE_SEPARATION, "l1": L1, "l2": L2},
+                 stand=[ref.stand_l, ref.stand_r],
+                 joint_info=[{"joint": j["joint"], "leg": j["leg"], "link": j["link"], "desc": j["desc"]} for j in JOINTS])
+    if args.web:
+        start_web(args.port)
 
-    # Graceful shutdown handler
-    running = True
-    def sigint_handler(sig, frame):
-        nonlocal running
-        print("\n\n>>> Stopping... Returning to neutral stance.")
-        running = False
-
-    signal.signal(signal.SIGINT, sigint_handler)
-
-    # Actions: Stand or Crouch
     if args.action == "stand":
-        print("Moving to default standing pose (all joints 0.0 rad)...")
-        bridge.reset_to_stand()
-        print("Done.")
+        print("Standing (all joints 0.0 rad)")
+        bridge.stand()
         return
 
     if args.action == "crouch":
-        print("Moving to low crouch stance (H=37mm, minimum safe height)...")
-        kin = LowrieKinematics()
-        d1, d2 = kin.leg_to_joint_angles(37.0, 0.0)
-        crouch_angles = {
-            "left_front_1": d1, "left_front_2": d2,
-            "left_back_1":  d1, "left_back_2":  d2,
-            "right_front_1":d1, "right_front_2":d2,
-            "right_back_1": d1, "right_back_2": d2,
-        }
+        leg = FiveBarLeg(ground=35.0)
+        # deltas relative to the normal standing pose (ground height args.ground)
+        ref = FiveBarLeg(ground=args.ground)
+        tl, tr = leg._thetas(0.0, -35.0)
+        d1, d2 = tl - ref.stand_l, tr - ref.stand_r
+        ang = {item["joint"]: (d1 if item["motor"] == 1 else d2) for item in JOINTS}
         for _ in range(20):
-            bridge.send_joint_positions(crouch_angles)
+            bridge.send(ang)
             time.sleep(0.02)
-        print(f"Crouched: Motor 1 = {math.degrees(d1):+.1f}°, Motor 2 = {math.degrees(d2):+.1f}°")
+        print(f"Crouched (foot depth 35 mm): j1={math.degrees(d1):+.1f}°  j2={math.degrees(d2):+.1f}°")
         return
 
-    # Walking / Turning
-    dt = args.delay / 1000.0
-    speed_l = args.speed
-    speed_r = args.speed
-    walk_forward = True
+    try:
+        ctrl = GaitController(args.gait, args.stride, args.lift, args.ground)
+    except IKError as e:
+        sys.exit(f"Parameters not reachable by the linkage: {e}")
 
+    scale_l = scale_r = 1.0
+    direction = +1
     if args.action == "turn_left":
-        speed_l = max(0.5, args.speed * 0.4)
-        speed_r = args.speed * 1.2
+        scale_l, scale_r = 0.4, 1.0
     elif args.action == "turn_right":
-        speed_l = args.speed * 1.2
-        speed_r = max(0.5, args.speed * 0.4)
+        scale_l, scale_r = 1.0, 0.4
     elif args.action == "backward":
-        walk_forward = False
+        direction = -1
 
-    print("\n" + "=" * 70)
-    print(f"  Lowrie Robot Controller: {args.action.upper()}")
-    print(f"  Stance Height: {args.height}mm | Leg Lift: {args.lift}mm | Speed: {args.speed}")
-    print(f"  Loop Rate: {1.0/dt:.1f} Hz (dt={args.delay}ms) | Cycles: {'Infinite' if args.cycles == 0 else args.cycles}")
-    print("=" * 70 + "\n")
+    lo, hi = ctrl.leg.reach_x(-args.ground)
+    print("=" * 70)
+    print(f"  {args.action.upper()} | gait={args.gait} stride={args.stride:g}mm "
+          f"lift={args.lift:g}mm ground={args.ground:g}mm")
+    print(f"  L1={L1} L2={L2} Bx={BASE_SEPARATION} | speed={args.speed} Hz | "
+          f"reachable Cx at ground: {lo:.1f}..{hi:.1f} mm")
+    print("=" * 70)
 
-    current_cycle = 0
-    tick = 0
+    running = True
 
+    def on_sigint(sig, frame):
+        nonlocal running
+        running = False
+    signal.signal(signal.SIGINT, on_sigint)
+
+    dt = 1.0 / args.rate
+    t0 = time.monotonic()
+    last_print = 0.0
     try:
         while running:
-            # Step gait controller
-            joint_angles = controller.step(tick, speed_l, speed_r, walk_forward)
+            now = time.monotonic() - t0
+            t = now * args.speed
+            if args.cycles and t >= args.cycles:
+                print(f"\nCompleted {args.cycles} gait cycle(s).")
+                break
 
-            # Send commands to Gazebo
-            bridge.send_joint_positions(joint_angles)
+            joints, info = ctrl.targets(t, scale_l, scale_r, direction)
+            k = smoothstep(now / args.ramp) if args.ramp > 0 else 1.0
+            if k < 1.0:
+                joints = {j: v * k for j, v in joints.items()}
+            update_state(legs={l: {"x": v[0], "y": v[1], "stance": v[2]} for l, v in info.items()},
+                         phase=t % 1)
+            bridge.send(joints)
 
-            # Display status HUD
-            fl_st = STATE_NAMES[controller.legs["FL"].state]
-            fr_st = STATE_NAMES[controller.legs["FR"].state]
-            rl_st = STATE_NAMES[controller.legs["RL"].state]
-            rr_st = STATE_NAMES[controller.legs["RR"].state]
-
-            fl_h = controller.legs["FL"].hight
-            fr_h = controller.legs["FR"].hight
-
-            sys.stdout.write(
-                f"\rCycle {current_cycle+1:3d} [Tick {tick:02d}/64] "
-                f"FL:{fl_st:<8} FR:{fr_st:<8} RL:{rl_st:<8} RR:{rr_st:<8} "
-                f"| H(FL):{fl_h:3.0f}mm H(FR):{fr_h:3.0f}mm"
-            )
-            sys.stdout.flush()
-
-            tick += 1
-            if tick >= controller.full_cycle:
-                tick = 0
-                current_cycle += 1
-                if args.cycles > 0 and current_cycle >= args.cycles:
-                    print(f"\nCompleted {args.cycles} gait cycle(s).")
-                    break
-
+            if now - last_print > 0.1:
+                last_print = now
+                s = "  ".join(
+                    f"{l}:{'ST' if info[l][2] else 'SW'} x={info[l][0]:+6.1f} y={info[l][1]:+6.1f}"
+                    for l in ("FL", "FR", "RL", "RR"))
+                sys.stdout.write(f"\r[{t % 1:4.2f}] {s}")
+                sys.stdout.flush()
             time.sleep(dt)
-
     finally:
-        bridge.reset_to_stand()
-        print("\nRobot safely returned to standing pose.")
+        print("\nReturning to standing pose.")
+        bridge.stand()
 
 
 if __name__ == "__main__":
