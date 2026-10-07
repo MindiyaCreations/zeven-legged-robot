@@ -94,7 +94,7 @@
 
         <!-- SolidWorks Dog Robot Model (Positioned on the 200cm line-following track) -->
         <include>
-            <uri>model://Dog Final Final.SLDASM</uri>
+            <uri>model://Dog Final URDF v4</uri>
             <name>dog_robot</name>
             <pose>-1.00 2.00 0.0560 1.5707963 0 0</pose>
         </include>

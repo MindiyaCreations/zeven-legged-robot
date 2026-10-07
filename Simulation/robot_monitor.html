@@ -192,7 +192,7 @@ function drawLeg(l){
  line(c,T(p.D),T(p.E),'#ff9d4d',5);line(c,T(p.E),T(p.C),'#ff9d4d',5);
  line(c,T(p.A),T(p.B),'#3ee0e8',5);line(c,T(p.B),T(p.C),'#3ee0e8',5);
  const lg=S.legs&&S.legs[l],sw=lg&&!lg.stance;
- dot(c,T(p.D),'#ffb877',4);dot(c,T(p.A),'#7be9ef',4);dot(c,T(p.E),'#ff9d4d',4);dot(c,T(p.B),#3ee0e8',4);dot(c,T(p.C),sw?'#ff9d4d':'#3ee88a',7);
+ dot(c,T(p.D),'#ffb877',4);dot(c,T(p.A),'#7be9ef',4);dot(c,T(p.E),'#ff9d4d',4);dot(c,T(p.B),'#3ee0e8',4);dot(c,T(p.C),sw?'#ff9d4d':'#3ee88a',7);
  lab[l].textContent=lg?(lg.stance?'STANCE':'SWING'):'';lab[l].style.color=sw?'var(--or)':'var(--gr)';
  
  const legStride = lg && lg.stride !== undefined ? lg.stride : (S.strides && S.strides[l] !== undefined ? S.strides[l] : S.stride);

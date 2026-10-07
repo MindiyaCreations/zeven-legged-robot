@@ -188,8 +188,10 @@ class LineSensorArray:
     def read(self):
         """Reads current pose and returns processed sensor data."""
         pose = self.get_robot_pose_from_gazebo()
-        while not pose:
-            rx, ry, rz, yaw = pose
+        while pose is None:
+            time.sleep(0.01)
+            pose = self.get_robot_pose_from_gazebo()
+        rx, ry, rz, yaw = pose
         raw = self.read_sensors_from_pose(rx, ry, yaw, rz=rz)
         return self.process_readings(raw)
 

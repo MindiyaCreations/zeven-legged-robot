@@ -1,0 +1,1767 @@
+<sdf version='1.12'>
+  <model name='Dog Final URDF v4'>
+    <link name='base_link'>
+      <inertial>
+        <pose>0.046782825836843803 -0.0022305540057343302 -0.00049524667231138101 0 0 0</pose>
+        <mass>0.495521374318935</mass>
+        <inertia>
+          <ixx>0.00038491398062200002</ixx>
+          <ixy>-1.3100106663815499e-06</ixy>
+          <ixz>-9.1727873709510802e-06</ixz>
+          <iyy>0.00111279380785741</iyy>
+          <iyz>9.4496195931307002e-08</iyz>
+          <izz>0.00077931411229191397</izz>
+        </inertia>
+      </inertial>
+      <collision name='base_link_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/base_link.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='base_link_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/base_link.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+
+    <!-- 8-Channel Line Following Sensor Bar (8 IR sensors spaced 1.1 cm apart) -->
+    <link name='line_sensor_bar'>
+      <pose relative_to='base_link'>-0.050 -0.018 0.0 0 0 0</pose>
+      <inertial>
+        <mass>0.015</mass>
+        <inertia>
+          <ixx>1e-6</ixx>
+          <iyy>1e-6</iyy>
+          <izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <!-- PCB Board (9.2 cm x 1.4 cm x 0.2 cm) -->
+      <visual name='sensor_pcb'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.012 0.002 0.092</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.20 0.05 1</ambient>
+          <diffuse>0.08 0.40 0.08 1</diffuse>
+          <specular>0.4 0.4 0.4 1</specular>
+        </material>
+      </visual>
+      <!-- Mount Bracket to Chassis -->
+      <visual name='sensor_bracket'>
+        <pose>0.012 0.006 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.015 0.010 0.020</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1</ambient>
+          <diffuse>0.15 0.15 0.15 1</diffuse>
+        </material>
+      </visual>
+      <!-- IR Sensor 1 (offset z = -38.5mm) -->
+      <visual name='ir_sensor_1_case'>
+        <pose>0 -0.002 -0.03850 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_1_lens'>
+        <pose>0 -0.0045 -0.03850 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 2 (offset z = -27.5mm) -->
+      <visual name='ir_sensor_2_case'>
+        <pose>0 -0.002 -0.02750 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_2_lens'>
+        <pose>0 -0.0045 -0.02750 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 3 (offset z = -16.5mm) -->
+      <visual name='ir_sensor_3_case'>
+        <pose>0 -0.002 -0.01650 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_3_lens'>
+        <pose>0 -0.0045 -0.01650 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 4 (offset z = -5.5mm) -->
+      <visual name='ir_sensor_4_case'>
+        <pose>0 -0.002 -0.00550 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_4_lens'>
+        <pose>0 -0.0045 -0.00550 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 5 (offset z = +5.5mm) -->
+      <visual name='ir_sensor_5_case'>
+        <pose>0 -0.002 0.00550 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_5_lens'>
+        <pose>0 -0.0045 0.00550 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 6 (offset z = +16.5mm) -->
+      <visual name='ir_sensor_6_case'>
+        <pose>0 -0.002 0.01650 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_6_lens'>
+        <pose>0 -0.0045 0.01650 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 7 (offset z = +27.5mm) -->
+      <visual name='ir_sensor_7_case'>
+        <pose>0 -0.002 0.02750 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_7_lens'>
+        <pose>0 -0.0045 0.02750 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 8 (offset z = +38.5mm) -->
+      <visual name='ir_sensor_8_case'>
+        <pose>0 -0.002 0.03850 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_8_lens'>
+        <pose>0 -0.0045 0.03850 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- Downward Camera / Optical Sensor -->
+      <sensor name='line_sensor_camera' type='camera'>
+        <pose>0 -0.005 0 0 -1.5707963 0</pose>
+        <camera>
+          <horizontal_fov>1.4</horizontal_fov>
+          <image>
+            <width>64</width>
+            <height>16</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.005</near>
+            <far>0.10</far>
+          </clip>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>50</update_rate>
+        <topic>/dog_robot/line_sensor/image</topic>
+      </sensor>
+    </link>
+    <joint name='line_sensor_joint' type='fixed'>
+      <parent>base_link</parent>
+      <child>line_sensor_bar</child>
+    </joint>
+
+
+        <joint name='left_back_1' type='revolute'>
+<pose relative_to='base_link'>0.1065 -0.00110194162382264 0.0472369120191556 0 0 0</pose>
+<parent>base_link</parent>
+<child>link3</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link3'>k
+      <pose relative_to='left_back_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.0127387639099171 -0.00017184034518815899 0.0066218836823994801 0 0 0</pose>
+        <mass>0.0120003507733828</mass>
+        <inertia>
+          <ixx>9.5491143448248202e-08</ixx>
+          <ixy>-1.7976062800732699e-08</ixy>
+          <ixz>-7.3894708676798901e-13</ixz>
+          <iyy>1.42995386010592e-06</iyy>
+          <iyz>-9.6557054638947296e-13</iyz>
+          <izz>1.45344289883449e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link3_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link3.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link3_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link3.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='5' type='revolute'>
+<pose relative_to='link3'>-0.036018000000000001 0.0011765 0.0096218999999999992 -2.1328e-05 -3.5142000000000003e-05 2.1162999999999998</pose>
+<parent>link3</parent>
+<child>Empty_Link5</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link5'>
+      <pose relative_to='5'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.0125615535754108 -0.034282768676749897 -0.0029999999999984202 0 0 0</pose>
+        <mass>0.0152858462216335</mass>
+        <inertia>
+          <ixx>5.7038869249134896e-06</ixx>
+          <ixy>1.4992304237642199e-06</ixy>
+          <ixz>5.3444914858875396e-22</ixz>
+          <iyy>5.1486053840754401e-07</iyy>
+          <iyz>-1.7721569142124301e-21</iyz>
+          <izz>6.1270323859912302e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link5_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link5.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link5_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link5.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='6' type='revolute'>
+<pose relative_to='link3'>-0.035973999999999999 -0.0021469000000000002 0.0096217999999999998 1.0522926535419279 -1.5707926536057681 1.5707926536359935</pose>
+<parent>link3</parent>
+<child>Empty_Link6</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link6'>
+      <pose relative_to='6'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.0029999999999983699 0.011756453667864099 0.028164313658075198 0 0 0</pose>
+        <mass>0.0122670658654482</mass>
+        <inertia>
+          <ixx>3.9173272224550799e-06</ixx>
+          <ixy>5.0865145323475602e-23</ixy>
+          <ixz>3.5064703154005698e-22</ixz>
+          <iyy>3.56767630777756e-06</iyy>
+          <iyz>-1.08790923086394e-06</iyz>
+          <izz>4.2325330987021202e-07</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link6_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link6.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link6_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link6.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='left_back_2' type='revolute'>
+<pose relative_to='base_link'>0.1187 -0.00110194162382263 0.0472369120191556 0 0 0</pose>
+<parent>base_link</parent>
+<child>link4</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link4'>
+      <pose relative_to='left_back_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.012737752172484801 -0.00023524278192772399 0.0066218810760966104 0 0 0</pose>
+        <mass>0.0120003507733828</mass>
+        <inertia>
+          <ixx>9.5703144740405501e-08</ixx>
+          <ixy>2.4617101962848802e-08</ixy>
+          <ixz>1.0119421590288099e-12</ixz>
+          <iyy>1.4297418588141201e-06</iyy>
+          <iyz>-9.7428534329938894e-13</iyz>
+          <izz>1.45344289883412e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link4_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link4.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link4_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link4.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='7' type='revolute'>
+<pose relative_to='link4'>0.036024 0.00099719000000000001 0.0096218999999999992 4.0812999999999997e-05 0 -0.11977</pose>
+<parent>link4</parent>
+<child>Empty_Link7</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link7'>
+      <pose relative_to='7'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.021420851275905001 0.021739132855180698 -0.00299999999999832 0 0 0</pose>
+        <mass>0.012267065865448099</mass>
+        <inertia>
+          <ixx>1.6704715411117699e-06</ixx>
+          <ixy>1.88408462336035e-06</ixy>
+          <ixz>-5.7613452781745203e-23</ixz>
+          <iyy>2.32045807653598e-06</iyy>
+          <iyz>-8.6485610451540397e-23</iyz>
+          <izz>3.9173272224550596e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link7_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link7.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link7_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link7.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='8' type='revolute'>
+<pose relative_to='link4'>0.035962000000000001 -0.0023259000000000001 0.0096217999999999998 2.0195999999999998e-05 3.5804000000000018e-05 -1.0571999999999999</pose>
+<parent>link4</parent>
+<child>Empty_Link8</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link8'>
+      <pose relative_to='8'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.013697741181700101 -0.033844833326260503 -0.0029999999999981999 0 0 0</pose>
+        <mass>0.015285846221633601</mass>
+        <inertia>
+          <ixx>5.5981878314858399e-06</ixx>
+          <ixy>1.66883041379733e-06</ixy>
+          <ixz>4.4196001634766799e-22</ixz>
+          <iyy>6.2055963183523995e-07</iyy>
+          <iyz>-1.51388269263982e-21</iyz>
+          <izz>6.1270323859912801e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link8_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link8.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link8_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link8.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='left_front_1' type='revolute'>
+<pose relative_to='base_link'>-0.023900000000000001 -0.0011019000000000001 0.047237000000000001 0 0 0</pose>
+<parent>base_link</parent>
+<child>link1</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link1'>
+      <pose relative_to='left_front_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.012736641894503299 0.000288682510805015 0.00662190261324182 0 0 0</pose>
+        <mass>0.012000350773382899</mass>
+        <inertia>
+          <ixx>9.5935775019940596e-08</ixx>
+          <ixy>3.0270206319619199e-08</ixy>
+          <ixz>1.24432591472143e-12</ixz>
+          <iyy>1.4295092285349901e-06</iyy>
+          <iyz>-9.8384814188105794e-13</iyz>
+          <izz>1.4534428988337501e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link1_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link1.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link1_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link1.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='1' type='revolute'>
+<pose relative_to='link1'>-0.035951999999999998 0.0024775000000000001 0.0096220000000000003 -3.1415853071795872 -3.5889000000000015e-05 2.0800999999999998</pose>
+<parent>link1</parent>
+<child>Empty_Link1</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link1'>
+      <pose relative_to='1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.010371574098478499 0.0287031917633217 0.0029999999999999901 0 0 0</pose>
+        <mass>0.012267065865448099</mass>
+        <inertia>
+          <ixx>3.6660117948840901e-06</ixx>
+          <ixy>-9.2987539993606596e-07</ixy>
+          <ixz>-1.6996622883404001e-22</ixz>
+          <iyy>3.2491782276366999e-07</iyy>
+          <iyz>-5.4518472509347003e-22</iyz>
+          <izz>3.9173272224550697e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link1_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link1.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link1_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link1.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='2' type='revolute'>
+<pose relative_to='link1'>-0.036027999999999998 -0.00084528999999999995 0.0096218999999999992 -3.1415853071795872 3.4944000000000003e-05 -2.1255000000000002</pose>
+<parent>link1</parent>
+<child>Empty_Link2</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link2'>
+      <pose relative_to='2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.014278900476008801 -0.033603777429940002 0.0030000000000000001 0 0 0</pose>
+        <mass>0.015285846221633601</mass>
+        <inertia>
+          <ixx>5.5392059264102104e-06</ixx>
+          <ixy>1.7535980379956199e-06</ixy>
+          <ixz>1.785159159466e-22</ixz>
+          <iyy>6.7954153691085997e-07</iyy>
+          <iyz>-8.8706073408362401e-22</iyz>
+          <izz>6.1270323859912598e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link2_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link2.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link2_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link2.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='left_front_2' type='revolute'>
+<pose relative_to='base_link'>-0.0117 -0.0011019416238226499 0.0472369120191556 0 0 0</pose>
+<parent>base_link</parent>
+<child>link2</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link2'>
+      <pose relative_to='left_front_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.012671054724857101 -0.0013231152579943699 0.0066218363566159198 0 0 0</pose>
+        <mass>0.0120003507733828</mass>
+        <inertia>
+          <ixx>1.0964190469947901e-07</ixx>
+          <ixy>1.37864274051639e-07</ixy>
+          <ixz>5.6672256247469903e-12</ixz>
+          <iyy>1.4158030988785901e-06</iyy>
+          <iyz>-1.54726988210887e-12</iyz>
+          <izz>1.45344289881056e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link2_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link2.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link2_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link2.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='3' type='revolute'>
+<pose relative_to='link2'>0.035977000000000002 -0.0020855000000000001 0.0096217999999999998 3.1415853071795872 -3.3068999999999998e-05 0.93475000000000008</pose>
+<parent>link2</parent>
+<child>Empty_Link3</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link3'>
+      <pose relative_to='3'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.0113754246733845 -0.034694388160987299 0.0030000000000004498 0 0 0</pose>
+        <mass>0.015285846221633601</mass>
+        <inertia>
+          <ixx>5.8007843772204403e-06</ixx>
+          <ixy>1.3173835092603001e-06</ixy>
+          <ixz>-1.6843465223111e-22</ixz>
+          <iyy>4.1796308610064201e-07</iyy>
+          <iyz>2.96379459712603e-22</iyz>
+          <izz>6.1270323859912801e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link3_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link3.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link3_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link3.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='4' type='revolute'>
+<pose relative_to='link2'>0.035631999999999997 -0.0053911999999999996 0.0096217000000000004 3.1415853071795872 3.7399000000000006e-05 -1.1428</pose>
+<parent>link2</parent>
+<child>Empty_Link4</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link4'>
+      <pose relative_to='4'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.0127726387347599 0.027718269542521299 0.0030000000000001098 0 0 0</pose>
+        <mass>0.012267065865448099</mass>
+        <inertia>
+          <ixx>3.4844670421295799e-06</ixx>
+          <ixy>-1.1992780500166699e-06</ixy>
+          <ixz>-1.6402086818131599e-22</ixz>
+          <iyy>5.0646257551819403e-07</iyy>
+          <iyz>-2.0889218523805e-22</iyz>
+          <izz>3.9173272224550799e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link4_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link4.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link4_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link4.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='right_back_1' type='revolute'>
+<pose relative_to='base_link'>0.1065 -0.0011019416238229199 -0.047233064001389102 0 0 0</pose>
+<parent>base_link</parent>
+<child>link7</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link7'>
+      <pose relative_to='right_back_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.012739327392824301 -0.00012306942609567999 -0.0066218856872391502 0 0 0</pose>
+        <mass>0.0120003507733828</mass>
+        <inertia>
+          <ixx>9.5373062919834095e-08</ixx>
+          <ixy>-1.28666556783191e-08</ixy>
+          <ixz>5.28913244403353e-13</ixz>
+          <iyy>1.4300719406341301e-06</iyy>
+          <iyz>9.6071657706096898e-13</iyz>
+          <izz>1.4534428988346799e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link7_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link7.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link7_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link7.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='13' type='revolute'>
+<pose relative_to='link7'>-0.036013999999999997 0.0013144000000000001 -0.0096218999999999992 -2.9372926535927055 -1.5707926536964443 3.1415926535897931</pose>
+<parent>link7</parent>
+<child>Empty_Link13</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link13'>
+      <pose relative_to='13'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.00299902653207434 0.023188730054090299 -0.028202650490817899 0 0 0</pose>
+        <mass>0.015285846221633601</mass>
+        <inertia>
+          <ixx>6.1270323825974597e-06</ixx>
+          <ixy>8.0843131211355704e-11</ixy>
+          <ixz>-1.17146191349236e-10</ixz>
+          <iyy>4.20129409953746e-06</iyy>
+          <iyz>2.7905018325398002e-06</iyz>
+          <izz>2.0174533671774501e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link13_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link13.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link13_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link13.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='14' type='revolute'>
+<pose relative_to='link7'>-0.035980999999999999 -0.0020091000000000002 -0.0096217999999999998 3.1094999999999993e-05 2.6887000000000009e-05 2.4287000000000001</pose>
+<parent>link7</parent>
+<child>Empty_Link14</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link14'>
+      <pose relative_to='14'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.0298782610666414 0.0062235265169675296 0.0029999999999999198 0 0 0</pose>
+        <mass>0.012267065865448099</mass>
+        <inertia>
+          <ixx>1.3181463014201e-07</ixx>
+          <ixy>4.2685302334660699e-07</ixy>
+          <ixz>2.4523352534525701e-21</ixz>
+          <iyy>3.8591149875057501e-06</iyy>
+          <iyz>-1.07598103117249e-22</iyz>
+          <izz>3.9173272224550697e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link14_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link14.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link14_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link14.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='right_back_2' type='revolute'>
+<pose relative_to='base_link'>0.1187 -0.0011019416238229199 -0.047233064001389102 0 0 0</pose>
+<parent>base_link</parent>
+<child>link8</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link8'>
+      <pose relative_to='right_back_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.014334283358713999 -0.0043250069088616797 -0.0066217129570088299 0 0 0</pose>
+        <mass>0.039553262860464698</mass>
+        <inertia>
+          <ixx>5.4641644742123298e-06</ixx>
+          <ixy>-1.0553312653185601e-06</ixy>
+          <ixz>4.3381800186758999e-11</ixz>
+          <iyy>6.2709576191033798e-06</iyy>
+          <iyz>2.1486138810936599e-10</iyz>
+          <izz>1.1497802498488201e-05</izz>
+        </inertia>
+      </inertial>
+      <collision name='link8_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link8.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link8_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link8.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='15' type='revolute'>
+<pose relative_to='link8'>0.036028999999999999 0.00077800000000000005 -0.0096218999999999992 -4.0791999999999998e-05 8.4703294725430034e-22 -0.12397999999999998</pose>
+<parent>link8</parent>
+<child>Empty_Link15</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link15'>
+      <pose relative_to='15'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.021420851275915798 0.0217391328551522 0.00300000000000002 0 0 0</pose>
+        <mass>0.0122670658654482</mass>
+        <inertia>
+          <ixx>1.6704715411112799e-06</ixx>
+          <ixy>1.8840846233602699e-06</ixy>
+          <ixz>1.63718753387278e-22</ixz>
+          <iyy>2.3204580765365001e-06</iyy>
+          <iyz>-2.35811098062969e-23</iyz>
+          <izz>3.9173272224550901e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link15_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link15.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link15_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link15.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='16' type='revolute'>
+<pose relative_to='link8'>0.035948000000000001 -0.0025446000000000002 -0.0096217999999999998 -1.9978000000000008e-05 -3.5926000000000022e-05 -1.0632999999999997</pose>
+<parent>link8</parent>
+<child>Empty_Link16</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link16'>
+      <pose relative_to='16'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.013762665605756799 -0.033818484469219701 0.00300000000000002 0 0 0</pose>
+        <mass>0.015285846221633601</mass>
+        <inertia>
+          <ixx>5.5917644017580203e-06</ixx>
+          <ixy>1.67837038061244e-06</ixy>
+          <ixz>7.3541526334792602e-24</ixz>
+          <iyy>6.2698306156306203e-07</iyy>
+          <iyz>5.2319819978832605e-22</iyz>
+          <izz>6.1270323859912801e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link16_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link16.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link16_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link16.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='right_front_1' type='revolute'>
+<pose relative_to='base_link'>-0.023900000000000001 -0.00110194162382297 -0.047233064001389102 0 0 0</pose>
+<parent>base_link</parent>
+<child>link5</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link5'>
+      <pose relative_to='right_front_1'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.0127398931446621 -2.6045080631097901e-05 -0.0066218896756467197 0 0 0</pose>
+        <mass>0.012000350773382899</mass>
+        <inertia>
+          <ixx>9.5254501671576999e-08</ixx>
+          <ixy>-2.7005937969251001e-09</ixy>
+          <ixz>1.1101407183984e-13</ixz>
+          <iyy>1.4301905018821899e-06</iyy>
+          <iyz>9.5584284600283803e-13</iyz>
+          <izz>1.45344289883488e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link5_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link5.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link5_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link5.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='10' type='revolute'>
+<pose relative_to='link5'>-0.035996 -0.001735 -0.0096217999999999998 3.1415853071795872 -3.5468000000000013e-05 -2.1008</pose>
+<parent>link5</parent>
+<child>Empty_Link10</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link10'>
+      <pose relative_to='10'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.0135736999222892 -0.033894771378266797 -0.0029999999999979102 0 0 0</pose>
+        <mass>0.015285846221633601</mass>
+        <inertia>
+          <ixx>5.6103444506039603e-06</ixx>
+          <ixy>1.65055628092222e-06</ixy>
+          <ixz>7.7010515028686895e-22</ixz>
+          <iyy>6.0840301271712699e-07</iyy>
+          <iyz>-2.7413476358346201e-21</iyz>
+          <izz>6.1270323859912903e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link10_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link10.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link10_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link10.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='9' type='revolute'>
+<pose relative_to='link5'>-0.036001999999999999 0.0015885999999999999 -0.0096220000000000003 3.1415853071795872 5.2939559203393771e-23 -3.0346000000000002</pose>
+<parent>link5</parent>
+<child>Empty_Link9</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link9'>
+      <pose relative_to='9'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.021420851275923299 0.0217391328551364 -0.0029999999999999602 0 0 0</pose>
+        <mass>0.012267065865448099</mass>
+        <inertia>
+          <ixx>1.67047154110676e-06</ixx>
+          <ixy>1.8840846233594801e-06</ixy>
+          <ixz>1.0627978401599301e-22</ixz>
+          <iyy>2.320458076541e-06</iyy>
+          <iyz>-5.4761941490424696e-23</iyz>
+          <izz>3.9173272224550697e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link9_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link9.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link9_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link9.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='right_front_2' type='revolute'>
+<pose relative_to='base_link'>-0.0117 -0.00110194162382297 -0.047233064001389102 0 0 0</pose>
+<parent>base_link</parent>
+<child>link6</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0.25</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='link6'>
+      <pose relative_to='right_front_2'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.012735253399710499 -0.00034503650908126299 -0.0066218765627756504 0 0 0</pose>
+        <mass>0.012000350773382899</mass>
+        <inertia>
+          <ixx>9.6226669960190205e-08</ixx>
+          <ixy>3.6112747613249898e-08</ixy>
+          <ixz>-1.48449690879684e-12</ixz>
+          <iyy>1.4292183335952301e-06</iyy>
+          <iyz>9.9580604214285402e-13</iyz>
+          <izz>1.4534428988332499e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='link6_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link6.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='link6_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/link6.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='11' type='revolute'>
+<pose relative_to='link6'>0.036031000000000001 0.00068661999999999998 -0.0096218999999999992 -3.1415853071795872 -1.0587911840678754e-22 -0.22145999999999996</pose>
+<parent>link6</parent>
+<child>Empty_Link11</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link11'>
+      <pose relative_to='11'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>-0.0282026504907767 -0.023188604133505802 -0.0029999999999999502 0 0 0</pose>
+        <mass>0.015285846221633601</mass>
+        <inertia>
+          <ixx>2.0174533671851598e-06</ixx>
+          <ixy>-2.7905018350017298e-06</ixy>
+          <ixz>-1.9904033489557199e-24</ixz>
+          <iyy>4.2012940961359298e-06</iyy>
+          <iyz>-5.4348351184148099e-23</iyz>
+          <izz>6.1270323859912801e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link11_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link11.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link11_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link11.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+        <joint name='12' type='revolute'>
+<pose relative_to='link6'>0.035941000000000001 -0.0026358000000000002 -0.0096217999999999998 -3.1415853071795872 -3.5976999999999998e-05 -1.0658000000000001</pose>
+<parent>link6</parent>
+<child>Empty_Link12</child>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-3.14159</lower>
+          <upper>3.14159</upper>
+          <effort>0</effort>
+          <velocity>12.0</velocity>
+        </limit>
+        <dynamics>
+          <spring_reference>0</spring_reference>
+          <spring_stiffness>0</spring_stiffness>
+          <damping>0.005</damping>
+          <friction>0.001</friction>
+        </dynamics>
+      </axis>
+    </joint>
+    <link name='Empty_Link12'>
+      <pose relative_to='12'>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.0117758755970554 0.0281561986177617 -0.0030000000000000001 0 0 0</pose>
+        <mass>0.012267065865448099</mass>
+        <inertia>
+          <ixx>3.5661741660106802e-06</ixx>
+          <ixy>-1.09007688136525e-06</ixy>
+          <ixz>-1.87925095414391e-23</ixz>
+          <iyy>4.2475545163709902e-07</iyy>
+          <iyz>-6.3199183738465496e-22</iyz>
+          <izz>3.9173272224550901e-06</izz>
+        </inertia>
+      </inertial>
+      <collision name='Empty_Link12_collision'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link12.STL</uri>
+          </mesh>
+        </geometry>
+      </collision>
+      <visual name='Empty_Link12_visual'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <scale>1 1 1</scale>
+            <uri>model://Dog Final URDF v4/meshes/Empty_Link12.STL</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <diffuse>0.970588267 0.946078479 0.921568632 1</diffuse>
+          <ambient>0.970588267 0.946078479 0.921568632 1</ambient>
+        </material>
+      </visual>
+    </link>
+    <!-- Joint State Publisher Plugin -->
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>/dog_robot/joint_states</topic>
+    </plugin>
+
+    <!-- Joint Position Controllers for all 8 Actuated Joints -->
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_front_1</joint_name>
+      <topic>/dog_robot/left_front_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_front_2</joint_name>
+      <topic>/dog_robot/left_front_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_back_1</joint_name>
+      <topic>/dog_robot/left_back_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>left_back_2</joint_name>
+      <topic>/dog_robot/left_back_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_front_1</joint_name>
+      <topic>/dog_robot/right_front_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_front_2</joint_name>
+      <topic>/dog_robot/right_front_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_back_1</joint_name>
+      <topic>/dog_robot/right_back_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>right_back_2</joint_name>
+      <topic>/dog_robot/right_back_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>3.0</p_gain>
+      <cmd_max>0.25</cmd_max>
+      <cmd_min>-0.25</cmd_min>
+      <d_gain>0.08</d_gain>
+    </plugin>
+  </model>
+</sdf>

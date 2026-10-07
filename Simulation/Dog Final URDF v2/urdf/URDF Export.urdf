@@ -97,10 +97,10 @@
     <axis
       xyz="0 -4.11072822108559E-05 0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
   <link
     name="link2">
@@ -155,10 +155,10 @@
     <axis
       xyz="0 -4.11072822108561E-05 0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
   <link
     name="link3">
@@ -213,10 +213,10 @@
     <axis
       xyz="0 4.11072822108559E-05 -0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
   <link
     name="link4">
@@ -271,10 +271,10 @@
     <axis
       xyz="0 4.11072822108561E-05 -0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
   <link
     name="link5">
@@ -329,10 +329,10 @@
     <axis
       xyz="0 4.1107282217646E-05 0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
   <link
     name="link6">
@@ -387,10 +387,10 @@
     <axis
       xyz="0 4.11072822170677E-05 0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
   <link
     name="link7">
@@ -445,10 +445,10 @@
     <axis
       xyz="0 -4.11072822170971E-05 -0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
   <link
     name="link8">
@@ -503,9 +503,9 @@
     <axis
       xyz="0 -4.11072822178302E-05 -0.999999999155096" />
     <limit
-      lower="0"
-      upper="0"
-      effort="0"
-      velocity="0" />
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
   </joint>
 </robot>

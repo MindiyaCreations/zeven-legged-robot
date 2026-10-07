@@ -1,0 +1,1439 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="Gazebo Finall Huttooo Ammoooo">
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="0.0467828258368438 -0.00223055400573433 -0.000495246672311381"
+        rpy="0 0 0" />
+      <mass
+        value="0.495521374318935" />
+      <inertia
+        ixx="0.000384913980622"
+        ixy="-1.31001066638155E-06"
+        ixz="-9.17278737095108E-06"
+        iyy="0.00111279380785741"
+        iyz="9.4496195931307E-08"
+        izz="0.000779314112291914" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="link1">
+    <inertial>
+      <origin
+        xyz="-0.0127366418945033 0.000288682510805015 0.00662190261324182"
+        rpy="0 0 0" />
+      <mass
+        value="0.0120003507733829" />
+      <inertia
+        ixx="9.59357750199406E-08"
+        ixy="3.02702063196192E-08"
+        ixz="1.24432591472143E-12"
+        iyy="1.42950922853499E-06"
+        iyz="-9.83848141881058E-13"
+        izz="1.45344289883375E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_front_1"
+    type="revolute">
+    <origin
+      xyz="-0.0239 -0.0011019 0.047237"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link1" />
+    <axis
+      xyz="0 -4.1107E-05 1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link1">
+    <inertial>
+      <origin
+        xyz="0.0103715740984785 0.0287031917633217 0.00299999999999999"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654481" />
+      <inertia
+        ixx="3.66601179488409E-06"
+        ixy="-9.29875399936066E-07"
+        ixz="-1.6996622883404E-22"
+        iyy="3.2491782276367E-07"
+        iyz="-5.4518472509347E-22"
+        izz="3.91732722245507E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="1"
+    type="revolute">
+    <origin
+      xyz="-0.035952 0.0024775 0.009622"
+      rpy="3.1416 -3.5889E-05 2.0801" />
+    <parent
+      link="link1" />
+    <child
+      link="Empty_Link1" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link2">
+    <inertial>
+      <origin
+        xyz="0.0142789004760088 -0.03360377742994 0.003"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216336" />
+      <inertia
+        ixx="5.53920592641021E-06"
+        ixy="1.75359803799562E-06"
+        ixz="1.785159159466E-22"
+        iyy="6.7954153691086E-07"
+        iyz="-8.87060734083624E-22"
+        izz="6.12703238599126E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="2"
+    type="revolute">
+    <origin
+      xyz="-0.036028 -0.00084529 0.0096219"
+      rpy="3.1416 3.4944E-05 -2.1255" />
+    <parent
+      link="link1" />
+    <child
+      link="Empty_Link2" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link2">
+    <inertial>
+      <origin
+        xyz="0.0126710547248571 -0.00132311525799437 0.00662183635661592"
+        rpy="0 0 0" />
+      <mass
+        value="0.0120003507733828" />
+      <inertia
+        ixx="1.09641904699479E-07"
+        ixy="1.37864274051639E-07"
+        ixz="5.66722562474699E-12"
+        iyy="1.41580309887859E-06"
+        iyz="-1.54726988210887E-12"
+        izz="1.45344289881056E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_front_2"
+    type="revolute">
+    <origin
+      xyz="-0.0117 -0.00110194162382265 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link2" />
+    <axis
+      xyz="0 4.11072822108561E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link3">
+    <inertial>
+      <origin
+        xyz="0.0113754246733845 -0.0346943881609873 0.00300000000000045"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216336" />
+      <inertia
+        ixx="5.80078437722044E-06"
+        ixy="1.3173835092603E-06"
+        ixz="-1.6843465223111E-22"
+        iyy="4.17963086100642E-07"
+        iyz="2.96379459712603E-22"
+        izz="6.12703238599128E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="3"
+    type="revolute">
+    <origin
+      xyz="0.035977 -0.0020855 0.0096218"
+      rpy="-3.1416 -3.3069E-05 0.93475" />
+    <parent
+      link="link2" />
+    <child
+      link="Empty_Link3" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link4">
+    <inertial>
+      <origin
+        xyz="0.0127726387347599 0.0277182695425213 0.00300000000000011"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654481" />
+      <inertia
+        ixx="3.48446704212958E-06"
+        ixy="-1.19927805001667E-06"
+        ixz="-1.64020868181316E-22"
+        iyy="5.06462575518194E-07"
+        iyz="-2.0889218523805E-22"
+        izz="3.91732722245508E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="4"
+    type="revolute">
+    <origin
+      xyz="0.035632 -0.0053912 0.0096217"
+      rpy="-3.1416 3.7399E-05 -1.1428" />
+    <parent
+      link="link2" />
+    <child
+      link="Empty_Link4" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link3">
+    <inertial>
+      <origin
+        xyz="-0.0127387639099171 -0.000171840345188159 0.00662188368239948"
+        rpy="0 0 0" />
+      <mass
+        value="0.0120003507733828" />
+      <inertia
+        ixx="9.54911434482482E-08"
+        ixy="-1.79760628007327E-08"
+        ixz="-7.38947086767989E-13"
+        iyy="1.42995386010592E-06"
+        iyz="-9.65570546389473E-13"
+        izz="1.45344289883449E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_back_1"
+    type="revolute">
+    <origin
+      xyz="0.1065 -0.00110194162382264 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link3" />
+    <axis
+      xyz="0 4.11072822108561E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link5">
+    <inertial>
+      <origin
+        xyz="0.0125615535754108 -0.0342827686767499 -0.00299999999999842"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216335" />
+      <inertia
+        ixx="5.70388692491349E-06"
+        ixy="1.49923042376422E-06"
+        ixz="5.34449148588754E-22"
+        iyy="5.14860538407544E-07"
+        iyz="-1.77215691421243E-21"
+        izz="6.12703238599123E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="5"
+    type="revolute">
+    <origin
+      xyz="-0.036018 0.0011765 0.0096219"
+      rpy="-2.1328E-05 -3.5142E-05 2.1163" />
+    <parent
+      link="link3" />
+    <child
+      link="Empty_Link5" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link6">
+    <inertial>
+      <origin
+        xyz="-0.00299999999999837 0.0117564536678641 0.0281643136580752"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654482" />
+      <inertia
+        ixx="3.91732722245508E-06"
+        ixy="5.08651453234756E-23"
+        ixz="3.50647031540057E-22"
+        iyy="3.56767630777756E-06"
+        iyz="-1.08790923086394E-06"
+        izz="4.23253309870212E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="6"
+    type="revolute">
+    <origin
+      xyz="-0.035974 -0.0021469 0.0096218"
+      rpy="-2.0893 -1.5708 -1.5708" />
+    <parent
+      link="link3" />
+    <child
+      link="Empty_Link6" />
+    <axis
+      xyz="0 0 0" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link4">
+    <inertial>
+      <origin
+        xyz="0.0127377521724848 -0.000235242781927724 0.00662188107609661"
+        rpy="0 0 0" />
+      <mass
+        value="0.0120003507733828" />
+      <inertia
+        ixx="9.57031447404055E-08"
+        ixy="2.46171019628488E-08"
+        ixz="1.01194215902881E-12"
+        iyy="1.42974185881412E-06"
+        iyz="-9.74285343299389E-13"
+        izz="1.45344289883412E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_back_2"
+    type="revolute">
+    <origin
+      xyz="0.1187 -0.00110194162382263 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link4" />
+    <axis
+      xyz="0 4.11072822108559E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link7">
+    <inertial>
+      <origin
+        xyz="-0.021420851275905 0.0217391328551807 -0.00299999999999832"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654481" />
+      <inertia
+        ixx="1.67047154111177E-06"
+        ixy="1.88408462336035E-06"
+        ixz="-5.76134527817452E-23"
+        iyy="2.32045807653598E-06"
+        iyz="-8.64856104515404E-23"
+        izz="3.91732722245506E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link7.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link7.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="7"
+    type="revolute">
+    <origin
+      xyz="0.036024 0.00099719 0.0096219"
+      rpy="4.0813E-05 0 -0.11977" />
+    <parent
+      link="link4" />
+    <child
+      link="Empty_Link7" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link8">
+    <inertial>
+      <origin
+        xyz="0.0136977411817001 -0.0338448333262605 -0.0029999999999982"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216336" />
+      <inertia
+        ixx="5.59818783148584E-06"
+        ixy="1.66883041379733E-06"
+        ixz="4.41960016347668E-22"
+        iyy="6.2055963183524E-07"
+        iyz="-1.51388269263982E-21"
+        izz="6.12703238599128E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link8.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link8.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="8"
+    type="revolute">
+    <origin
+      xyz="0.035962 -0.0023259 0.0096218"
+      rpy="2.0196E-05 3.5804E-05 -1.0572" />
+    <parent
+      link="link4" />
+    <child
+      link="Empty_Link8" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link5">
+    <inertial>
+      <origin
+        xyz="-0.0127398931446621 -2.60450806310979E-05 -0.00662188967564672"
+        rpy="0 0 0" />
+      <mass
+        value="0.0120003507733829" />
+      <inertia
+        ixx="9.5254501671577E-08"
+        ixy="-2.7005937969251E-09"
+        ixz="1.1101407183984E-13"
+        iyy="1.43019050188219E-06"
+        iyz="9.55842846002838E-13"
+        izz="1.45344289883488E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_front_1"
+    type="revolute">
+    <origin
+      xyz="-0.0239 -0.00110194162382297 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link5" />
+    <axis
+      xyz="0 4.1107282217646E-05 0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link9">
+    <inertial>
+      <origin
+        xyz="-0.0214208512759233 0.0217391328551364 -0.00299999999999996"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654481" />
+      <inertia
+        ixx="1.67047154110676E-06"
+        ixy="1.88408462335948E-06"
+        ixz="1.06279784015993E-22"
+        iyy="2.320458076541E-06"
+        iyz="-5.47619414904247E-23"
+        izz="3.91732722245507E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link9.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link9.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="9"
+    type="revolute">
+    <origin
+      xyz="-0.036002 0.0015886 -0.009622"
+      rpy="-3.1416 0 -3.0346" />
+    <parent
+      link="link5" />
+    <child
+      link="Empty_Link9" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link10">
+    <inertial>
+      <origin
+        xyz="0.0135736999222892 -0.0338947713782668 -0.00299999999999791"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216336" />
+      <inertia
+        ixx="5.61034445060396E-06"
+        ixy="1.65055628092222E-06"
+        ixz="7.70105150286869E-22"
+        iyy="6.08403012717127E-07"
+        iyz="-2.74134763583462E-21"
+        izz="6.12703238599129E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link10.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link10.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="10"
+    type="revolute">
+    <origin
+      xyz="-0.035996 -0.001735 -0.0096218"
+      rpy="-3.1416 -3.5468E-05 -2.1008" />
+    <parent
+      link="link5" />
+    <child
+      link="Empty_Link10" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link6">
+    <inertial>
+      <origin
+        xyz="0.0127352533997105 -0.000345036509081263 -0.00662187656277565"
+        rpy="0 0 0" />
+      <mass
+        value="0.0120003507733829" />
+      <inertia
+        ixx="9.62266699601902E-08"
+        ixy="3.61127476132499E-08"
+        ixz="-1.48449690879684E-12"
+        iyy="1.42921833359523E-06"
+        iyz="9.95806042142854E-13"
+        izz="1.45344289883325E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_front_2"
+    type="revolute">
+    <origin
+      xyz="-0.0117 -0.00110194162382297 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link6" />
+    <axis
+      xyz="0 4.11072822176461E-05 0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link11">
+    <inertial>
+      <origin
+        xyz="-0.0282026504907767 -0.0231886041335058 -0.00299999999999995"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216336" />
+      <inertia
+        ixx="2.01745336718516E-06"
+        ixy="-2.79050183500173E-06"
+        ixz="-1.99040334895572E-24"
+        iyy="4.20129409613593E-06"
+        iyz="-5.43483511841481E-23"
+        izz="6.12703238599128E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link11.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link11.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="11"
+    type="revolute">
+    <origin
+      xyz="0.036031 0.00068662 -0.0096219"
+      rpy="3.1416 0 -0.22146" />
+    <parent
+      link="link6" />
+    <child
+      link="Empty_Link11" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link12">
+    <inertial>
+      <origin
+        xyz="0.0117758755970554 0.0281561986177617 -0.003"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654481" />
+      <inertia
+        ixx="3.56617416601068E-06"
+        ixy="-1.09007688136525E-06"
+        ixz="-1.87925095414391E-23"
+        iyy="4.24755451637099E-07"
+        iyz="-6.31991837384655E-22"
+        izz="3.91732722245509E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link12.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link12.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="12"
+    type="revolute">
+    <origin
+      xyz="0.035941 -0.0026358 -0.0096218"
+      rpy="3.1416 -3.5977E-05 -1.0658" />
+    <parent
+      link="link6" />
+    <child
+      link="Empty_Link12" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link7">
+    <inertial>
+      <origin
+        xyz="-0.0127393273928243 -0.00012306942609568 -0.00662188568723915"
+        rpy="0 0 0" />
+      <mass
+        value="0.0120003507733828" />
+      <inertia
+        ixx="9.53730629198341E-08"
+        ixy="-1.28666556783191E-08"
+        ixz="5.28913244403353E-13"
+        iyy="1.43007194063413E-06"
+        iyz="9.60716577060969E-13"
+        izz="1.45344289883468E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link7.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link7.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_back_1"
+    type="revolute">
+    <origin
+      xyz="0.1065 -0.00110194162382292 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link7" />
+    <axis
+      xyz="0 -4.11072822170971E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link13">
+    <inertial>
+      <origin
+        xyz="0.00299902653207434 0.0231887300540903 -0.0282026504908179"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216336" />
+      <inertia
+        ixx="6.12703238259746E-06"
+        ixy="8.08431312113557E-11"
+        ixz="-1.17146191349236E-10"
+        iyy="4.20129409953746E-06"
+        iyz="2.7905018325398E-06"
+        izz="2.01745336717745E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link13.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link13.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="13"
+    type="revolute">
+    <origin
+      xyz="-0.036014 0.0013144 -0.0096219"
+      rpy="0.2043 -1.5708 0" />
+    <parent
+      link="link7" />
+    <child
+      link="Empty_Link13" />
+    <axis
+      xyz="-1 -4.198E-05 0" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link14">
+    <inertial>
+      <origin
+        xyz="-0.0298782610666414 0.00622352651696753 0.00299999999999992"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654481" />
+      <inertia
+        ixx="1.3181463014201E-07"
+        ixy="4.26853023346607E-07"
+        ixz="2.45233525345257E-21"
+        iyy="3.85911498750575E-06"
+        iyz="-1.07598103117249E-22"
+        izz="3.91732722245507E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link14.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link14.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="14"
+    type="revolute">
+    <origin
+      xyz="-0.035981 -0.0020091 -0.0096218"
+      rpy="3.1095E-05 2.6887E-05 2.4287" />
+    <parent
+      link="link7" />
+    <child
+      link="Empty_Link14" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link8">
+    <inertial>
+      <origin
+        xyz="0.014334283358714 -0.00432500690886168 -0.00662171295700883"
+        rpy="0 0 0" />
+      <mass
+        value="0.0395532628604647" />
+      <inertia
+        ixx="5.46416447421233E-06"
+        ixy="-1.05533126531856E-06"
+        ixz="4.3381800186759E-11"
+        iyy="6.27095761910338E-06"
+        iyz="2.14861388109366E-10"
+        izz="1.14978024984882E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link8.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/link8.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_back_2"
+    type="revolute">
+    <origin
+      xyz="0.1187 -0.00110194162382292 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link8" />
+    <axis
+      xyz="0 -4.11072822178302E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link15">
+    <inertial>
+      <origin
+        xyz="-0.0214208512759158 0.0217391328551522 0.00300000000000002"
+        rpy="0 0 0" />
+      <mass
+        value="0.0122670658654482" />
+      <inertia
+        ixx="1.67047154111128E-06"
+        ixy="1.88408462336027E-06"
+        ixz="1.63718753387278E-22"
+        iyy="2.3204580765365E-06"
+        iyz="-2.35811098062969E-23"
+        izz="3.91732722245509E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link15.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link15.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="15"
+    type="revolute">
+    <origin
+      xyz="0.036029 0.000778 -0.0096219"
+      rpy="-4.0792E-05 0 -0.12398" />
+    <parent
+      link="link8" />
+    <child
+      link="Empty_Link15" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Empty_Link16">
+    <inertial>
+      <origin
+        xyz="0.0137626656057568 -0.0338184844692197 0.00300000000000002"
+        rpy="0 0 0" />
+      <mass
+        value="0.0152858462216336" />
+      <inertia
+        ixx="5.59176440175802E-06"
+        ixy="1.67837038061244E-06"
+        ixz="7.35415263347926E-24"
+        iyy="6.26983061563062E-07"
+        iyz="5.23198199788326E-22"
+        izz="6.12703238599128E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link16.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.776470588235294 0.756862745098039 0.737254901960784 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Finall Huttooo Ammoooo/meshes/Empty_Link16.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="16"
+    type="revolute">
+    <origin
+      xyz="0.035948 -0.0025446 -0.0096218"
+      rpy="-1.9978E-05 -3.5926E-05 -1.0633" />
+    <parent
+      link="link8" />
+    <child
+      link="Empty_Link16" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+</robot>

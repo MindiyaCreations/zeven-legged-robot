@@ -1,0 +1,511 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="Gazebo Export Final Eka Hutooo">
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="0.0467828258368438 -0.00223055400573434 -0.000495246672311385"
+        rpy="0 0 0" />
+      <mass
+        value="0.0679753680155462" />
+      <inertia
+        ixx="5.2802302469941E-05"
+        ixy="-1.79706591413879E-07"
+        ixz="-1.25831826755354E-06"
+        iyy="0.000152652483898388"
+        iyz="1.29629396982695E-08"
+        izz="0.000106905910275942" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="link1">
+    <inertial>
+      <origin
+        xyz="-0.0144069939343472 -0.00390039353336481 0.00662173041171021"
+        rpy="0 0 0" />
+      <mass
+        value="0.00542589631547398" />
+      <inertia
+        ixx="7.54493395426735E-07"
+        ixy="1.47710069947413E-07"
+        ixz="6.07195953554713E-12"
+        iyy="8.55324635331292E-07"
+        iyz="-2.96769098000594E-11"
+        izz="1.57726265042531E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_front_1"
+    type="revolute">
+    <origin
+      xyz="-0.0239 -0.00110194162382265 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link1" />
+    <axis
+      xyz="0 -4.11072822108561E-05 0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+  <link
+    name="link2">
+    <inertial>
+      <origin
+        xyz="0.0143956479745543 0.00307235950832026 0.00662201704263762"
+        rpy="0 0 0" />
+      <mass
+        value="0.00542589631547399" />
+      <inertia
+        ixx="7.54258556793073E-07"
+        ixy="1.5293097028728E-07"
+        ixz="6.2865765593018E-12"
+        iyy="8.55559473964567E-07"
+        iyz="-2.96672562222618E-11"
+        izz="1.57726265042572E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_front_2"
+    type="revolute">
+    <origin
+      xyz="-0.0117 -0.00110194162382265 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link2" />
+    <axis
+      xyz="0 -4.11072822108561E-05 0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+  <link
+    name="link3">
+    <inertial>
+      <origin
+        xyz="-0.0143544934247528 0.00326483619818654 0.00662202495483219"
+        rpy="0 0 0" />
+      <mass
+        value="0.00542589631547399" />
+      <inertia
+        ixx="7.50289859429911E-07"
+        ixy="-1.51525495216054E-07"
+        ixz="-6.22880129873048E-12"
+        iyy="8.59528171321016E-07"
+        iyz="-2.95041138597876E-11"
+        izz="1.57726265043242E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_back_1"
+    type="revolute">
+    <origin
+      xyz="0.1065 -0.00110194162382264 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link3" />
+    <axis
+      xyz="0 4.11072822108561E-05 -0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+  <link
+    name="link4">
+    <inertial>
+      <origin
+        xyz="0.01435316298264 -0.00420999484180133 0.00662171768484252"
+        rpy="0 0 0" />
+      <mass
+        value="0.00542589631547399" />
+      <inertia
+        ixx="7.50742452180345E-07"
+        ixy="-1.45575321643232E-07"
+        ixz="-5.98420583448996E-12"
+        iyy="8.59075578571347E-07"
+        iyz="-2.9522718717793E-11"
+        izz="1.57726265043165E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_back_2"
+    type="revolute">
+    <origin
+      xyz="0.1187 -0.00110194162382263 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link4" />
+    <axis
+      xyz="0 4.11072822108559E-05 -0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+  <link
+    name="link5">
+    <inertial>
+      <origin
+        xyz="-0.0144064109194309 -0.00392066065789786 -0.00662172957858492"
+        rpy="0 0 0" />
+      <mass
+        value="0.00542589631547399" />
+      <inertia
+        ixx="7.54457488930583E-07"
+        ixy="1.47580168500894E-07"
+        ixz="-6.06661964141651E-12"
+        iyy="8.55360541827389E-07"
+        iyz="2.96754337868607E-11"
+        izz="1.57726265042538E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_front_1"
+    type="revolute">
+    <origin
+      xyz="-0.0239 -0.00110194162382297 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link5" />
+    <axis
+      xyz="0 4.1107282217646E-05 0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+  <link
+    name="link6">
+    <inertial>
+      <origin
+        xyz="0.0143947881779855 0.00305916341437102 -0.00662201650018276"
+        rpy="0 0 0" />
+      <mass
+        value="0.00542589631547399" />
+      <inertia
+        ixx="7.54210803926432E-07"
+        ixy="1.53012088747185E-07"
+        ixz="-6.28991112001618E-12"
+        iyy="8.55607226831126E-07"
+        iyz="2.96652932364964E-11"
+        izz="1.5772626504258E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_front_2"
+    type="revolute">
+    <origin
+      xyz="-0.0117 -0.00110194162382297 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link6" />
+    <axis
+      xyz="0 4.11072822176461E-05 0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+  <link
+    name="link7">
+    <inertial>
+      <origin
+        xyz="-0.0143406863626954 0.00331310724722719 -0.0066220269391235"
+        rpy="0 0 0" />
+      <mass
+        value="0.00542589631547399" />
+      <inertia
+        ixx="7.49022443784475E-07"
+        ixy="-1.51136012636064E-07"
+        ixz="6.21279072874389E-12"
+        iyy="8.60795586964312E-07"
+        iyz="2.94520138520662E-11"
+        izz="1.57726265043456E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link7.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link7.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_back_1"
+    type="revolute">
+    <origin
+      xyz="0.1065 -0.00110194162382292 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link7" />
+    <axis
+      xyz="0 -4.11072822170971E-05 -0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+  <link
+    name="link8">
+    <inertial>
+      <origin
+        xyz="0.014334283358728 -0.00432500690882653 -0.00662171295700882"
+        rpy="0 0 0" />
+      <mass
+        value="0.005425896315474" />
+      <inertia
+        ixx="7.4957128043751E-07"
+        ixy="-1.44769801781227E-07"
+        ixz="5.95109310256218E-12"
+        iyy="8.6024675031221E-07"
+        iyz="2.9474575035601E-11"
+        izz="1.57726265043364E-06" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link8.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://Gazebo Export Final Eka Hutooo/meshes/link8.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_back_2"
+    type="revolute">
+    <origin
+      xyz="0.1187 -0.00110194162382292 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link8" />
+    <axis
+      xyz="0 -4.11072822178302E-05 -0.999999999155096" />
+    <limit
+      lower="-3.14159"
+      upper="3.14159"
+      effort="0.25"
+      velocity="12.0" />
+  </joint>
+</robot>

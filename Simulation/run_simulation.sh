@@ -4,7 +4,7 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Add model path to Gazebo Sim resource search path
-export GZ_SIM_RESOURCE_PATH="${SCRIPT_DIR}/Dog Final URDF:${GZ_SIM_RESOURCE_PATH}"
+export GZ_SIM_RESOURCE_PATH="${SCRIPT_DIR}:${SCRIPT_DIR}/Dog Final URDF v4:${SCRIPT_DIR}/Dog Final URDF v3:${SCRIPT_DIR}/Dog Final URDF v2:${SCRIPT_DIR}/Dog Final URDF v1:${GZ_SIM_RESOURCE_PATH}"
 
 echo "============================================="
 echo "  Launching Dog Quadruped in Gazebo Sim      "
