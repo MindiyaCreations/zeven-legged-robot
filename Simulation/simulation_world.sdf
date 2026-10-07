@@ -12,6 +12,9 @@
         <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"></plugin>
         <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"></plugin>
         <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"></plugin>
+        <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+            <render_engine>ogre2</render_engine>
+        </plugin>
 
         <!-- Sun Light -->
         <light type="directional" name="sun">
@@ -36,17 +39,17 @@
                     <geometry>
                         <plane>
                             <normal>0 0 1</normal>
-                            <size>10 10</size>
+                            <size>20 20</size>
                         </plane>
                     </geometry>
                     <surface>
                         <friction>
                             <ode>
-                                <mu>3</mu>
-                                <mu2>3</mu2>
+                                <mu>3.0</mu>
+                                <mu2>3.0</mu2>
                             </ode>
                             <torsional>
-                                <coefficient>3</coefficient>
+                                <coefficient>3.0</coefficient>
                             </torsional>
                         </friction>
                     </surface>
@@ -55,23 +58,45 @@
                     <geometry>
                         <plane>
                             <normal>0 0 1</normal>
-                            <size>10 10</size>
+                            <size>20 20</size>
                         </plane>
                     </geometry>
                     <material>
-                        <ambient>0.8 0.8 0.8 1</ambient>
-                        <diffuse>0.8 0.8 0.8 1</diffuse>
-                        <specular>0.8 0.8 0.8 1</specular>
+                        <ambient>0.04 0.04 0.04 1</ambient>
+                        <diffuse>0.04 0.04 0.04 1</diffuse>
+                        <specular>0.05 0.05 0.05 1</specular>
                     </material>
                 </visual>
             </link>
         </model>
 
-        <!-- SolidWorks Dog Robot Model (Solution 2: Gentle drop to ground, no penetration) -->
+        <!-- Line Following Track Model -->
+        <!-- White 3cm width line with two 200cm straight lines and two 200cm radius U-turns -->
+        <model name="line_following_track">
+            <static>true</static>
+            <pose>0 0 0 0 0 0</pose>
+            <link name="track_link">
+                <visual name="track_visual">
+                    <geometry>
+                        <mesh>
+                            <uri>file:///home/mindiya/Documents/ENTC/SEM3/EN2533/Simulation/track_line.obj</uri>
+                        </mesh>
+                    </geometry>
+                    <material>
+                        <ambient>1.0 1.0 1.0 1</ambient>
+                        <diffuse>1.0 1.0 1.0 1</diffuse>
+                        <specular>0.2 0.2 0.2 1</specular>
+                        <emissive>0.3 0.3 0.3 1</emissive>
+                    </material>
+                </visual>
+            </link>
+        </model>
+
+        <!-- SolidWorks Dog Robot Model (Positioned on the 200cm line-following track) -->
         <include>
             <uri>model://Dog Final Final.SLDASM</uri>
             <name>dog_robot</name>
-            <pose>0 0 0.120 1.5707963 0 0</pose>
+            <pose>-1.00 2.00 0.0560 1.5707963 0 0</pose>
         </include>
     </world>
 </sdf>

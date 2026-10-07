@@ -48,6 +48,7 @@ import os
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from line_sensor import LineSensorArray
 
 try:
     from gz import transport
@@ -184,15 +185,16 @@ class GaitController:
         joints, info = {}, {}
         for leg, off in self.offsets.items():
             scale = stride_scale_l if leg in ("FL", "RL") else stride_scale_r
+            stride_mm = self.stride * scale
             x, y, stance = foot_trajectory(direction * t + off,
-                                           self.stride * scale,
+                                           stride_mm,
                                            self.lift, self.base_cy)
             if direction < 0:
                 x = -x  # mirror trajectory so the body moves backwards
             d1, d2 = self.leg.joint_deltas(x, y)
             j1, j2 = LEG_JOINTS[leg]
             joints[j1], joints[j2] = d1, d2
-            info[leg] = (x, y, stance)
+            info[leg] = (x, y, stance, stride_mm)
         return joints, info
 
 
@@ -294,7 +296,7 @@ def smoothstep(x):
 def main():
     ap = argparse.ArgumentParser(description="Five-bar quadruped walker (Gazebo Sim)")
     ap.add_argument("--action", default="walk",
-                    choices=["walk", "backward", "turn_left", "turn_right", "stand", "crouch"])
+                    choices=["walk", "backward", "turn_left", "turn_right", "stand", "crouch", "follow_line"])
     ap.add_argument("--gait", default="trot", choices=list(PHASE_OFFSETS))
     ap.add_argument("--stride", type=float, default=60.0,
                     help=f"stride length mm ({STRIDE_MIN:.0f}-{STRIDE_MAX:.0f}, default 60)")
@@ -372,6 +374,8 @@ def main():
         running = False
     signal.signal(signal.SIGINT, on_sigint)
 
+    ir_sensor = LineSensorArray()
+
     dt = 1.0 / args.rate
     t0 = time.monotonic()
     last_print = 0.0
@@ -383,20 +387,38 @@ def main():
                 print(f"\nCompleted {args.cycles} gait cycle(s).")
                 break
 
+            ir_raw, ir_err, on_line, ir_status = ir_sensor.read()
+
+            if args.action == "follow_line":
+                if on_line:
+                    kp = 0.015
+                    steering = max(-0.6, min(0.6, kp * ir_err))
+                    scale_l = max(0.25, min(1.25, 1.0 - steering))
+                    scale_r = max(0.25, min(1.25, 1.0 + steering))
+                else:
+                    if ir_status == "LOST_LEFT":
+                        scale_l, scale_r = 0.35, 1.05
+                    else:
+                        scale_l, scale_r = 1.05, 0.35
+
             joints, info = ctrl.targets(t, scale_l, scale_r, direction)
             k = smoothstep(now / args.ramp) if args.ramp > 0 else 1.0
             if k < 1.0:
                 joints = {j: v * k for j, v in joints.items()}
-            update_state(legs={l: {"x": v[0], "y": v[1], "stance": v[2]} for l, v in info.items()},
-                         phase=t % 1)
+
+            update_state(
+                legs={l: {"x": v[0], "y": v[1], "stance": v[2], "stride": round(v[3], 1)} for l, v in info.items()},
+                strides={l: round(info[l][3], 1) for l in ("FL", "FR", "RL", "RR")},
+                phase=t % 1,
+                ir={"readings": ir_raw, "error_mm": ir_err, "on_line": on_line, "status": ir_status}
+            )
             bridge.send(joints)
 
             if now - last_print > 0.1:
                 last_print = now
-                s = "  ".join(
-                    f"{l}:{'ST' if info[l][2] else 'SW'} x={info[l][0]:+6.1f} y={info[l][1]:+6.1f}"
-                    for l in ("FL", "FR", "RL", "RR"))
-                sys.stdout.write(f"\r[{t % 1:4.2f}] {s}")
+                s_strides = f"FL:{info['FL'][3]:.1f} FR:{info['FR'][3]:.1f} RL:{info['RL'][3]:.1f} RR:{info['RR'][3]:.1f}mm"
+                bar = ir_sensor.format_bar(ir_raw)
+                sys.stdout.write(f"\r[{t % 1:4.2f}] Strides:[{s_strides}] | IR:{bar} {ir_err:+5.1f}mm ({ir_status:<8})")
                 sys.stdout.flush()
             time.sleep(dt)
     finally:

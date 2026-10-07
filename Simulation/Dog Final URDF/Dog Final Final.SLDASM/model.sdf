@@ -58,6 +58,286 @@
         </material>
       </visual>
     </link>
+
+    <!-- 8-Channel Line Following Sensor Bar (8 IR sensors spaced 1.1 cm apart) -->
+    <link name='line_sensor_bar'>
+      <pose relative_to='base_link'>-0.050 -0.018 0.0 0 0 0</pose>
+      <inertial>
+        <mass>0.015</mass>
+        <inertia>
+          <ixx>1e-6</ixx>
+          <iyy>1e-6</iyy>
+          <izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <!-- PCB Board (9.2 cm x 1.4 cm x 0.2 cm) -->
+      <visual name='sensor_pcb'>
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.012 0.002 0.092</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.20 0.05 1</ambient>
+          <diffuse>0.08 0.40 0.08 1</diffuse>
+          <specular>0.4 0.4 0.4 1</specular>
+        </material>
+      </visual>
+      <!-- Mount Bracket to Chassis -->
+      <visual name='sensor_bracket'>
+        <pose>0.012 0.006 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.015 0.010 0.020</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.1 0.1 0.1 1</ambient>
+          <diffuse>0.15 0.15 0.15 1</diffuse>
+        </material>
+      </visual>
+      <!-- IR Sensor 1 (offset z = -38.5mm) -->
+      <visual name='ir_sensor_1_case'>
+        <pose>0 -0.002 -0.03850 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_1_lens'>
+        <pose>0 -0.0045 -0.03850 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 2 (offset z = -27.5mm) -->
+      <visual name='ir_sensor_2_case'>
+        <pose>0 -0.002 -0.02750 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_2_lens'>
+        <pose>0 -0.0045 -0.02750 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 3 (offset z = -16.5mm) -->
+      <visual name='ir_sensor_3_case'>
+        <pose>0 -0.002 -0.01650 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_3_lens'>
+        <pose>0 -0.0045 -0.01650 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 4 (offset z = -5.5mm) -->
+      <visual name='ir_sensor_4_case'>
+        <pose>0 -0.002 -0.00550 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_4_lens'>
+        <pose>0 -0.0045 -0.00550 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 5 (offset z = +5.5mm) -->
+      <visual name='ir_sensor_5_case'>
+        <pose>0 -0.002 0.00550 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_5_lens'>
+        <pose>0 -0.0045 0.00550 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 6 (offset z = +16.5mm) -->
+      <visual name='ir_sensor_6_case'>
+        <pose>0 -0.002 0.01650 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_6_lens'>
+        <pose>0 -0.0045 0.01650 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 7 (offset z = +27.5mm) -->
+      <visual name='ir_sensor_7_case'>
+        <pose>0 -0.002 0.02750 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_7_lens'>
+        <pose>0 -0.0045 0.02750 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- IR Sensor 8 (offset z = +38.5mm) -->
+      <visual name='ir_sensor_8_case'>
+        <pose>0 -0.002 0.03850 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.006 0.004 0.005</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.05 0.05 0.05 1</ambient>
+          <diffuse>0.1 0.1 0.1 1</diffuse>
+        </material>
+      </visual>
+      <visual name='ir_sensor_8_lens'>
+        <pose>0 -0.0045 0.03850 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0018</radius>
+            <length>0.002</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.8 0.1 0.1 1</ambient>
+          <diffuse>0.9 0.1 0.1 1</diffuse>
+          <emissive>0.6 0.05 0.05 1</emissive>
+        </material>
+      </visual>
+      <!-- Downward Camera / Optical Sensor -->
+      <sensor name='line_sensor_camera' type='camera'>
+        <pose>0 -0.005 0 0 -1.5707963 0</pose>
+        <camera>
+          <horizontal_fov>1.4</horizontal_fov>
+          <image>
+            <width>64</width>
+            <height>16</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.005</near>
+            <far>0.10</far>
+          </clip>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>50</update_rate>
+        <topic>/dog_robot/line_sensor/image</topic>
+      </sensor>
+    </link>
+    <joint name='line_sensor_joint' type='fixed'>
+      <parent>base_link</parent>
+      <child>line_sensor_bar</child>
+    </joint>
+
     <joint name='left_back_1' type='revolute'>
       <pose relative_to='base_link'>0.1065 -0.0011019000000000001 0.047237000000000001 0 0 0</pose>
       <parent>base_link</parent>
@@ -761,9 +1041,11 @@
       <cmd_min>-0.25</cmd_min>
       <d_gain>0.08</d_gain>
     </plugin>
+    <!-- Set fixed_to_world if you want the robot mounted on a stationary test stand:
     <joint name="fixed_to_world" type="fixed">
-    <parent>world</parent>
-    <child>base_link</child>
-  </joint>
-</model>
+      <parent>world</parent>
+      <child>base_link</child>
+    </joint>
+    -->
+  </model>
 </sdf>

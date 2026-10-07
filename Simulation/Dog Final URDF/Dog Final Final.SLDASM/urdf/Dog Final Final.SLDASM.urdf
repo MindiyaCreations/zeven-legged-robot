@@ -254,4 +254,70 @@
     <axis xyz="0 0 1" />
     <limit lower="-3.14159" upper="3.14159" effort="0.25" velocity="12.0" />
   </joint>
+
+  <!-- 8-Channel IR Line Following Sensor Bar (1.1 cm pitch between sensors) -->
+  <link name="line_sensor_bar">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.015" />
+      <inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6" />
+    </inertial>
+    <!-- PCB Board -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.012 0.002 0.092" />
+      </geometry>
+      <material name="pcb_green">
+        <color rgba="0.08 0.40 0.08 1.0" />
+      </material>
+    </visual>
+    <!-- 8 IR Sensor Emitter/Receiver Pairs Spaced 1.1cm Apart -->
+    <visual>
+      <origin xyz="0 -0.003 -0.0385" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led"><color rgba="0.9 0.1 0.1 1.0" /></material>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.003 -0.0275" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.003 -0.0165" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.003 -0.0055" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.003 0.0055" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.003 0.0165" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.003 0.0275" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led" />
+    </visual>
+    <visual>
+      <origin xyz="0 -0.003 0.0385" rpy="0 0 0" />
+      <geometry><box size="0.006 0.004 0.005" /></geometry>
+      <material name="ir_led" />
+    </visual>
+  </link>
+
+  <joint name="line_sensor_joint" type="fixed">
+    <origin xyz="-0.050 -0.018 0.0" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="line_sensor_bar" />
+  </joint>
 </robot>

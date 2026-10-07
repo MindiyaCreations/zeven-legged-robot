@@ -1,16 +1,16 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Robot Monitor</title>
+<title>Robot Monitor & Line Following Sensor</title>
 <style>
-:root{--bg:#0b0f1a;--p:#121a2e;--b:#22304d;--t:#dbe4f3;--d:#7f8db3;--cy:#3ee0e8;--or:#ff9d4d;--gr:#3ee88a;--rd:#ff5d6c}
+:root{--bg:#0b0f1a;--p:#121a2e;--b:#22304d;--t:#dbe4f3;--d:#7f8db3;--cy:#3ee0e8;--or:#ff9d4d;--gr:#3ee88a;--rd:#ff5d6c;--pcb:#0f2b1d}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:13px system-ui,sans-serif}
 .wrap{max-width:1250px;margin:0 auto;padding:18px}
 h1{font-size:20px;margin:0 0 4px}.sub{color:var(--d);margin-bottom:14px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .chip{background:var(--p);border:1px solid var(--b);border-radius:8px;padding:6px 10px;font-family:ui-monospace,monospace}
 .chip b{color:var(--cy)}.live{color:var(--gr)}.dead{color:var(--rd)}
-.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:14px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
-.panel{background:var(--p);border:1px solid var(--b);border-radius:12px;padding:12px}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;margin-bottom:14px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--p);border:1px solid var(--b);border-radius:12px;padding:14px}
 .legs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .cell{position:relative;background:#0d1322;border-radius:8px;overflow:hidden}
 .cell span{position:absolute;top:6px;left:8px;font:600 11px ui-monospace,monospace;color:var(--d)}
@@ -21,28 +21,156 @@ th{color:var(--d);text-align:left;font-weight:500;padding:5px;border-bottom:1px 
 td{padding:5px;border-bottom:1px solid #1a2438}
 .meter{position:relative;height:8px;background:#0d1322;border-radius:4px;min-width:90px}
 .meter i{position:absolute;top:0;height:8px;border-radius:4px}.meter u{position:absolute;left:50%;top:-2px;width:1px;height:12px;background:var(--d)}
+
+/* 8-Channel IR Line Following Sensor Styles */
+.sensor-panel{background:linear-gradient(180deg,#121a2e,#0e1526);border:1px solid var(--b);border-radius:12px;padding:16px}
+.sensor-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px}
+.sensor-title{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.sensor-title span{font-size:11px;font-weight:400;color:var(--d);background:#1a253e;padding:2px 8px;border-radius:6px}
+.sensor-status-badge{font-family:ui-monospace,monospace;font-size:12px;font-weight:700;padding:4px 10px;border-radius:6px;border:1px solid transparent}
+.badge-online{background:rgba(62,232,138,0.15);color:var(--gr);border-color:rgba(62,232,138,0.3)}
+.badge-lost-left{background:rgba(255,157,77,0.15);color:var(--or);border-color:rgba(255,157,77,0.3)}
+.badge-lost-right{background:rgba(255,93,108,0.15);color:var(--rd);border-color:rgba(255,93,108,0.3)}
+
+.pcb-bar{position:relative;background:#0c2216;border:2px solid #1b4b32;border-radius:10px;padding:16px 20px 24px;box-shadow:inset 0 0 20px rgba(0,0,0,0.6);margin-bottom:14px}
+.pcb-label{position:absolute;top:5px;left:12px;font:700 9px ui-monospace,monospace;color:#357a53;letter-spacing:1px}
+.pcb-pitch{position:absolute;top:5px;right:12px;font:600 10px ui-monospace,monospace;color:#3ee88a}
+.ir-array{display:flex;justify-content:space-between;align-items:center;position:relative;margin-top:12px}
+.ir-node{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;position:relative}
+.ir-diode{width:28px;height:28px;border-radius:50%;background:#181c24;border:2px solid #303746;display:flex;align-items:center;justify-content:center;transition:all .1s ease;box-shadow:0 2px 4px rgba(0,0,0,0.4)}
+.ir-diode-core{width:12px;height:12px;border-radius:50%;background:#3a0808;transition:all .1s ease}
+.ir-channel{font:700 11px ui-monospace,monospace;color:var(--t)}
+.ir-offset{font:500 10px ui-monospace,monospace;color:var(--d)}
+.ir-val{font:600 10px ui-monospace,monospace;color:#8ba0c8}
+.ir-diode.active{border-color:#3ee88a;box-shadow:0 0 16px rgba(62,232,138,0.8)}
+.ir-diode.active .ir-diode-core{background:#3ee88a;box-shadow:0 0 10px #3ee88a}
+
+/* Track Line Position Visualizer */
+.track-vis{position:relative;height:34px;background:#050810;border-radius:8px;border:1px solid #1e2840;overflow:hidden;margin-top:6px}
+.track-center-tick{position:absolute;left:50%;top:0;bottom:0;width:2px;background:#ff9d4d;transform:translateX(-50%);z-index:2}
+.track-line-indicator{position:absolute;top:4px;bottom:4px;width:30px;background:rgba(255,255,255,0.9);border-radius:4px;box-shadow:0 0 12px #ffffff;transform:translateX(-50%);transition:left .05s linear}
+.track-scale{display:flex;justify-content:space-between;font:500 10px ui-monospace,monospace;color:var(--d);margin-top:4px;padding:0 2px}
+.ir-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+@media(max-width:700px){.ir-metrics{grid-template-columns:repeat(2,1fr)}}
+.metric-box{background:#0d1322;border:1px solid #1e2840;border-radius:8px;padding:8px 12px;font-family:ui-monospace,monospace}
+.metric-box label{font-size:10px;color:var(--d);display:block;margin-bottom:2px}
+.metric-box value{font-size:16px;font-weight:700;color:var(--cy);display:block}
 </style></head><body><div class="wrap">
-<h1>Robot Monitor — commands sent to Gazebo</h1>
-<div class="sub">Legs are redrawn by forward kinematics from the joint angles the controller publishes, so what you see is what the simulator receives.</div>
+<h1>Robot Monitor & Line Following Sensor</h1>
+<div class="sub">Real-time simulation monitor: leg stride telemetry and 8-channel IR reflectance sensor array on Gazebo track.</div>
 <div class="bar">
  <div class="chip" id="conn">connecting…</div>
  <div class="chip">action <b id="a-act">–</b></div><div class="chip">gait <b id="a-gait">–</b></div>
- <div class="chip">stride <b id="a-str">–</b></div><div class="chip">clearance <b id="a-lift">–</b></div>
+ <div class="chip">base stride <b id="a-str">–</b></div><div class="chip">clearance <b id="a-lift">–</b></div>
  <div class="chip">phase <b id="a-ph">–</b></div>
+ <div class="chip">line tracking <b id="a-ir-st">–</b></div>
+ <div class="chip">leg strides <b id="a-strides" style="color:var(--or)">–</b></div>
 </div>
+
+<!-- 8-Channel Line Following Sensor Array Panel -->
+<div class="sensor-panel" style="margin-bottom: 14px;">
+ <div class="sensor-hdr">
+  <div class="sensor-title">
+   8-Channel IR Reflectance Array
+   <span>8 Diodes</span>
+   <span>Pitch: 1.1 cm (11 mm)</span>
+   <span>Span: 7.7 cm</span>
+   <span>Detection Range: 6.0 cm (60 mm)</span>
+   <span>White Line: 3.0 cm</span>
+  </div>
+  <div class="sensor-status-badge badge-online" id="ir-badge">ACQUIRING…</div>
+ </div>
+
+ <div class="pcb-bar">
+  <div class="pcb-label">IR SENSOR BAR REV 2.0 • 11mm PITCH ARRAY • 6cm RANGE</div>
+  <div class="pcb-pitch">↔ 1.1 cm spacing | Range: 6.0 cm</div>
+  <div class="ir-array" id="ir-nodes">
+   <!-- 8 sensor channels injected by script -->
+  </div>
+ </div>
+
+ <!-- Track alignment indicator -->
+ <div style="display:flex;justify-content:space-between;align-items:center;font-family:ui-monospace,monospace;font-size:11px;color:var(--d);margin-bottom:4px">
+  <span>Track Centerline Deviation (Lateral Line Position Under Array)</span>
+  <span id="ir-error-readout" style="color:var(--cy);font-weight:700">0.0 mm</span>
+ </div>
+ <div class="track-vis">
+  <div class="track-center-tick" title="Array Centerline (0.0 mm)"></div>
+  <div class="track-line-indicator" id="track-cursor" style="left:50%"></div>
+ </div>
+ <div class="track-scale">
+  <span>-38.5 mm (S1)</span>
+  <span>-19.2 mm</span>
+  <span style="color:#ff9d4d">0 mm (Center)</span>
+  <span>+19.2 mm</span>
+  <span>+38.5 mm (S8)</span>
+ </div>
+
+ <div class="ir-metrics">
+  <div class="metric-box">
+   <label>LATERAL ERROR</label>
+   <value id="m-error">0.0 mm</value>
+  </div>
+  <div class="metric-box">
+   <label>DETECTION STATUS</label>
+   <value id="m-status" style="color:var(--gr)">ON LINE</value>
+  </div>
+  <div class="metric-box">
+   <label>ACTIVE SENSORS</label>
+   <value id="m-active">2 / 8</value>
+  </div>
+  <div class="metric-box">
+   <label>DETECTION RANGE</label>
+   <value>60.0 mm</value>
+  </div>
+ </div>
+</div>
+
 <div class="grid">
  <div class="panel"><div class="legs" id="legs"></div></div>
  <div class="panel"><table><thead><tr><th>Joint</th><th>Link</th><th>Angle</th><th>±70°</th></tr></thead><tbody id="rows"></tbody></table></div>
 </div></div>
+
 <script>
+const SENSOR_OFFSETS = [-38.5, -27.5, -16.5, -5.5, +5.5, +16.5, +27.5, +38.5];
+const irNodesContainer = document.getElementById('ir-nodes');
+SENSOR_OFFSETS.forEach((off, i) => {
+ const node = document.createElement('div');
+ node.className = 'ir-node';
+ const sign = off > 0 ? '+' : '';
+ node.innerHTML = `
+  <div class="ir-channel">S${i+1}</div>
+  <div class="ir-diode" id="diode-${i}">
+   <div class="ir-diode-core" id="core-${i}"></div>
+  </div>
+  <div class="ir-val" id="val-${i}">0.00</div>
+  <div class="ir-offset">${sign}${off.toFixed(1)}</div>
+ `;
+ irNodesContainer.appendChild(node);
+});
+
 const LEGS=['FL','FR','RL','RR'],NAMES={FL:'Front Left',FR:'Front Right',RL:'Rear Left',RR:'Rear Right'};
 const J={FL:['left_front_1','left_front_2'],FR:['right_front_1','right_front_2'],RL:['left_back_1','left_back_2'],RR:['right_back_1','right_back_2']};
-const cv={},trail={},lab={};
-LEGS.forEach(l=>{const d=document.createElement('div');d.className='cell';d.innerHTML=`<span>${l} — ${NAMES[l]}</span><em id="st-${l}"></em><canvas width="330" height="250"></canvas>`;
- document.getElementById('legs').appendChild(d);cv[l]=d.querySelector('canvas');trail[l]=[];lab[l]=d.querySelector('em');});
+const cv={},trail={},lab={},strideBadges={};
+LEGS.forEach(l=>{
+ const d=document.createElement('div');
+ d.className='cell';
+ d.innerHTML=`
+  <span>${l} — ${NAMES[l]}</span>
+  <em id="st-${l}"></em>
+  <canvas width="330" height="250"></canvas>
+  <div id="stride-${l}" style="position:absolute;bottom:6px;right:8px;font:600 11px ui-monospace,monospace;color:var(--cy)">stride – mm</div>
+ `;
+ document.getElementById('legs').appendChild(d);
+ cv[l]=d.querySelector('canvas');
+ trail[l]=[];
+ lab[l]=d.querySelector('em');
+ strideBadges[l]=d.querySelector('#stride-'+l);
+});
 let S=null,lastOk=0;
 async function poll(){try{const r=await fetch('/state',{cache:'no-store'});S=await r.json();lastOk=performance.now();}catch(e){}}
 setInterval(poll,40);
+
 function fk(g,st,d1,d2){
  const tl=st[0]+d1,tr=st[1]+d2,Dx=-g.bx/2,Ax=g.bx/2;
  const E={x:Dx+g.l1*Math.cos(tl),y:g.l1*Math.sin(tl)},B={x:Ax+g.l1*Math.cos(tr),y:g.l1*Math.sin(tr)};
@@ -56,7 +184,6 @@ function drawLeg(l){
  const c=cv[l].getContext('2d'),w=cv[l].width,h=cv[l].height;c.clearRect(0,0,w,h);
  if(!S||!S.geometry)return;
  const sc=1.6,ox=w/2,oy=48,T=p=>[ox+p.x*sc,oy-p.y*sc];
- // ground line
  const gy=oy+S.ground*sc;c.setLineDash([5,5]);c.strokeStyle='rgba(255,255,255,.25)';c.beginPath();c.moveTo(0,gy);c.lineTo(w,gy);c.stroke();c.setLineDash([]);
  const p=fk(S.geometry,S.stand,S.joints[J[l][0]]||0,S.joints[J[l][1]]||0);if(!p)return;
  const tr=trail[l];tr.push(p.C);if(tr.length>150)tr.shift();
@@ -65,12 +192,19 @@ function drawLeg(l){
  line(c,T(p.D),T(p.E),'#ff9d4d',5);line(c,T(p.E),T(p.C),'#ff9d4d',5);
  line(c,T(p.A),T(p.B),'#3ee0e8',5);line(c,T(p.B),T(p.C),'#3ee0e8',5);
  const lg=S.legs&&S.legs[l],sw=lg&&!lg.stance;
- dot(c,T(p.D),'#ffb877',4);dot(c,T(p.A),'#7be9ef',4);dot(c,T(p.E),'#ff9d4d',4);dot(c,T(p.B),'#3ee0e8',4);dot(c,T(p.C),sw?'#ff9d4d':'#3ee88a',7);
+ dot(c,T(p.D),'#ffb877',4);dot(c,T(p.A),'#7be9ef',4);dot(c,T(p.E),'#ff9d4d',4);dot(c,T(p.B),#3ee0e8',4);dot(c,T(p.C),sw?'#ff9d4d':'#3ee88a',7);
  lab[l].textContent=lg?(lg.stance?'STANCE':'SWING'):'';lab[l].style.color=sw?'var(--or)':'var(--gr)';
- c.fillStyle='#7f8db3';c.font='11px ui-monospace,monospace';c.fillText(`foot (${p.C.x.toFixed(1)}, ${p.C.y.toFixed(1)}) mm`,8,h-8);}
+ 
+ const legStride = lg && lg.stride !== undefined ? lg.stride : (S.strides && S.strides[l] !== undefined ? S.strides[l] : S.stride);
+ if(strideBadges[l] && legStride !== undefined) {
+  strideBadges[l].textContent = `stride ${Number(legStride).toFixed(1)} mm`;
+ }
+ c.fillStyle='#7f8db3';c.font='11px ui-monospace,monospace';c.fillText(`foot (${p.C.x.toFixed(1)}, ${p.C.y.toFixed(1)}) mm`,8,h-8);
+}
 let built=false;
 function build(){const tb=document.getElementById('rows');tb.innerHTML=S.joint_info.map(j=>
  `<tr><td>${j.joint}</td><td>${j.link}</td><td id="v-${j.joint}">–</td><td><div class="meter"><u></u><i id="m-${j.joint}"></i></div></td></tr>`).join('');built=true;}
+
 function frame(){
  const ok=S&&performance.now()-lastOk<1000,age=S&&S.ts?(Date.now()/1000-S.ts):null;
  const cn=document.getElementById('conn');
@@ -80,12 +214,83 @@ function frame(){
  if(S&&S.geometry){
   if(!built)build();
   a_act.textContent=S.action;a_gait.textContent=S.gait;a_str.textContent=S.stride+' mm';a_lift.textContent=S.lift+' mm';a_ph.textContent=(S.phase||0).toFixed(2);
+  
+  if(S.strides){
+   a_strides.textContent = `FL:${Number(S.strides.FL||0).toFixed(1)} FR:${Number(S.strides.FR||0).toFixed(1)} RL:${Number(S.strides.RL||0).toFixed(1)} RR:${Number(S.strides.RR||0).toFixed(1)} mm`;
+  } else {
+   a_strides.textContent = `${S.stride} mm (all legs)`;
+  }
+
   S.joint_info.forEach(j=>{const v=(S.joints[j.joint]||0)*180/Math.PI;
    document.getElementById('v-'+j.joint).textContent=(v>=0?'+':'')+v.toFixed(1)+'°';
    const m=document.getElementById('m-'+j.joint),f=Math.max(-1,Math.min(1,v/70))*50;
    m.style.left=(f>=0?50:50+f)+'%';m.style.width=Math.abs(f)+'%';m.style.background=v>=0?'var(--cy)':'var(--or)';});
-  LEGS.forEach(drawLeg);}
- requestAnimationFrame(frame);}
-const a_act=document.getElementById('a-act'),a_gait=document.getElementById('a-gait'),a_str=document.getElementById('a-str'),a_lift=document.getElementById('a-lift'),a_ph=document.getElementById('a-ph');
+  LEGS.forEach(drawLeg);
+ }
+
+ // Update 8-Channel IR Line Sensor Display
+ if(S&&S.ir){
+  const ir = S.ir;
+  const readings = ir.readings || [0,0,0,0,0,0,0,0];
+  let activeCount = 0;
+  readings.forEach((v, i) => {
+   const d = document.getElementById('diode-'+i);
+   const core = document.getElementById('core-'+i);
+   const txt = document.getElementById('val-'+i);
+   if(txt) txt.textContent = v.toFixed(2);
+   if(d && core){
+    if(v > 0.15) {
+     activeCount++;
+     d.classList.add('active');
+     const glow = Math.min(1, v);
+     core.style.background = `rgba(62, 232, 138, ${0.4 + glow*0.6})`;
+     d.style.boxShadow = `0 0 ${12 * glow}px rgba(62, 232, 138, ${glow})`;
+    } else {
+     d.classList.remove('active');
+     core.style.background = '#3a0808';
+     d.style.boxShadow = '0 2px 4px rgba(0,0,0,0.4)';
+    }
+   }
+  });
+
+  const err = ir.error_mm || 0;
+  const status = ir.status || 'UNKNOWN';
+  const badge = document.getElementById('ir-badge');
+  const a_ir_st = document.getElementById('a-ir-st');
+  const err_txt = document.getElementById('ir-error-readout');
+  const m_error = document.getElementById('m-error');
+  const m_status = document.getElementById('m-status');
+  const m_active = document.getElementById('m-active');
+  const cursor = document.getElementById('track-cursor');
+
+  if(badge){
+   badge.textContent = status;
+   badge.className = 'sensor-status-badge ' + (
+    status === 'ON_LINE' ? 'badge-online' :
+    status === 'LOST_LEFT' ? 'badge-lost-left' : 'badge-lost-right'
+   );
+  }
+  if(a_ir_st) a_ir_st.textContent = `${status} (${err>=0?'+':''}${err.toFixed(1)}mm)`;
+  if(err_txt) err_txt.textContent = `${err>=0?'+':''}${err.toFixed(1)} mm`;
+  if(m_error) m_error.textContent = `${err>=0?'+':''}${err.toFixed(1)} mm`;
+  if(m_status){
+   m_status.textContent = status;
+   m_status.style.color = status === 'ON_LINE' ? 'var(--gr)' : (status === 'LOST_LEFT' ? 'var(--or)' : 'var(--rd)');
+  }
+  if(m_active) m_active.textContent = `${activeCount} / 8`;
+
+  if(cursor){
+   // Map -38.5mm to +38.5mm across the visual track bar (0% to 100%)
+   const percent = 50 + (err / 42.0) * 50;
+   const clamped = Math.max(5, Math.min(95, percent));
+   cursor.style.left = clamped + '%';
+   cursor.style.display = ir.on_line ? 'block' : 'none';
+  }
+ }
+
+ requestAnimationFrame(frame);
+}
+
+const a_act=document.getElementById('a-act'),a_gait=document.getElementById('a-gait'),a_str=document.getElementById('a-str'),a_lift=document.getElementById('a-lift'),a_ph=document.getElementById('a-ph'),a_strides=document.getElementById('a-strides');
 frame();
 </script></body></html>
