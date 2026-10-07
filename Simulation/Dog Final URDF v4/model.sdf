@@ -1,6 +1,11 @@
 <sdf version='1.12'>
   <model name='Dog Final URDF v4'>
+    <self_collide>false</self_collide>
     <link name='base_link'>
+      <velocity_decay>
+        <linear>0.5</linear>
+        <angular>0.5</angular>
+      </velocity_decay>
       <inertial>
         <pose>0.046782825836843803 -0.0022305540057343302 -0.00049524667231138101 0 0 0</pose>
         <mass>0.495521374318935</mass>
@@ -326,18 +331,18 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
     </joint>
-    <link name='link3'>k
+    <link name='link3'>
       <pose relative_to='left_back_1'>0 0 0 0 0 0</pose>
       <inertial>
         <pose>-0.0127387639099171 -0.00017184034518815899 0.0066218836823994801 0 0 0</pose>
@@ -359,6 +364,27 @@
             <uri>model://Dog Final URDF v4/meshes/link3.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link3_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -383,13 +409,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -408,15 +434,6 @@
           <izz>6.1270323859912302e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link5_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link5.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link5_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -436,17 +453,17 @@
 <parent>link3</parent>
 <child>Empty_Link6</child>
       <axis>
-        <xyz>0 0 -1</xyz>
+        <xyz expressed_in='base_link'>0 0 -1</xyz>
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -465,15 +482,6 @@
           <izz>4.2325330987021202e-07</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link6_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link6.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link6_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -497,13 +505,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -530,6 +538,27 @@
             <uri>model://Dog Final URDF v4/meshes/link4.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link4_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -554,13 +583,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -579,15 +608,6 @@
           <izz>3.9173272224550596e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link7_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link7.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link7_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -611,13 +631,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -637,13 +657,33 @@
         </inertia>
       </inertial>
       <collision name='Empty_Link8_collision'>
-        <pose>0 0 0 0 0 0</pose>
+        <pose>0.0229 -0.0594 -0.0030 0 0 0</pose>
         <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link8.STL</uri>
-          </mesh>
+          <sphere>
+            <radius>0.005</radius>
+          </sphere>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='Empty_Link8_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -668,13 +708,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -701,6 +741,27 @@
             <uri>model://Dog Final URDF v4/meshes/link1.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link1_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -725,13 +786,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -750,15 +811,6 @@
           <izz>3.9173272224550697e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link1_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link1.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link1_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -782,13 +834,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -808,13 +860,33 @@
         </inertia>
       </inertial>
       <collision name='Empty_Link2_collision'>
-        <pose>0 0 0 0 0 0</pose>
+        <pose>0.0239 -0.0585 0.0030 0 0 0</pose>
         <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link2.STL</uri>
-          </mesh>
+          <sphere>
+            <radius>0.005</radius>
+          </sphere>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='Empty_Link2_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -839,13 +911,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -872,6 +944,27 @@
             <uri>model://Dog Final URDF v4/meshes/link2.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link2_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -896,13 +989,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -921,15 +1014,6 @@
           <izz>6.1270323859912801e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link3_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link3.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link3_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -953,13 +1037,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -978,15 +1062,6 @@
           <izz>3.9173272224550799e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link4_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link4.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link4_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1010,13 +1085,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1043,6 +1118,27 @@
             <uri>model://Dog Final URDF v4/meshes/link7.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link7_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -1063,17 +1159,17 @@
 <parent>link7</parent>
 <child>Empty_Link13</child>
       <axis>
-        <xyz>0 0 -1</xyz>
+        <xyz expressed_in='base_link'>0 0 -1</xyz>
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1092,15 +1188,6 @@
           <izz>2.0174533671774501e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link13_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link13.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link13_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1124,13 +1211,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1149,15 +1236,6 @@
           <izz>3.9173272224550697e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link14_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link14.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link14_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1181,13 +1259,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1214,6 +1292,27 @@
             <uri>model://Dog Final URDF v4/meshes/link8.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link8_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -1238,13 +1337,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1263,15 +1362,6 @@
           <izz>3.9173272224550901e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link15_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link15.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link15_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1295,13 +1385,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1321,13 +1411,33 @@
         </inertia>
       </inertial>
       <collision name='Empty_Link16_collision'>
-        <pose>0 0 0 0 0 0</pose>
+        <pose>0.0230 -0.0594 0.0030 0 0 0</pose>
         <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link16.STL</uri>
-          </mesh>
+          <sphere>
+            <radius>0.005</radius>
+          </sphere>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='Empty_Link16_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -1352,13 +1462,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1385,6 +1495,27 @@
             <uri>model://Dog Final URDF v4/meshes/link5.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link5_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -1409,13 +1540,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1435,13 +1566,33 @@
         </inertia>
       </inertial>
       <collision name='Empty_Link10_collision'>
-        <pose>0 0 0 0 0 0</pose>
+        <pose>0.0226 -0.0593 -0.0030 0 0 0</pose>
         <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link10.STL</uri>
-          </mesh>
+          <sphere>
+            <radius>0.005</radius>
+          </sphere>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='Empty_Link10_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -1466,13 +1617,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1491,15 +1642,6 @@
           <izz>3.9173272224550697e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link9_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link9.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link9_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1523,13 +1665,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0.25</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1556,6 +1698,27 @@
             <uri>model://Dog Final URDF v4/meshes/link6.STL</uri>
           </mesh>
         </geometry>
+             <surface>
+          <friction>
+            <ode>
+              <mu>1.5</mu>
+              <mu2>1.5</mu2>
+              <slip1>0.0</slip1>
+              <slip2>0.0</slip2>
+            </ode>
+            <torsional>
+              <coefficient>10.0</coefficient>
+            </torsional>
+          </friction>
+          <contact>
+            <ode>
+              <kp>20000.0</kp>
+              <kd>1000.0</kd>
+              <max_vel>0.01</max_vel>
+              <min_depth>0.001</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='link6_visual'>
         <pose>0 0 0 0 0 0</pose>
@@ -1580,13 +1743,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1605,15 +1768,6 @@
           <izz>6.1270323859912801e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link11_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link11.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link11_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1637,13 +1791,13 @@
         <limit>
           <lower>-3.14159</lower>
           <upper>3.14159</upper>
-          <effort>0</effort>
+          <effort>1.5</effort>
           <velocity>12.0</velocity>
         </limit>
         <dynamics>
           <spring_reference>0</spring_reference>
           <spring_stiffness>0</spring_stiffness>
-          <damping>0.005</damping>
+          <damping>0.01</damping>
           <friction>0.001</friction>
         </dynamics>
       </axis>
@@ -1662,15 +1816,6 @@
           <izz>3.9173272224550901e-06</izz>
         </inertia>
       </inertial>
-      <collision name='Empty_Link12_collision'>
-        <pose>0 0 0 0 0 0</pose>
-        <geometry>
-          <mesh>
-            <scale>1 1 1</scale>
-            <uri>model://Dog Final URDF v4/meshes/Empty_Link12.STL</uri>
-          </mesh>
-        </geometry>
-      </collision>
       <visual name='Empty_Link12_visual'>
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1685,6 +1830,16 @@
         </material>
       </visual>
     </link>
+
+    <!-- Closed-loop Kinematic Coupling Joints for 5-Bar Leg Linkages -->
+
+
+
+
+
+
+
+
     <!-- Joint State Publisher Plugin -->
     <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
       <topic>/dog_robot/joint_states</topic>
@@ -1695,73 +1850,219 @@
       <joint_name>left_front_1</joint_name>
       <topic>/dog_robot/left_front_1/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>left_front_2</joint_name>
       <topic>/dog_robot/left_front_2/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>left_back_1</joint_name>
       <topic>/dog_robot/left_back_1/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>left_back_2</joint_name>
       <topic>/dog_robot/left_back_2/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>right_front_1</joint_name>
       <topic>/dog_robot/right_front_1/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>right_front_2</joint_name>
       <topic>/dog_robot/right_front_2/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>right_back_1</joint_name>
       <topic>/dog_robot/right_back_1/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
     </plugin>
     <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
       <joint_name>right_back_2</joint_name>
       <topic>/dog_robot/right_back_2/cmd_pos</topic>
       <initial_position>0.0</initial_position>
-      <p_gain>3.0</p_gain>
-      <cmd_max>0.25</cmd_max>
-      <cmd_min>-0.25</cmd_min>
-      <d_gain>0.08</d_gain>
+      <p_gain>5.0</p_gain>
+      <cmd_max>0.8</cmd_max>
+      <cmd_min>-0.8</cmd_min>
+      <d_gain>0.15</d_gain>
+    </plugin>
+  
+    <!-- Elbow position controllers: driven by five_bar_ik.py to close each five-bar loop kinematically -->
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>1</joint_name>
+      <topic>/dog_robot/elbow_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>2</joint_name>
+      <topic>/dog_robot/elbow_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>3</joint_name>
+      <topic>/dog_robot/elbow_3/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>4</joint_name>
+      <topic>/dog_robot/elbow_4/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>5</joint_name>
+      <topic>/dog_robot/elbow_5/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>6</joint_name>
+      <topic>/dog_robot/elbow_6/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>7</joint_name>
+      <topic>/dog_robot/elbow_7/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>8</joint_name>
+      <topic>/dog_robot/elbow_8/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>9</joint_name>
+      <topic>/dog_robot/elbow_9/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>10</joint_name>
+      <topic>/dog_robot/elbow_10/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>11</joint_name>
+      <topic>/dog_robot/elbow_11/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>12</joint_name>
+      <topic>/dog_robot/elbow_12/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>13</joint_name>
+      <topic>/dog_robot/elbow_13/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>14</joint_name>
+      <topic>/dog_robot/elbow_14/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>15</joint_name>
+      <topic>/dog_robot/elbow_15/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>16</joint_name>
+      <topic>/dog_robot/elbow_16/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>2.5</p_gain>
+      <d_gain>0.03</d_gain>
+      <cmd_max>0.3</cmd_max>
+      <cmd_min>-0.3</cmd_min>
     </plugin>
   </model>
 </sdf>

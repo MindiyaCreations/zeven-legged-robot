@@ -11,9 +11,9 @@ Geometry (from the simulator, mm):
     stride length          20 .. 100 mm
     ground clearance       20 mm  (swing foot peak lift)
 
-Foot trajectory (simulator's footTrajectory()):
-    phase 0.0-0.5  STANCE : foot slides  +S/2 -> -S/2 at ground height
-    phase 0.5-1.0  SWING  : foot returns -S/2 -> +S/2, y += lift*sin(pi*t)
+Foot trajectory:
+    phase 0.0-0.5  STANCE : foot pushes -S/2 -> +S/2 at ground height (propels body forward)
+    phase 0.5-1.0  SWING  : foot returns +S/2 -> -S/2, y += lift*sin(pi*t)
 
 Gait phase offsets (simulator's phaseOffsets()):
     trot : FL=0   RR=0    FR=0.5 RL=0.5
@@ -148,13 +148,23 @@ PHASE_OFFSETS = {
 
 
 def foot_trajectory(phase, stride, lift, base_cy):
-    """Returns (x, y, in_stance) exactly like the simulator. y is up-positive."""
+    """
+    Forward walking foot trajectory.
+    Robot coordinate frame: Front is -X, Back is +X.
+    STANCE (phase 0.0 - 0.5):
+        Foot is on ground (y = base_cy).
+        Foot pushes from front (-stride/2) to back (+stride/2).
+        Reaction force drives robot body forward (-X).
+    SWING (phase 0.5 - 1.0):
+        Foot lifts off ground (y = base_cy + lift * sin(pi * t)).
+        Foot returns from back (+stride/2) to front (-stride/2) in the air.
+    """
     p = phase % 1.0
     if p < 0.5:
         t = p / 0.5
-        return stride / 2 - t * stride, base_cy, True
+        return -stride / 2 + t * stride, base_cy, True
     t = (p - 0.5) / 0.5
-    return (-stride / 2 + t * stride,
+    return (stride / 2 - t * stride,
             base_cy + lift * math.sin(math.pi * t),
             False)
 
@@ -186,7 +196,7 @@ class GaitController:
         for leg, off in self.offsets.items():
             scale = stride_scale_l if leg in ("FL", "RL") else stride_scale_r
             stride_mm = self.stride * scale
-            x, y, stance = foot_trajectory(direction * t + off,
+            x, y, stance = foot_trajectory(t + off,
                                            stride_mm,
                                            self.lift, self.base_cy)
             if direction < 0:
@@ -393,8 +403,8 @@ def main():
                 if on_line:
                     kp = 0.015
                     steering = max(-0.6, min(0.6, kp * ir_err))
-                    scale_l = max(0.25, min(1.25, 1.0 - steering))
-                    scale_r = max(0.25, min(1.25, 1.0 + steering))
+                    scale_l = max(0.25, min(1.25, 1.0 + steering))
+                    scale_r = max(0.25, min(1.25, 1.0 - steering))
                 else:
                     if ir_status == "LOST_LEFT":
                         scale_l, scale_r = 0.35, 1.05
