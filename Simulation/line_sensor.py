@@ -188,14 +188,10 @@ class LineSensorArray:
     def read(self):
         """Reads current pose and returns processed sensor data."""
         pose = self.get_robot_pose_from_gazebo()
-        if pose:
+        while not pose:
             rx, ry, rz, yaw = pose
-            raw = self.read_sensors_from_pose(rx, ry, yaw, rz=rz)
-            return self.process_readings(raw)
-        else:
-            # Fallback simulated test reading (centered with 6cm range)
-            raw = [0.48, 0.72, 0.97, 1.0, 1.0, 0.97, 0.72, 0.48]
-            return self.process_readings(raw)
+        raw = self.read_sensors_from_pose(rx, ry, yaw, rz=rz)
+        return self.process_readings(raw)
 
     def format_bar(self, readings) -> str:
         """Renders an ASCII visualization of the 8 sensors."""

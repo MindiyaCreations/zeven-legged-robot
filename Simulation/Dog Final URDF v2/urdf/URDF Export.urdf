@@ -1,0 +1,511 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="URDF Export">
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="0.0467828258368438 -0.00223055400573434 -0.000495246672311381"
+        rpy="0 0 0" />
+      <mass
+        value="0.0679753680155462" />
+      <inertia
+        ixx="5.2802302469941E-05"
+        ixy="-1.79706591413881E-07"
+        ixz="-1.25831826755354E-06"
+        iyy="0.000152652483898388"
+        iyz="1.29629396982704E-08"
+        izz="0.000106905910275942" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="link1">
+    <inertial>
+      <origin
+        xyz="-0.0110666889491704 0.00631114104215911 0.00662215018014396"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506663" />
+      <inertia
+        ixx="5.80103529209633E-08"
+        ixy="7.88068824469789E-08"
+        ixz="3.23953675960881E-12"
+        iyy="1.51249410463001E-07"
+        iyz="-1.97862261446712E-12"
+        izz="1.99382551430893E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_front_1"
+    type="revolute">
+    <origin
+      xyz="-0.0239 -0.00110194162382265 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link1" />
+    <axis
+      xyz="0 -4.11072822108559E-05 0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link2">
+    <inertial>
+      <origin
+        xyz="0.010750885460157 0.00683522362792523 0.00662217172375516"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506662" />
+      <inertia
+        ixx="6.578432929372E-08"
+        ixy="-8.2915187034478E-08"
+        ixz="-3.40841799588135E-12"
+        iyy="1.43475434103377E-07"
+        iyz="-2.29818965487825E-12"
+        izz="1.99382551417753E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_front_2"
+    type="revolute">
+    <origin
+      xyz="-0.0117 -0.00110194162382265 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link2" />
+    <axis
+      xyz="0 -4.11072822108561E-05 0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link3">
+    <inertial>
+      <origin
+        xyz="-0.0126094250784005 -0.00181904673081645 0.00662181597022148"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506662" />
+      <inertia
+        ixx="1.67985228882125E-08"
+        ixy="-2.58758112383447E-08"
+        ixz="-1.06368427584256E-12"
+        iyy="1.9246124042611E-07"
+        iyz="-2.84516288324045E-13"
+        izz="1.99382551500532E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_back_1"
+    type="revolute">
+    <origin
+      xyz="0.1065 -0.00110194162382264 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link3" />
+    <axis
+      xyz="0 4.11072822108559E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link4">
+    <inertial>
+      <origin
+        xyz="0.0126925792042072 -0.00109753002689235 0.00662184562981122"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506662" />
+      <inertia
+        ixx="1.44246440230205E-08"
+        ixy="1.57136976728067E-08"
+        ixz="6.45947405457859E-13"
+        iyy="1.9483511928729E-07"
+        iyz="-1.86932579982252E-13"
+        izz="1.99382551504542E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="left_back_2"
+    type="revolute">
+    <origin
+      xyz="0.1187 -0.00110194162382263 0.0472369120191556"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link4" />
+    <axis
+      xyz="0 4.11072822108561E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link5">
+    <inertial>
+      <origin
+        xyz="-0.0127141108773035 0.000810237617348369 -0.00662192405295535"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506662" />
+      <inertia
+        ixx="1.38074159163672E-08"
+        ixy="1.16269044952866E-08"
+        ixz="-4.77950444779242E-13"
+        iyy="1.95452347392901E-07"
+        iyz="1.61560010016431E-13"
+        izz="1.99382551505586E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_front_1"
+    type="revolute">
+    <origin
+      xyz="-0.0239 -0.00110194162382297 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link5" />
+    <axis
+      xyz="0 4.1107282217646E-05 0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link6">
+    <inertial>
+      <origin
+        xyz="0.0126997689393043 -0.00101092074473288 -0.00662184919008412"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506662" />
+      <inertia
+        ixx="1.42186590305875E-08"
+        ixy="1.44815749978227E-08"
+        ixz="-5.95298190913101E-13"
+        iyy="1.95041104279376E-07"
+        iyz="1.78465096757145E-13"
+        izz="1.99382551504891E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_front_2"
+    type="revolute">
+    <origin
+      xyz="-0.0117 -0.00110194162382297 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link6" />
+    <axis
+      xyz="0 4.11072822170677E-05 0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link7">
+    <inertial>
+      <origin
+        xyz="-0.0127005806883761 -0.00100066800697077 -0.00662184961154651"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506662" />
+      <inertia
+        ixx="1.41953951948808E-08"
+        ixy="-1.43355798473743E-08"
+        ixz="5.89296726852019E-13"
+        iyy="1.95064368115043E-07"
+        iyz="1.77508783736149E-13"
+        izz="1.9938255150493E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link7.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link7.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_back_1"
+    type="revolute">
+    <origin
+      xyz="0.1065 -0.00110194162382292 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link7" />
+    <axis
+      xyz="0 -4.11072822170971E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="link8">
+    <inertial>
+      <origin
+        xyz="0.0127396315888839 -8.58792045992998E-05 -0.00662188721602779"
+        rpy="0 0 0" />
+      <mass
+        value="0.00164620196506663" />
+      <inertia
+        ixx="1.30744829571902E-08"
+        ixy="1.23051229330133E-09"
+        ixz="-5.05830164154002E-14"
+        iyy="1.9618528035084E-07"
+        iyz="1.31431128047727E-13"
+        izz="1.99382551506824E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link8.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 0.35" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://URDF Export/meshes/link8.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="right_back_2"
+    type="revolute">
+    <origin
+      xyz="0.1187 -0.00110194162382292 -0.0472330640013891"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link8" />
+    <axis
+      xyz="0 -4.11072822178302E-05 -0.999999999155096" />
+    <limit
+      lower="0"
+      upper="0"
+      effort="0"
+      velocity="0" />
+  </joint>
+</robot>
