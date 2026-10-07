@@ -94,25 +94,43 @@ def main():
         "right_front_1", "right_front_2", "right_back_1", "right_back_2"
     ]
     motor_pubs = {m: node.advertise(f"{args.ns}/{m}/cmd_pos", Double) for m in motor_names}
-    state = {"last": 0.0, "warned": set(), "n": 0}
+    
+    # Track when an external walker last published a command; hold motors at 0.0 until then
+    state = {"last": 0.0, "warned": set(), "last_ext": 0.0}
     period = 1.0 / args.rate
+    HOLD_TIMEOUT = 0.5   # seconds of silence before re-asserting stand hold
+
+    def _on_motor_cmd(m):
+        """Called whenever walk_robot.py publishes to any motor topic."""
+        def cb(msg):
+            if abs(msg.data) > 0.015:
+                state["last_ext"] = time.monotonic()
+        return cb
+
+    for m in motor_names:
+        node.subscribe(Double, f"{args.ns}/{m}/cmd_pos", _on_motor_cmd(m))
 
     def on_state(msg):
         now = time.monotonic()
         if now - state["last"] < period:
             return
         state["last"] = now
-        # Lock motors to standing pose (0.0 rad) at simulation startup until external commands take over
-        if state["n"] < 25:
+
+        # Continuously hold motors at 0.0 rad when no external walker is active
+        walker_active = (now - state["last_ext"]) < HOLD_TIMEOUT
+        if not walker_active:
             zero_msg = Double()
             zero_msg.data = 0.0
             for mp in motor_pubs.values():
                 mp.publish(zero_msg)
+
         pos = {j.name: j.axis1.position for j in msg.joint}
         for l in LOOPS:
             if l["motor_p"] not in pos or l["motor_c"] not in pos:
                 continue
-            q = solve_loop(l, pos[l["motor_p"]], pos[l["motor_c"]])
+            thA = pos[l["motor_p"]]
+            thE = pos[l["motor_c"]]
+            q = solve_loop(l, thA, thE)
             if q is None:                       # out of reach: hold last command
                 if l["name"] not in state["warned"]:
                     print(f"[warn] {l['name']}: servo angles unreachable, holding last elbow command")
@@ -122,7 +140,7 @@ def main():
             for j, v in ((l["elbow_p"], q[0]), (l["elbow_c"], q[1])):
                 m = Double(); m.data = v
                 pubs[j].publish(m)
-        state["n"] += 1
+        # finished updating joints
 
     topic = f"{args.ns}/joint_states"
     if not node.subscribe(Model, topic, on_state):
