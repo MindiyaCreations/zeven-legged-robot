@@ -107,7 +107,9 @@ h1 { font-size: 21px; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.5px;
   text-transform: uppercase;
 }
 
-/* 8-Channel IR Line Following Sensor Styles */
+/* ------------------------------------------------------------- */
+/* 8-Channel IR Line Following Sensor Styles (Perfect Alignment) */
+/* ------------------------------------------------------------- */
 .sensor-status-badge {
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
@@ -120,60 +122,198 @@ h1 { font-size: 21px; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.5px;
 .badge-lost-left { background: rgba(251,146,60,0.15); color: var(--or); border-color: rgba(251,146,60,0.3); }
 .badge-lost-right { background: rgba(248,113,113,0.15); color: var(--rd); border-color: rgba(248,113,113,0.3); }
 
+/* Unified Integrated PCB Assembly */
 .pcb-bar {
   position: relative;
-  background: #092015;
+  background: #06180f;
   border: 2px solid #14492e;
-  border-radius: 10px;
-  padding: 16px 20px 24px;
-  box-shadow: inset 0 0 25px rgba(0,0,0,0.7);
+  border-radius: 12px;
+  padding: 16px 20px 20px;
+  box-shadow: inset 0 0 30px rgba(0,0,0,0.7);
   margin-bottom: 14px;
 }
-.pcb-label { position: absolute; top: 6px; left: 12px; font: 700 9px 'JetBrains Mono', monospace; color: #2e8b57; letter-spacing: 1px; }
-.pcb-pitch { position: absolute; top: 6px; right: 12px; font: 600 10px 'JetBrains Mono', monospace; color: #34d399; }
-.ir-array { display: flex; justify-content: space-between; align-items: center; position: relative; margin-top: 12px; }
-.ir-node { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; position: relative; }
+.pcb-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+.pcb-side-badge {
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.5px;
+}
+.pcb-side-badge.left {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--cy);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.pcb-side-badge.right {
+  background: rgba(251, 146, 60, 0.15);
+  color: var(--or);
+  border: 1px solid rgba(251, 146, 60, 0.3);
+}
+.pcb-center-badge {
+  color: #34d399;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+/* 8-Column Diode Grid */
+.ir-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+  position: relative;
+  margin-bottom: 12px;
+}
+.ir-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  background: rgba(0,0,0,0.25);
+  padding: 8px 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(20, 73, 46, 0.5);
+  transition: border-color .1s ease;
+}
+.ir-node.active-node {
+  border-color: rgba(52, 211, 153, 0.6);
+  background: rgba(52, 211, 153, 0.06);
+}
 .ir-diode {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: #111827;
+  background: #0f172a;
   border: 2px solid #334155;
   display: flex;
   align-items: center;
   justify-content: center;
   transition: all .08s ease;
   box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+  position: relative;
 }
-.ir-diode-core { width: 12px; height: 12px; border-radius: 50%; background: #3b0707; transition: all .08s ease; }
-.ir-channel { font: 700 11px 'JetBrains Mono', monospace; color: var(--t); }
+.ir-diode-core {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #3b0707;
+  transition: all .08s ease;
+}
+.ir-diode.active {
+  border-color: #34d399;
+  box-shadow: 0 0 16px var(--gr-glow);
+}
+.ir-diode.active .ir-diode-core {
+  background: #34d399;
+  box-shadow: 0 0 12px #34d399;
+}
+.ir-channel {
+  font: 700 11px 'JetBrains Mono', monospace;
+  color: var(--t);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
 .ir-offset { font: 500 10px 'JetBrains Mono', monospace; color: var(--d); }
-.ir-val { font: 600 10px 'JetBrains Mono', monospace; color: #94a3b8; }
-.ir-diode.active { border-color: #34d399; box-shadow: 0 0 16px var(--gr-glow); }
-.ir-diode.active .ir-diode-core { background: #34d399; box-shadow: 0 0 10px #34d399; }
+.ir-val { font: 700 10px 'JetBrains Mono', monospace; color: #94a3b8; }
+.ir-intensity-bar {
+  width: 24px;
+  height: 4px;
+  background: #090e1a;
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+.ir-intensity-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--gr);
+  transition: width 0.08s ease;
+}
 
+/* Track Visualizer Bar inside the same PCB grid width */
 .track-vis {
   position: relative;
-  height: 32px;
-  background: #050811;
+  height: 34px;
+  background: #040810;
   border-radius: 8px;
-  border: 1px solid var(--b);
+  border: 1px solid #1b4b32;
   overflow: hidden;
-  margin-top: 6px;
+  box-shadow: inset 0 2px 6px rgba(0,0,0,0.7);
+  margin-bottom: 6px;
 }
-.track-center-tick { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--or); transform: translateX(-50%); z-index: 2; }
+.track-center-tick {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fb923c;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.track-center-tick::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid #fb923c;
+}
+.track-sensor-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255,255,255,0.08);
+  z-index: 2;
+}
 .track-line-indicator {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  width: 28px;
-  background: #ffffff;
+  top: 3px;
+  bottom: 3px;
+  width: 34.09%; /* 30mm track line represented on 88mm span */
+  min-width: 28px;
+  background: rgba(255,255,255,0.95);
   border-radius: 4px;
-  box-shadow: 0 0 14px rgba(255,255,255,0.9);
+  box-shadow: 0 0 16px #ffffff, 0 0 28px rgba(255,255,255,0.6);
   transform: translateX(-50%);
   transition: left .04s linear;
+  z-index: 4;
 }
-.track-scale { display: flex; justify-content: space-between; font: 500 10px 'JetBrains Mono', monospace; color: var(--d); margin-top: 4px; padding: 0 4px; }
+.track-line-indicator::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #0f172a;
+  transform: translateX(-50%);
+  opacity: 0.6;
+}
+
+/* 8-Column Millimeter Scale Grid directly aligned under each diode */
+.track-scale-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--d);
+  text-align: center;
+  padding: 0 4px;
+}
 
 .ir-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
 @media(max-width:768px){ .ir-metrics { grid-template-columns: repeat(2, 1fr); } }
@@ -418,12 +558,6 @@ input[type=range]::-moz-range-thumb {
   left: 50%;
   transition: left 0.04s linear;
 }
-.steer-bar-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0.7), rgba(52, 211, 153, 0.7));
-}
 
 /* Error Trend Sparkline Canvas */
 .sparkline-box {
@@ -502,40 +636,48 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
   <div class="chip">strides <b id="a-strides" style="color:var(--or)">–</b></div>
 </div>
 
-<!-- 8-Channel Line Following Sensor Array Panel -->
+<!-- ============================================================ -->
+<!-- 8-CHANNEL LINE FOLLOWING SENSOR ARRAY PANEL (PERFECT ALIGNMENT)-->
+<!-- ============================================================ -->
 <div class="section-panel">
   <div class="panel-header">
     <div class="panel-title">
       8-Channel IR Reflectance Array
-      <span class="badge-tag">11mm Pitch • 60mm Range</span>
-      <span class="badge-tag">30mm White Track</span>
+      <span class="badge-tag">11mm Pitch • 77mm Active Span</span>
+      <span class="badge-tag">30mm White Track Line</span>
+      <span class="badge-tag">60mm Range</span>
     </div>
     <div class="sensor-status-badge badge-online" id="ir-badge">ACQUIRING…</div>
   </div>
 
   <div class="pcb-bar">
-    <div class="pcb-label">IR REFLECTANCE SENSOR BAR • 11mm PITCH ARRAY</div>
-    <div class="pcb-pitch">↔ 1.1 cm spacing | Detection: 6.0 cm</div>
-    <div class="ir-array" id="ir-nodes">
+    <div class="pcb-header-bar">
+      <div class="pcb-side-badge left">◄ ROBOT LEFT (S1–S4)</div>
+      <div class="pcb-center-badge">◆ CENTERLINE (0.0 mm) • 11mm PITCH</div>
+      <div class="pcb-side-badge right">ROBOT RIGHT (S5–S8) ►</div>
+    </div>
+
+    <!-- 8 Sensor Diodes Grid -->
+    <div class="ir-grid" id="ir-nodes">
       <!-- 8 sensor channels injected by script -->
     </div>
-  </div>
 
-  <!-- Track alignment indicator -->
-  <div style="display:flex;justify-content:space-between;align-items:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--d);margin-bottom:4px">
-    <span>Track Centerline Deviation (Lateral Line Position Under Array)</span>
-    <span id="ir-error-readout" style="color:var(--cy);font-weight:700">0.0 mm</span>
-  </div>
-  <div class="track-vis">
-    <div class="track-center-tick" title="Array Centerline (0.0 mm)"></div>
-    <div class="track-line-indicator" id="track-cursor" style="left:50%"></div>
-  </div>
-  <div class="track-scale">
-    <span>-38.5 mm (S1)</span>
-    <span>-19.2 mm</span>
-    <span style="color:#fb923c">0 mm (Centerline)</span>
-    <span>+19.2 mm</span>
-    <span>+38.5 mm (S8)</span>
+    <!-- Track Alignment Deviation Label -->
+    <div style="display:flex;justify-content:space-between;align-items:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--d);margin:10px 0 6px">
+      <span>Track Centerline Deviation (Physical 30mm White Line under Sensor Array)</span>
+      <span id="ir-error-readout" style="color:var(--cy);font-weight:700">0.0 mm (CENTERED)</span>
+    </div>
+
+    <!-- Unified Track Position Visualizer Channel -->
+    <div class="track-vis" id="track-vis-channel">
+      <div class="track-center-tick" title="Array Centerline (0.0 mm)"></div>
+      <div class="track-line-indicator" id="track-cursor" style="left:50%"></div>
+    </div>
+
+    <!-- 8-Column Millimeter Scale Grid directly below the track bar -->
+    <div class="track-scale-grid" id="track-scale-grid">
+      <!-- 8 column scale labels injected by script -->
+    </div>
   </div>
 
   <div class="ir-metrics">
@@ -552,8 +694,8 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
       <value id="m-active">2 / 8</value>
     </div>
     <div class="metric-box">
-      <label>DETECTION RANGE</label>
-      <value>60.0 mm</value>
+      <label>ARRAY GEOMETRY</label>
+      <value style="font-size:13px;line-height:1.2;margin-top:2px">77mm Span • 11mm Pitch</value>
     </div>
   </div>
 </div>
@@ -801,22 +943,49 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
 <!-- SCRIPT: INTERACTION, TUNING POST & WEBSOCKET/POLL             -->
 <!-- ============================================================ -->
 <script>
-// 8 IR Sensor Elements
+// 8 IR Sensor Elements & Scale Marks (Calculated column centers)
 const SENSOR_OFFSETS = [-38.5, -27.5, -16.5, -5.5, +5.5, +16.5, +27.5, +38.5];
 const irNodesContainer = document.getElementById('ir-nodes');
+const trackScaleGrid = document.getElementById('track-scale-grid');
+const trackVis = document.getElementById('track-vis-channel');
+
 SENSOR_OFFSETS.forEach((off, i) => {
   const node = document.createElement('div');
   node.className = 'ir-node';
+  node.id = `node-${i}`;
   const sign = off > 0 ? '+' : '';
+  const side = i < 4 ? 'L' : 'R';
   node.innerHTML = `
-    <div class="ir-channel">S${i+1}</div>
+    <div class="ir-channel">S${i+1} <span style="font-size:9px;color:var(--d)">(${side})</span></div>
     <div class="ir-diode" id="diode-${i}">
       <div class="ir-diode-core" id="core-${i}"></div>
     </div>
     <div class="ir-val" id="val-${i}">0.00</div>
-    <div class="ir-offset">${sign}${off.toFixed(1)}</div>
+    <div class="ir-intensity-bar">
+      <div class="ir-intensity-fill" id="fill-${i}"></div>
+    </div>
+    <div class="ir-offset">${sign}${off.toFixed(1)}mm</div>
   `;
   irNodesContainer.appendChild(node);
+
+  // Add scale label directly in its column
+  if (trackScaleGrid) {
+    const scaleCell = document.createElement('div');
+    const color = i < 4 ? 'var(--cy)' : 'var(--or)';
+    scaleCell.innerHTML = `<span style="color:${color};font-weight:700">S${i+1}</span><br><span style="color:var(--d)">${sign}${off.toFixed(1)}</span>`;
+    trackScaleGrid.appendChild(scaleCell);
+  }
+
+  // Add vertical guide tick mark in the track bar
+  if (trackVis) {
+    const tick = document.createElement('div');
+    tick.className = 'track-sensor-tick';
+    // Center of column i in an 8-column layout: (i + 0.5) / 8 * 100%
+    const tickPct = ((i + 0.5) / 8) * 100;
+    tick.style.left = tickPct + '%';
+    tick.title = `Sensor S${i+1} (${sign}${off.toFixed(1)} mm)`;
+    trackVis.appendChild(tick);
+  }
 });
 
 // Legs FK Display
@@ -1220,20 +1389,27 @@ function frame() {
       const ir = S.ir;
       const readings = ir.readings || [0,0,0,0,0,0,0,0];
       let activeCount = 0;
+      let activeList = [];
       readings.forEach((v, idx) => {
         const d = document.getElementById('diode-' + idx);
+        const node = document.getElementById('node-' + idx);
         const core = document.getElementById('core-' + idx);
         const txt = document.getElementById('val-' + idx);
+        const fill = document.getElementById('fill-' + idx);
         if (txt) txt.textContent = v.toFixed(2);
+        if (fill) fill.style.width = Math.min(100, Math.round(v * 100)) + '%';
         if (d && core) {
           if (v > 0.15) {
             activeCount++;
+            activeList.push('S' + (idx + 1));
             d.classList.add('active');
+            if (node) node.classList.add('active-node');
             const glow = Math.min(1, v);
             core.style.background = `rgba(52, 211, 153, ${0.4 + glow * 0.6})`;
             d.style.boxShadow = `0 0 ${12 * glow}px rgba(52, 211, 153, ${glow})`;
           } else {
             d.classList.remove('active');
+            if (node) node.classList.remove('active-node');
             core.style.background = '#3b0707';
             d.style.boxShadow = '0 2px 6px rgba(0,0,0,0.5)';
           }
@@ -1257,18 +1433,30 @@ function frame() {
           status === 'LOST_LEFT' ? 'badge-lost-left' : 'badge-lost-right'
         );
       }
-      if (a_ir_st) a_ir_st.textContent = `${status} (${err >= 0 ? '+' : ''}${err.toFixed(1)}mm)`;
-      if (err_txt) err_txt.textContent = `${err >= 0 ? '+' : ''}${err.toFixed(1)} mm`;
-      if (m_error) m_error.textContent = `${err >= 0 ? '+' : ''}${err.toFixed(1)} mm`;
+
+      const dirText = Math.abs(err) < 0.8 ? 'CENTERED' : (err < 0 ? `${Math.abs(err).toFixed(1)}mm LEFT (PORT)` : `${err.toFixed(1)}mm RIGHT (STBD)`);
+      const errFmt = `${err >= 0 ? '+' : ''}${err.toFixed(1)} mm`;
+
+      if (a_ir_st) a_ir_st.textContent = `${status} (${errFmt})`;
+      if (err_txt) err_txt.textContent = `${errFmt} (${dirText})`;
+      if (m_error) m_error.textContent = `${errFmt} (${dirText})`;
       if (m_status) {
         m_status.textContent = status;
         m_status.style.color = status === 'ON_LINE' ? 'var(--gr)' : (status === 'LOST_LEFT' ? 'var(--or)' : 'var(--rd)');
       }
-      if (m_active) m_active.textContent = `${activeCount} / 8`;
+      if (m_active) {
+        m_active.textContent = activeCount > 0 ? `${activeCount}/8 (${activeList.join(',')})` : '0 / 8';
+      }
 
       if (cursor) {
-        const percent = 50 + (err / 42.0) * 50;
-        const clamped = Math.max(5, Math.min(95, percent));
+        // Physical column mapping across the 8 columns:
+        // Col 0 center (S1, -38.5mm) is at 6.25%
+        // Center (0.0mm) is at 50.0%
+        // Col 7 center (S8, +38.5mm) is at 93.75%
+        // Exact geometric formula: 50.0 + (err / 38.5) * 43.75
+        const percent = 50.0 + (err / 38.5) * 43.75;
+        // Clamp so the 34% width physical track line stays within display margins
+        const clamped = Math.max(17.05, Math.min(82.95, percent));
         cursor.style.left = clamped + '%';
         cursor.style.display = ir.on_line ? 'block' : 'none';
       }
