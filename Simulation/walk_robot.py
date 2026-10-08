@@ -210,10 +210,24 @@ class GaitController:
 
 
 # -----------------------------------------------------------------------------
-# Live monitor web server: exposes exactly what is sent to Gazebo
+# Live monitor web server: exposes exactly what is sent to Gazebo & PID tuning
 # -----------------------------------------------------------------------------
 STATE_LOCK = threading.Lock()
 STATE = {"joints": {}, "legs": {}, "phase": 0.0, "ts": 0.0, "action": "idle"}
+
+PID_LOCK = threading.Lock()
+PID_SETTINGS = {
+    "kp": 0.012,
+    "ki": 0.000,
+    "kd": 0.003,
+    "max_steering": 0.50,
+    "speed": 0.35,
+    "stride": 60.0,
+    "lift": 20.0,
+    "action": "follow_line",
+    "gait": "trot",
+    "reset_i": False,
+}
 
 
 def update_state(**kw):
@@ -227,8 +241,46 @@ class MonitorHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self._send(b'{"status":"ok"}', "application/json")
+
+    def do_POST(self):
+        if self.path in ("/tune", "/api/tune", "/set_pid"):
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length)
+                data = json.loads(body.decode("utf-8")) if body else {}
+                with PID_LOCK:
+                    for k in ("kp", "ki", "kd", "max_steering", "speed", "stride", "lift"):
+                        if k in data and data[k] is not None:
+                            PID_SETTINGS[k] = float(data[k])
+                    if "action" in data and data["action"] in (
+                        "walk", "backward", "turn_left", "turn_right", "stand", "crouch", "follow_line"
+                    ):
+                        PID_SETTINGS["action"] = str(data["action"])
+                    if "gait" in data and data["gait"] in PHASE_OFFSETS:
+                        PID_SETTINGS["gait"] = str(data["gait"])
+                    if data.get("reset_i"):
+                        PID_SETTINGS["reset_i"] = True
+                    current_copy = dict(PID_SETTINGS)
+                resp = json.dumps({"status": "ok", "settings": current_copy}).encode("utf-8")
+                self._send(resp, "application/json")
+            except Exception as e:
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode("utf-8"))
+        else:
+            self.send_error(404)
+
+    def do_HEAD(self):
+        self.do_GET()
 
     def do_GET(self):
         if self.path.startswith("/state"):
@@ -250,9 +302,9 @@ class MonitorHandler(BaseHTTPRequestHandler):
 
 
 def start_web(port):
-    srv = ThreadingHTTPServer(("127.0.0.1", port), MonitorHandler)
+    srv = ThreadingHTTPServer(("0.0.0.0", port), MonitorHandler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f"✓ Live monitor: http://localhost:{port}")
+    print(f"✓ Live monitor & PID tuner: http://localhost:{port}")
 
 # -----------------------------------------------------------------------------
 # Gazebo bridge
@@ -316,6 +368,10 @@ def main():
                     help="ground height mm (default 54.4)")
     ap.add_argument("--speed", type=float, default=0.35,
                     help="gait cycles per second (default 0.35, as in the simulator)")
+    ap.add_argument("--kp", type=float, default=0.012, help="PID proportional gain (default 0.012)")
+    ap.add_argument("--ki", type=float, default=0.000, help="PID integral gain (default 0.000)")
+    ap.add_argument("--kd", type=float, default=0.003, help="PID derivative gain (default 0.003)")
+    ap.add_argument("--max-steering", type=float, default=0.50, help="Max steering differential (default 0.50)")
     ap.add_argument("--cycles", type=int, default=0, help="0 = continuous")
     ap.add_argument("--rate", type=float, default=50.0, help="command rate Hz (default 50)")
     ap.add_argument("--ramp", type=float, default=1.0, help="seconds to ease into the gait")
@@ -327,24 +383,37 @@ def main():
     if not (STRIDE_MIN <= args.stride <= STRIDE_MAX):
         ap.error(f"--stride must be between {STRIDE_MIN:.0f} and {STRIDE_MAX:.0f} mm")
 
+    with PID_LOCK:
+        PID_SETTINGS["kp"] = args.kp
+        PID_SETTINGS["ki"] = args.ki
+        PID_SETTINGS["kd"] = args.kd
+        PID_SETTINGS["max_steering"] = args.max_steering
+        PID_SETTINGS["speed"] = args.speed
+        PID_SETTINGS["stride"] = args.stride
+        PID_SETTINGS["lift"] = args.lift
+        PID_SETTINGS["action"] = args.action
+        PID_SETTINGS["gait"] = args.gait
+
     bridge = GazeboBridge(dry_run=args.dry_run)
     ref = FiveBarLeg(ground=args.ground)
     update_state(action=args.action, gait=args.gait, stride=args.stride, lift=args.lift,
                  ground=args.ground, speed=args.speed,
                  geometry={"bx": BASE_SEPARATION, "l1": L1, "l2": L2},
                  stand=[ref.stand_l, ref.stand_r],
-                 joint_info=[{"joint": j["joint"], "leg": j["leg"], "link": j["link"], "desc": j["desc"]} for j in JOINTS])
+                 joint_info=[{"joint": j["joint"], "leg": j["leg"], "link": j["link"], "desc": j["desc"]} for j in JOINTS],
+                 pid=dict(PID_SETTINGS),
+                 pid_telemetry={"error_mm": 0.0, "p_term": 0.0, "i_term": 0.0, "d_term": 0.0,
+                                "steering": 0.0, "scale_l": 1.0, "scale_r": 1.0, "i_accum": 0.0})
     if args.web:
         start_web(args.port)
 
-    if args.action == "stand":
+    if args.action == "stand" and not args.web:
         print("Standing (all joints 0.0 rad)")
         bridge.stand()
         return
 
-    if args.action == "crouch":
+    if args.action == "crouch" and not args.web:
         leg = FiveBarLeg(ground=35.0)
-        # deltas relative to the normal standing pose (ground height args.ground)
         ref = FiveBarLeg(ground=args.ground)
         tl, tr = leg._thetas(0.0, -35.0)
         d1, d2 = tl - ref.stand_l, tr - ref.stand_r
@@ -359,15 +428,6 @@ def main():
         ctrl = GaitController(args.gait, args.stride, args.lift, args.ground)
     except IKError as e:
         sys.exit(f"Parameters not reachable by the linkage: {e}")
-
-    scale_l = scale_r = 1.0
-    direction = +1
-    if args.action == "turn_left":
-        scale_l, scale_r = 0.4, 1.0
-    elif args.action == "turn_right":
-        scale_l, scale_r = 1.0, 0.4
-    elif args.action == "backward":
-        direction = -1
 
     lo, hi = ctrl.leg.reach_x(-args.ground)
     print("=" * 70)
@@ -388,48 +448,188 @@ def main():
 
     dt = 1.0 / args.rate
     t0 = time.monotonic()
+    t_prev = t0
+    phase = 0.0
     last_print = 0.0
+    prev_ir_err = 0.0
+    i_accum = 0.0
+    last_action = args.action
+
+    current_stride = args.stride
+    current_lift = args.lift
+    current_gait = args.gait
+    total_cycles = 0.0
+
     try:
         while running:
-            now = time.monotonic() - t0
-            t = now * args.speed
-            if args.cycles and t >= args.cycles:
-                print(f"\nCompleted {args.cycles} gait cycle(s).")
-                break
+            t_now = time.monotonic()
+            dt_actual = max(0.0001, t_now - t_prev)
+            t_prev = t_now
+
+            # Live settings lookup
+            with PID_LOCK:
+                kp = PID_SETTINGS["kp"]
+                ki = PID_SETTINGS["ki"]
+                kd = PID_SETTINGS["kd"]
+                max_steering = PID_SETTINGS["max_steering"]
+                speed = PID_SETTINGS["speed"]
+                target_stride = PID_SETTINGS["stride"]
+                target_lift = PID_SETTINGS["lift"]
+                target_gait = PID_SETTINGS["gait"]
+                action = PID_SETTINGS["action"]
+                if PID_SETTINGS.get("reset_i"):
+                    i_accum = 0.0
+                    PID_SETTINGS["reset_i"] = False
+
+            # Dynamically update GaitController if stride, lift, or gait changed
+            if (target_stride != current_stride or target_lift != current_lift or target_gait != current_gait):
+                try:
+                    new_ctrl = GaitController(target_gait, target_stride, target_lift, args.ground)
+                    ctrl = new_ctrl
+                    current_stride = target_stride
+                    current_lift = target_lift
+                    current_gait = target_gait
+                except IKError:
+                    with PID_LOCK:
+                        PID_SETTINGS["stride"] = current_stride
+                        PID_SETTINGS["lift"] = current_lift
+                        PID_SETTINGS["gait"] = current_gait
+
+            if action != last_action:
+                i_accum = 0.0
+                last_action = action
 
             ir_raw, ir_err, on_line, ir_status = ir_sensor.read()
 
-            if args.action == "follow_line":
-                if on_line:
-                    kp = 0.015
-                    steering = max(-0.6, min(0.6, kp * ir_err))
-                    scale_l = max(0.25, min(1.25, 1.0 + steering))
-                    scale_r = max(0.25, min(1.25, 1.0 - steering))
-                else:
-                    if ir_status == "LOST_LEFT":
-                        scale_l, scale_r = 0.35, 1.05
-                    else:
-                        scale_l, scale_r = 1.05, 0.35
+            direction = +1
+            p_term = 0.0
+            i_term = 0.0
+            d_term = 0.0
+            steering = 0.0
+            scale_l = 1.0
+            scale_r = 1.0
 
-            joints, info = ctrl.targets(t, scale_l, scale_r, direction)
-            k = smoothstep(now / args.ramp) if args.ramp > 0 else 1.0
+            if action == "stand":
+                scale_l, scale_r = 0.0, 0.0
+                zero = {item["joint"]: 0.0 for item in JOINTS}
+                bridge.send(zero)
+                update_state(
+                    action=action, gait=current_gait, stride=current_stride, lift=current_lift,
+                    speed=speed, phase=phase,
+                    pid={"kp": kp, "ki": ki, "kd": kd, "max_steering": max_steering,
+                         "speed": speed, "stride": current_stride, "lift": current_lift,
+                         "action": action, "gait": current_gait},
+                    pid_telemetry={"error_mm": ir_err, "p_term": 0.0, "i_term": 0.0, "d_term": 0.0,
+                                   "steering": 0.0, "scale_l": 0.0, "scale_r": 0.0, "i_accum": 0.0},
+                    ir={"readings": ir_raw, "error_mm": ir_err, "on_line": on_line, "status": ir_status}
+                )
+                time.sleep(dt)
+                continue
+
+            elif action == "follow_line":
+                if on_line:
+                    p_term = kp * ir_err
+                    i_accum += ir_err * dt_actual
+                    max_i_contrib = 0.25
+                    if ki > 1e-6:
+                        i_accum = max(-max_i_contrib / ki, min(max_i_contrib / ki, i_accum))
+                        i_term = ki * i_accum
+                    else:
+                        i_accum = 0.0
+                        i_term = 0.0
+
+                    d_err = (ir_err - prev_ir_err) / dt_actual
+                    prev_ir_err = ir_err
+                    d_term = kd * d_err
+
+                    raw_steering = p_term + i_term + d_term
+                    steering = max(-max_steering, min(max_steering, raw_steering))
+
+                    scale_l = max(0.20, min(1.40, 1.0 + steering))
+                    scale_r = max(0.20, min(1.40, 1.0 - steering))
+                else:
+                    i_accum = 0.0
+                    prev_ir_err = ir_err
+                    p_term = 0.0
+                    i_term = 0.0
+                    d_term = 0.0
+                    if ir_status == "LOST_LEFT":
+                        steering = -max_steering
+                        scale_l, scale_r = max(0.20, 1.0 - max_steering), 1.0
+                    else:
+                        steering = max_steering
+                        scale_l, scale_r = 1.0, max(0.20, 1.0 - max_steering)
+
+            elif action == "walk":
+                scale_l, scale_r = 1.0, 1.0
+                direction = +1
+            elif action == "backward":
+                scale_l, scale_r = 1.0, 1.0
+                direction = -1
+            elif action == "turn_left":
+                scale_l, scale_r = 0.40, 1.0
+                direction = +1
+                steering = -0.60
+            elif action == "turn_right":
+                scale_l, scale_r = 1.0, 0.40
+                direction = +1
+                steering = +0.60
+            elif action == "crouch":
+                scale_l, scale_r = 0.0, 0.0
+                leg_crouch = FiveBarLeg(ground=35.0)
+                ref = FiveBarLeg(ground=args.ground)
+                tl, tr = leg_crouch._thetas(0.0, -35.0)
+                d1, d2 = tl - ref.stand_l, tr - ref.stand_r
+                ang = {item["joint"]: (d1 if item["motor"] == 1 else d2) for item in JOINTS}
+                bridge.send(ang)
+                update_state(
+                    action=action, gait=current_gait, stride=current_stride, lift=current_lift,
+                    speed=speed, phase=phase,
+                    pid={"kp": kp, "ki": ki, "kd": kd, "max_steering": max_steering,
+                         "speed": speed, "stride": current_stride, "lift": current_lift,
+                         "action": action, "gait": current_gait},
+                    pid_telemetry={"error_mm": ir_err, "p_term": 0.0, "i_term": 0.0, "d_term": 0.0,
+                                   "steering": 0.0, "scale_l": 0.0, "scale_r": 0.0, "i_accum": 0.0},
+                    ir={"readings": ir_raw, "error_mm": ir_err, "on_line": on_line, "status": ir_status}
+                )
+                time.sleep(dt)
+                continue
+
+            # Advance gait phase smoothly
+            phase = (phase + speed * dt_actual) % 1.0
+            total_cycles += speed * dt_actual
+            if args.cycles and total_cycles >= args.cycles:
+                print(f"\nCompleted {args.cycles} gait cycle(s).")
+                break
+
+            joints, info = ctrl.targets(phase, scale_l, scale_r, direction)
+            k = smoothstep((t_now - t0) / args.ramp) if args.ramp > 0 else 1.0
             if k < 1.0:
                 joints = {j: v * k for j, v in joints.items()}
 
             update_state(
+                action=action, gait=current_gait, stride=current_stride, lift=current_lift,
+                speed=speed, phase=phase,
                 legs={l: {"x": v[0], "y": v[1], "stance": v[2], "stride": round(v[3], 1)} for l, v in info.items()},
                 strides={l: round(info[l][3], 1) for l in ("FL", "FR", "RL", "RR")},
-                phase=t % 1,
-                ir={"readings": ir_raw, "error_mm": ir_err, "on_line": on_line, "status": ir_status}
+                ir={"readings": ir_raw, "error_mm": ir_err, "on_line": on_line, "status": ir_status},
+                pid={"kp": kp, "ki": ki, "kd": kd, "max_steering": max_steering,
+                     "speed": speed, "stride": current_stride, "lift": current_lift,
+                     "action": action, "gait": current_gait},
+                pid_telemetry={"error_mm": round(ir_err, 2), "p_term": round(p_term, 4),
+                               "i_term": round(i_term, 4), "d_term": round(d_term, 4),
+                               "steering": round(steering, 4), "scale_l": round(scale_l, 3),
+                               "scale_r": round(scale_r, 3), "i_accum": round(i_accum, 3)}
             )
             bridge.send(joints)
 
-            if now - last_print > 0.1:
-                last_print = now
-                s_strides = f"FL:{info['FL'][3]:.1f} FR:{info['FR'][3]:.1f} RL:{info['RL'][3]:.1f} RR:{info['RR'][3]:.1f}mm"
+            if t_now - last_print > 0.1:
+                last_print = t_now
                 bar = ir_sensor.format_bar(ir_raw)
-                sys.stdout.write(f"\r[{t % 1:4.2f}] Strides:[{s_strides}] | IR:{bar} {ir_err:+5.1f}mm ({ir_status:<8})")
+                s_strides = f"FL:{info['FL'][3]:.1f} FR:{info['FR'][3]:.1f} RL:{info['RL'][3]:.1f} RR:{info['RR'][3]:.1f}mm"
+                sys.stdout.write(f"\r[{phase:4.2f}] PID:[P:{p_term:+.2f} I:{i_term:+.2f} D:{d_term:+.2f}] Steer:{steering:+.2f} | IR:{bar} {ir_err:+5.1f}mm ({ir_status:<8})")
                 sys.stdout.flush()
+
             time.sleep(dt)
     finally:
         print("\nReturning to standing pose.")

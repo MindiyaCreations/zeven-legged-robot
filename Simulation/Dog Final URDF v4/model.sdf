@@ -685,6 +685,14 @@
           </contact>
         </surface>
       </collision>
+      <sensor name="contact_Empty_Link8" type="contact">
+        <contact>
+          <collision>Empty_Link8_collision</collision>
+        </contact>
+        <always_on>1</always_on>
+        <update_rate>100</update_rate>
+        <topic>/dog_robot/contact/Empty_Link8</topic>
+      </sensor>
       <visual name="Empty_Link8_visual">
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -888,6 +896,14 @@
           </contact>
         </surface>
       </collision>
+      <sensor name="contact_Empty_Link2" type="contact">
+        <contact>
+          <collision>Empty_Link2_collision</collision>
+        </contact>
+        <always_on>1</always_on>
+        <update_rate>100</update_rate>
+        <topic>/dog_robot/contact/Empty_Link2</topic>
+      </sensor>
       <visual name="Empty_Link2_visual">
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1439,6 +1455,14 @@
           </contact>
         </surface>
       </collision>
+      <sensor name="contact_Empty_Link16" type="contact">
+        <contact>
+          <collision>Empty_Link16_collision</collision>
+        </contact>
+        <always_on>1</always_on>
+        <update_rate>100</update_rate>
+        <topic>/dog_robot/contact/Empty_Link16</topic>
+      </sensor>
       <visual name="Empty_Link16_visual">
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1594,6 +1618,14 @@
           </contact>
         </surface>
       </collision>
+      <sensor name="contact_Empty_Link10" type="contact">
+        <contact>
+          <collision>Empty_Link10_collision</collision>
+        </contact>
+        <always_on>1</always_on>
+        <update_rate>100</update_rate>
+        <topic>/dog_robot/contact/Empty_Link10</topic>
+      </sensor>
       <visual name="Empty_Link10_visual">
         <pose>0 0 0 0 0 0</pose>
         <geometry>
@@ -1918,7 +1950,151 @@
       <cmd_min>-1.5</cmd_min>
       <d_gain>0.6</d_gain>
     </plugin>
-  
-    
-    <joint name="loop_joint_1" type="revolute"><parent>Empty_Link1</parent><child>Empty_Link3</child><pose>0.01987261487764184 -0.06061032745018227 0.005240933533885951 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint><joint name="loop_joint_2" type="revolute"><parent>Empty_Link2</parent><child>Empty_Link4</child><pose>0.026655965484612746 0.057846874992861806 0.006260875149957367 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint><joint name="loop_joint_3" type="revolute"><parent>Empty_Link5</parent><child>Empty_Link7</child><pose>-0.04470442514810243 0.045368665558228195 -0.006260875149956714 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint><joint name="loop_joint_4" type="revolute"><parent>Empty_Link6</parent><child>Empty_Link8</child><pose>0.02392965036590105 -0.059126173976159865 -0.005240933533885765 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint><joint name="loop_joint_5" type="revolute"><parent>Empty_Link9</parent><child>Empty_Link11</child><pose>-0.04926940556718032 -0.04050997766908919 -0.005240933533884598 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint><joint name="loop_joint_6" type="revolute"><parent>Empty_Link10</parent><child>Empty_Link12</child><pose>0.024575762298201943 0.058760814747745874 -0.006260875149958413 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint><joint name="loop_joint_7" type="revolute"><parent>Empty_Link13</parent><child>Empty_Link15</child><pose>-0.044704425148143184 0.045368665558187214 0.006260875149962812 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint><joint name="loop_joint_8" type="revolute"><parent>Empty_Link14</parent><child>Empty_Link16</child><pose>0.02404307189623582 -0.0590801431065121 0.005240933533874204 0 0 0</pose><axis><xyz>1 0 0</xyz></axis></joint></model>
+
+    <!-- Elbow position controllers: driven by five_bar_ik.py to close each five-bar loop kinematically -->
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>1</joint_name>
+      <topic>/dog_robot/elbow_1/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>2</joint_name>
+      <topic>/dog_robot/elbow_2/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>3</joint_name>
+      <topic>/dog_robot/elbow_3/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>4</joint_name>
+      <topic>/dog_robot/elbow_4/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>5</joint_name>
+      <topic>/dog_robot/elbow_5/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>6</joint_name>
+      <topic>/dog_robot/elbow_6/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>7</joint_name>
+      <topic>/dog_robot/elbow_7/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>8</joint_name>
+      <topic>/dog_robot/elbow_8/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>9</joint_name>
+      <topic>/dog_robot/elbow_9/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>10</joint_name>
+      <topic>/dog_robot/elbow_10/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>11</joint_name>
+      <topic>/dog_robot/elbow_11/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>12</joint_name>
+      <topic>/dog_robot/elbow_12/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>13</joint_name>
+      <topic>/dog_robot/elbow_13/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>14</joint_name>
+      <topic>/dog_robot/elbow_14/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>15</joint_name>
+      <topic>/dog_robot/elbow_15/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>16</joint_name>
+      <topic>/dog_robot/elbow_16/cmd_pos</topic>
+      <initial_position>0.0</initial_position>
+      <p_gain>20.0</p_gain>
+      <d_gain>0.4</d_gain>
+      <cmd_max>1.5</cmd_max>
+      <cmd_min>-1.5</cmd_min>
+    </plugin>
+  </model>
 </sdf>

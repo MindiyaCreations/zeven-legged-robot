@@ -1,3 +1,0 @@
-/home/mindiya/Documents/ENTC/SEM3/EN2533/Simulation/build/CMakeFiles/FiveBarConstraintPlugin.dir
-/home/mindiya/Documents/ENTC/SEM3/EN2533/Simulation/build/CMakeFiles/edit_cache.dir
-/home/mindiya/Documents/ENTC/SEM3/EN2533/Simulation/build/CMakeFiles/rebuild_cache.dir

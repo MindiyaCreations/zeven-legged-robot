@@ -36,6 +36,14 @@ LINE_HALF_WIDTH = LINE_WIDTH / 2.0  # 0.015 m (1.5 cm)
 SENSOR_DETECTION_RANGE_M = 0.06     # 6.0 cm (60 mm) maximum sensor detection range
 
 
+try:
+    from gz import transport
+    from gz.msgs.pose_v_pb2 import Pose_V
+    GZ_NATIVE_AVAILABLE = True
+except ImportError:
+    GZ_NATIVE_AVAILABLE = False
+
+
 class LineSensorArray:
     """
     Simulates and reads the 8-channel IR reflectance sensor array mounted
@@ -47,13 +55,38 @@ class LineSensorArray:
         self.sensor_x_offset = sensor_x_offset_body
         self.offsets = SENSOR_OFFSETS_M
         self.last_valid_error = 0.0
+        self.latest_pose = (0.0, 2.0, 0.054, 0.0)
+
+        if GZ_NATIVE_AVAILABLE:
+            self.node = transport.Node()
+            self.node.subscribe(Pose_V, "/world/dog_world/pose/info", self._on_pose)
+
+    def _on_pose(self, msg):
+        for p in msg.pose:
+            if p.name == "dog_robot":
+                x = p.position.x
+                y = p.position.y
+                z = p.position.z
+                qx = p.orientation.x
+                qy = p.orientation.y
+                qz = p.orientation.z
+                qw = p.orientation.w
+                # Compute yaw from quaternion (rotation about Z)
+                siny_cosp = 2.0 * (qw * qz + qx * qy)
+                cosy_cosp = 1.0 - 2.0 * (qy * qy + qz * qz)
+                yaw = math.atan2(siny_cosp, cosy_cosp)
+                self.latest_pose = (x, y, z, yaw)
+                break
 
     def get_robot_pose_from_gazebo(self):
         """Fetches the real-time robot world pose (X, Y, Yaw) from Gazebo."""
+        if GZ_NATIVE_AVAILABLE or self.latest_pose is not None:
+            return self.latest_pose
+
         try:
             out = subprocess.check_output(
                 ["gz", "topic", "-e", "-t", "/world/dog_world/pose/info", "-n", "1"],
-                text=True, timeout=1.0
+                text=True, timeout=0.1
             )
             pattern = (
                 r'name:\s*"dog_robot"[\s\S]*?position\s*\{\s*x:\s*([-\d\.e]+)\s*y:\s*([-\d\.e]+)\s*z:\s*([-\d\.e]+)'
@@ -68,14 +101,14 @@ class LineSensorArray:
                 qy = float(m.group(5))
                 qz = float(m.group(6))
                 qw = float(m.group(7))
-                # Compute yaw from quaternion (rotation about Z)
                 siny_cosp = 2.0 * (qw * qz + qx * qy)
                 cosy_cosp = 1.0 - 2.0 * (qy * qy + qz * qz)
                 yaw = math.atan2(siny_cosp, cosy_cosp)
+                self.latest_pose = (x, y, z, yaw)
                 return x, y, z, yaw
         except Exception:
             pass
-        return None
+        return self.latest_pose
 
     def distance_to_track_centerline(self, px: float, py: float) -> float:
         """
@@ -188,9 +221,8 @@ class LineSensorArray:
     def read(self):
         """Reads current pose and returns processed sensor data."""
         pose = self.get_robot_pose_from_gazebo()
-        while pose is None:
-            time.sleep(0.01)
-            pose = self.get_robot_pose_from_gazebo()
+        if pose is None:
+            pose = (0.0, 2.0, 0.054, 0.0)
         rx, ry, rz, yaw = pose
         raw = self.read_sensors_from_pose(rx, ry, yaw, rz=rz)
         return self.process_readings(raw)

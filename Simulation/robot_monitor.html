@@ -1,296 +1,1297 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Robot Monitor & Line Following Sensor</title>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quadruped Robot Monitor & Live PID Tuner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0b0f1a;--p:#121a2e;--b:#22304d;--t:#dbe4f3;--d:#7f8db3;--cy:#3ee0e8;--or:#ff9d4d;--gr:#3ee88a;--rd:#ff5d6c;--pcb:#0f2b1d}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:13px system-ui,sans-serif}
-.wrap{max-width:1250px;margin:0 auto;padding:18px}
-h1{font-size:20px;margin:0 0 4px}.sub{color:var(--d);margin-bottom:14px}
-.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
-.chip{background:var(--p);border:1px solid var(--b);border-radius:8px;padding:6px 10px;font-family:ui-monospace,monospace}
-.chip b{color:var(--cy)}.live{color:var(--gr)}.dead{color:var(--rd)}
-.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;margin-bottom:14px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
-.panel{background:var(--p);border:1px solid var(--b);border-radius:12px;padding:14px}
-.legs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.cell{position:relative;background:#0d1322;border-radius:8px;overflow:hidden}
-.cell span{position:absolute;top:6px;left:8px;font:600 11px ui-monospace,monospace;color:var(--d)}
-.cell em{position:absolute;top:6px;right:8px;font:600 11px ui-monospace,monospace;font-style:normal}
-canvas{width:100%;display:block}
-table{width:100%;border-collapse:collapse;font-family:ui-monospace,monospace;font-size:12px}
-th{color:var(--d);text-align:left;font-weight:500;padding:5px;border-bottom:1px solid var(--b)}
-td{padding:5px;border-bottom:1px solid #1a2438}
-.meter{position:relative;height:8px;background:#0d1322;border-radius:4px;min-width:90px}
-.meter i{position:absolute;top:0;height:8px;border-radius:4px}.meter u{position:absolute;left:50%;top:-2px;width:1px;height:12px;background:var(--d)}
+:root {
+  --bg: #070b14;
+  --p: #0f172a;
+  --p-alt: #131d35;
+  --b: #1e293b;
+  --b-bright: #334155;
+  --t: #f1f5f9;
+  --d: #94a3b8;
+  --cy: #38bdf8;
+  --cy-glow: rgba(56, 189, 248, 0.4);
+  --or: #fb923c;
+  --gr: #34d399;
+  --gr-glow: rgba(52, 211, 153, 0.4);
+  --rd: #f87171;
+  --vi: #c084fc;
+  --vi-glow: rgba(192, 132, 252, 0.4);
+  --amber: #fbbf24;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--t);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px; }
+
+/* Top Header */
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+h1 { font-size: 21px; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.5px; }
+.sub { color: var(--d); font-size: 12.5px; margin: 0; }
+
+.bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.chip {
+  background: var(--p);
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chip b { color: var(--cy); font-weight: 600; }
+.live { color: var(--gr); font-weight: 600; }
+.dead { color: var(--rd); font-weight: 600; }
+
+/* Section Containers */
+.section-panel {
+  background: linear-gradient(180deg, var(--p), #0c1424);
+  border: 1px solid var(--b);
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--b);
+}
+.panel-title {
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.badge-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1e293b;
+  color: var(--d);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
 
 /* 8-Channel IR Line Following Sensor Styles */
-.sensor-panel{background:linear-gradient(180deg,#121a2e,#0e1526);border:1px solid var(--b);border-radius:12px;padding:16px}
-.sensor-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px}
-.sensor-title{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
-.sensor-title span{font-size:11px;font-weight:400;color:var(--d);background:#1a253e;padding:2px 8px;border-radius:6px}
-.sensor-status-badge{font-family:ui-monospace,monospace;font-size:12px;font-weight:700;padding:4px 10px;border-radius:6px;border:1px solid transparent}
-.badge-online{background:rgba(62,232,138,0.15);color:var(--gr);border-color:rgba(62,232,138,0.3)}
-.badge-lost-left{background:rgba(255,157,77,0.15);color:var(--or);border-color:rgba(255,157,77,0.3)}
-.badge-lost-right{background:rgba(255,93,108,0.15);color:var(--rd);border-color:rgba(255,93,108,0.3)}
+.sensor-status-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+.badge-online { background: rgba(52,211,153,0.15); color: var(--gr); border-color: rgba(52,211,153,0.3); }
+.badge-lost-left { background: rgba(251,146,60,0.15); color: var(--or); border-color: rgba(251,146,60,0.3); }
+.badge-lost-right { background: rgba(248,113,113,0.15); color: var(--rd); border-color: rgba(248,113,113,0.3); }
 
-.pcb-bar{position:relative;background:#0c2216;border:2px solid #1b4b32;border-radius:10px;padding:16px 20px 24px;box-shadow:inset 0 0 20px rgba(0,0,0,0.6);margin-bottom:14px}
-.pcb-label{position:absolute;top:5px;left:12px;font:700 9px ui-monospace,monospace;color:#357a53;letter-spacing:1px}
-.pcb-pitch{position:absolute;top:5px;right:12px;font:600 10px ui-monospace,monospace;color:#3ee88a}
-.ir-array{display:flex;justify-content:space-between;align-items:center;position:relative;margin-top:12px}
-.ir-node{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;position:relative}
-.ir-diode{width:28px;height:28px;border-radius:50%;background:#181c24;border:2px solid #303746;display:flex;align-items:center;justify-content:center;transition:all .1s ease;box-shadow:0 2px 4px rgba(0,0,0,0.4)}
-.ir-diode-core{width:12px;height:12px;border-radius:50%;background:#3a0808;transition:all .1s ease}
-.ir-channel{font:700 11px ui-monospace,monospace;color:var(--t)}
-.ir-offset{font:500 10px ui-monospace,monospace;color:var(--d)}
-.ir-val{font:600 10px ui-monospace,monospace;color:#8ba0c8}
-.ir-diode.active{border-color:#3ee88a;box-shadow:0 0 16px rgba(62,232,138,0.8)}
-.ir-diode.active .ir-diode-core{background:#3ee88a;box-shadow:0 0 10px #3ee88a}
+.pcb-bar {
+  position: relative;
+  background: #092015;
+  border: 2px solid #14492e;
+  border-radius: 10px;
+  padding: 16px 20px 24px;
+  box-shadow: inset 0 0 25px rgba(0,0,0,0.7);
+  margin-bottom: 14px;
+}
+.pcb-label { position: absolute; top: 6px; left: 12px; font: 700 9px 'JetBrains Mono', monospace; color: #2e8b57; letter-spacing: 1px; }
+.pcb-pitch { position: absolute; top: 6px; right: 12px; font: 600 10px 'JetBrains Mono', monospace; color: #34d399; }
+.ir-array { display: flex; justify-content: space-between; align-items: center; position: relative; margin-top: 12px; }
+.ir-node { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; position: relative; }
+.ir-diode {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #111827;
+  border: 2px solid #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all .08s ease;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+}
+.ir-diode-core { width: 12px; height: 12px; border-radius: 50%; background: #3b0707; transition: all .08s ease; }
+.ir-channel { font: 700 11px 'JetBrains Mono', monospace; color: var(--t); }
+.ir-offset { font: 500 10px 'JetBrains Mono', monospace; color: var(--d); }
+.ir-val { font: 600 10px 'JetBrains Mono', monospace; color: #94a3b8; }
+.ir-diode.active { border-color: #34d399; box-shadow: 0 0 16px var(--gr-glow); }
+.ir-diode.active .ir-diode-core { background: #34d399; box-shadow: 0 0 10px #34d399; }
 
-/* Track Line Position Visualizer */
-.track-vis{position:relative;height:34px;background:#050810;border-radius:8px;border:1px solid #1e2840;overflow:hidden;margin-top:6px}
-.track-center-tick{position:absolute;left:50%;top:0;bottom:0;width:2px;background:#ff9d4d;transform:translateX(-50%);z-index:2}
-.track-line-indicator{position:absolute;top:4px;bottom:4px;width:30px;background:rgba(255,255,255,0.9);border-radius:4px;box-shadow:0 0 12px #ffffff;transform:translateX(-50%);transition:left .05s linear}
-.track-scale{display:flex;justify-content:space-between;font:500 10px ui-monospace,monospace;color:var(--d);margin-top:4px;padding:0 2px}
-.ir-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
-@media(max-width:700px){.ir-metrics{grid-template-columns:repeat(2,1fr)}}
-.metric-box{background:#0d1322;border:1px solid #1e2840;border-radius:8px;padding:8px 12px;font-family:ui-monospace,monospace}
-.metric-box label{font-size:10px;color:var(--d);display:block;margin-bottom:2px}
-.metric-box value{font-size:16px;font-weight:700;color:var(--cy);display:block}
-</style></head><body><div class="wrap">
-<h1>Robot Monitor & Line Following Sensor</h1>
-<div class="sub">Real-time simulation monitor: leg stride telemetry and 8-channel IR reflectance sensor array on Gazebo track.</div>
+.track-vis {
+  position: relative;
+  height: 32px;
+  background: #050811;
+  border-radius: 8px;
+  border: 1px solid var(--b);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.track-center-tick { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--or); transform: translateX(-50%); z-index: 2; }
+.track-line-indicator {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 28px;
+  background: #ffffff;
+  border-radius: 4px;
+  box-shadow: 0 0 14px rgba(255,255,255,0.9);
+  transform: translateX(-50%);
+  transition: left .04s linear;
+}
+.track-scale { display: flex; justify-content: space-between; font: 500 10px 'JetBrains Mono', monospace; color: var(--d); margin-top: 4px; padding: 0 4px; }
+
+.ir-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+@media(max-width:768px){ .ir-metrics { grid-template-columns: repeat(2, 1fr); } }
+.metric-box {
+  background: #090e1a;
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-family: 'JetBrains Mono', monospace;
+}
+.metric-box label { font-size: 10px; color: var(--d); display: block; margin-bottom: 2px; text-transform: uppercase; letter-spacing: 0.5px; }
+.metric-box value { font-size: 16px; font-weight: 700; color: var(--cy); display: block; }
+
+/* ------------------------------------------------------------- */
+/* Live PID & Locomotion Tuning Panel Styles                      */
+/* ------------------------------------------------------------- */
+.actions-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.act-btn {
+  background: #111a2e;
+  border: 1px solid var(--b);
+  color: var(--d);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.act-btn:hover { background: #1a2642; color: #fff; border-color: var(--b-bright); }
+.act-btn.active {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--cy);
+  border-color: var(--cy);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
+}
+.act-btn.active.stand {
+  background: rgba(248, 113, 113, 0.15);
+  color: var(--rd);
+  border-color: var(--rd);
+  box-shadow: 0 0 12px rgba(248, 113, 113, 0.3);
+}
+
+.tuner-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 16px;
+}
+@media(max-width: 950px) { .tuner-grid { grid-template-columns: 1fr; } }
+
+.tuner-card {
+  background: #090e1a;
+  border: 1px solid var(--b);
+  border-radius: 10px;
+  padding: 16px;
+}
+.tuner-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--t);
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* Presets Bar */
+.presets-wrap {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.preset-btn {
+  background: #131c30;
+  border: 1px solid var(--b);
+  color: var(--d);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.preset-btn:hover { background: #1c2b4a; color: var(--cy); border-color: var(--cy); }
+
+/* Sliders and Input Rows */
+.slider-group { margin-bottom: 14px; }
+.slider-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.slider-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.slider-label span { font-size: 10.5px; font-weight: 400; color: var(--d); font-family: 'Inter', sans-serif; }
+.slider-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.slider-val-box {
+  background: #0c1220;
+  border: 1px solid var(--b-bright);
+  color: var(--cy);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  width: 72px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  text-align: right;
+  outline: none;
+  transition: border-color .15s ease;
+}
+.slider-val-box:focus { border-color: var(--cy); box-shadow: 0 0 8px rgba(56, 189, 248, 0.4); }
+
+input[type=range] {
+  -webkit-appearance: none;
+  width: 100%;
+  height: 6px;
+  background: #19243c;
+  border-radius: 3px;
+  outline: none;
+  margin: 4px 0;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--cy);
+  cursor: pointer;
+  box-shadow: 0 0 8px var(--cy-glow);
+  transition: transform 0.1s ease;
+}
+input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+input[type=range]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--cy);
+  cursor: pointer;
+  border: none;
+}
+
+/* PID Decomposition Telemetry Meters */
+.telemetry-row {
+  margin-top: 14px;
+  background: #0d1527;
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  padding: 12px;
+}
+.term-bar-row {
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.term-bar-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  width: 70px;
+  flex-shrink: 0;
+}
+.term-meter-outer {
+  flex: 1;
+  height: 10px;
+  background: #060913;
+  border-radius: 5px;
+  position: relative;
+  overflow: hidden;
+}
+.term-center-line {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #334155;
+  z-index: 2;
+}
+.term-bar-fill {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.05s ease, left 0.05s ease;
+}
+.term-val-txt {
+  width: 60px;
+  text-align: right;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Steering Differential Gauge */
+.steer-gauge-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--b);
+}
+.steer-meter-outer {
+  height: 16px;
+  background: #050811;
+  border-radius: 8px;
+  border: 1px solid var(--b);
+  position: relative;
+  overflow: hidden;
+  margin: 6px 0;
+}
+.steer-needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: #f1f5f9;
+  border-radius: 2px;
+  box-shadow: 0 0 8px rgba(255,255,255,0.8);
+  transform: translateX(-50%);
+  left: 50%;
+  transition: left 0.04s linear;
+}
+.steer-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.7), rgba(52, 211, 153, 0.7));
+}
+
+/* Error Trend Sparkline Canvas */
+.sparkline-box {
+  margin-top: 12px;
+  background: #060913;
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+/* Synchronize Indicator */
+.sync-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(52, 211, 153, 0.12);
+  color: var(--gr);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sync-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gr);
+  box-shadow: 0 0 6px var(--gr);
+}
+
+/* Leg Kinematics and Angle Table */
+.grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; margin-bottom: 14px; }
+@media(max-width:900px){ .grid { grid-template-columns: 1fr; } }
+.panel { background: var(--p); border: 1px solid var(--b); border-radius: 12px; padding: 14px; }
+.legs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cell { position: relative; background: #090e1a; border-radius: 8px; overflow: hidden; }
+.cell span { position: absolute; top: 6px; left: 8px; font: 600 11px 'JetBrains Mono', monospace; color: var(--d); }
+.cell em { position: absolute; top: 6px; right: 8px; font: 600 11px 'JetBrains Mono', monospace; font-style: normal; }
+canvas { width: 100%; display: block; }
+table { width: 100%; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+th { color: var(--d); text-align: left; font-weight: 500; padding: 5px; border-bottom: 1px solid var(--b); }
+td { padding: 5px; border-bottom: 1px solid #141e33; }
+.meter { position: relative; height: 8px; background: #070b14; border-radius: 4px; min-width: 90px; }
+.meter i { position: absolute; top: 0; height: 8px; border-radius: 4px; }
+.meter u { position: absolute; left: 50%; top: -2px; width: 1px; height: 12px; background: var(--d); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- Top Header Row -->
+<div class="header-row">
+  <div>
+    <h1>Robot Monitor & PID Motion Tuning Dashboard</h1>
+    <p class="sub">Closed-loop line tracking with 8-channel IR sensor array, real-time kinematics, and live PID parameter controller.</p>
+  </div>
+  <div style="display: flex; gap: 8px; align-items: center;">
+    <div class="sync-badge" id="sync-indicator">
+      <div class="sync-pulse"></div>
+      <span id="sync-text">SYNCED</span>
+    </div>
+    <button class="preset-btn" id="btn-reset-i" style="color:var(--vi);border-color:rgba(192,132,252,0.4)" title="Reset accumulated integral error to prevent curve windup">Zero I-Term</button>
+  </div>
+</div>
+
+<!-- Telemetry Chips Bar -->
 <div class="bar">
- <div class="chip" id="conn">connecting…</div>
- <div class="chip">action <b id="a-act">–</b></div><div class="chip">gait <b id="a-gait">–</b></div>
- <div class="chip">base stride <b id="a-str">–</b></div><div class="chip">clearance <b id="a-lift">–</b></div>
- <div class="chip">phase <b id="a-ph">–</b></div>
- <div class="chip">line tracking <b id="a-ir-st">–</b></div>
- <div class="chip">leg strides <b id="a-strides" style="color:var(--or)">–</b></div>
+  <div class="chip" id="conn">connecting…</div>
+  <div class="chip">action <b id="a-act">–</b></div>
+  <div class="chip">gait <b id="a-gait">–</b></div>
+  <div class="chip">base stride <b id="a-str">–</b></div>
+  <div class="chip">clearance <b id="a-lift">–</b></div>
+  <div class="chip">speed <b id="a-spd">–</b></div>
+  <div class="chip">phase <b id="a-ph">–</b></div>
+  <div class="chip">tracking <b id="a-ir-st">–</b></div>
+  <div class="chip">strides <b id="a-strides" style="color:var(--or)">–</b></div>
 </div>
 
 <!-- 8-Channel Line Following Sensor Array Panel -->
-<div class="sensor-panel" style="margin-bottom: 14px;">
- <div class="sensor-hdr">
-  <div class="sensor-title">
-   8-Channel IR Reflectance Array
-   <span>8 Diodes</span>
-   <span>Pitch: 1.1 cm (11 mm)</span>
-   <span>Span: 7.7 cm</span>
-   <span>Detection Range: 6.0 cm (60 mm)</span>
-   <span>White Line: 3.0 cm</span>
+<div class="section-panel">
+  <div class="panel-header">
+    <div class="panel-title">
+      8-Channel IR Reflectance Array
+      <span class="badge-tag">11mm Pitch • 60mm Range</span>
+      <span class="badge-tag">30mm White Track</span>
+    </div>
+    <div class="sensor-status-badge badge-online" id="ir-badge">ACQUIRING…</div>
   </div>
-  <div class="sensor-status-badge badge-online" id="ir-badge">ACQUIRING…</div>
- </div>
 
- <div class="pcb-bar">
-  <div class="pcb-label">IR SENSOR BAR REV 2.0 • 11mm PITCH ARRAY • 6cm RANGE</div>
-  <div class="pcb-pitch">↔ 1.1 cm spacing | Range: 6.0 cm</div>
-  <div class="ir-array" id="ir-nodes">
-   <!-- 8 sensor channels injected by script -->
+  <div class="pcb-bar">
+    <div class="pcb-label">IR REFLECTANCE SENSOR BAR • 11mm PITCH ARRAY</div>
+    <div class="pcb-pitch">↔ 1.1 cm spacing | Detection: 6.0 cm</div>
+    <div class="ir-array" id="ir-nodes">
+      <!-- 8 sensor channels injected by script -->
+    </div>
   </div>
- </div>
 
- <!-- Track alignment indicator -->
- <div style="display:flex;justify-content:space-between;align-items:center;font-family:ui-monospace,monospace;font-size:11px;color:var(--d);margin-bottom:4px">
-  <span>Track Centerline Deviation (Lateral Line Position Under Array)</span>
-  <span id="ir-error-readout" style="color:var(--cy);font-weight:700">0.0 mm</span>
- </div>
- <div class="track-vis">
-  <div class="track-center-tick" title="Array Centerline (0.0 mm)"></div>
-  <div class="track-line-indicator" id="track-cursor" style="left:50%"></div>
- </div>
- <div class="track-scale">
-  <span>-38.5 mm (S1)</span>
-  <span>-19.2 mm</span>
-  <span style="color:#ff9d4d">0 mm (Center)</span>
-  <span>+19.2 mm</span>
-  <span>+38.5 mm (S8)</span>
- </div>
+  <!-- Track alignment indicator -->
+  <div style="display:flex;justify-content:space-between;align-items:center;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--d);margin-bottom:4px">
+    <span>Track Centerline Deviation (Lateral Line Position Under Array)</span>
+    <span id="ir-error-readout" style="color:var(--cy);font-weight:700">0.0 mm</span>
+  </div>
+  <div class="track-vis">
+    <div class="track-center-tick" title="Array Centerline (0.0 mm)"></div>
+    <div class="track-line-indicator" id="track-cursor" style="left:50%"></div>
+  </div>
+  <div class="track-scale">
+    <span>-38.5 mm (S1)</span>
+    <span>-19.2 mm</span>
+    <span style="color:#fb923c">0 mm (Centerline)</span>
+    <span>+19.2 mm</span>
+    <span>+38.5 mm (S8)</span>
+  </div>
 
- <div class="ir-metrics">
-  <div class="metric-box">
-   <label>LATERAL ERROR</label>
-   <value id="m-error">0.0 mm</value>
+  <div class="ir-metrics">
+    <div class="metric-box">
+      <label>LATERAL ERROR</label>
+      <value id="m-error">0.0 mm</value>
+    </div>
+    <div class="metric-box">
+      <label>DETECTION STATUS</label>
+      <value id="m-status" style="color:var(--gr)">ON LINE</value>
+    </div>
+    <div class="metric-box">
+      <label>ACTIVE SENSORS</label>
+      <value id="m-active">2 / 8</value>
+    </div>
+    <div class="metric-box">
+      <label>DETECTION RANGE</label>
+      <value>60.0 mm</value>
+    </div>
   </div>
-  <div class="metric-box">
-   <label>DETECTION STATUS</label>
-   <value id="m-status" style="color:var(--gr)">ON LINE</value>
-  </div>
-  <div class="metric-box">
-   <label>ACTIVE SENSORS</label>
-   <value id="m-active">2 / 8</value>
-  </div>
-  <div class="metric-box">
-   <label>DETECTION RANGE</label>
-   <value>60.0 mm</value>
-  </div>
- </div>
 </div>
 
-<div class="grid">
- <div class="panel"><div class="legs" id="legs"></div></div>
- <div class="panel"><table><thead><tr><th>Joint</th><th>Link</th><th>Angle</th><th>±70°</th></tr></thead><tbody id="rows"></tbody></table></div>
-</div></div>
+<!-- ============================================================ -->
+<!-- LIVE PID & MOTION TUNING CONTROL PANEL                        -->
+<!-- ============================================================ -->
+<div class="section-panel">
+  <div class="panel-header">
+    <div class="panel-title">
+      PID Steering & Locomotion Controller
+      <span class="badge-tag">Zero-Downtime Hot Reload</span>
+    </div>
+    <!-- Motion Action Buttons -->
+    <div class="actions-bar" style="margin-bottom:0">
+      <button class="act-btn active" id="btn-act-follow" onclick="setAction('follow_line')">⚡ Follow Line</button>
+      <button class="act-btn" id="btn-act-walk" onclick="setAction('walk')">↑ Walk Straight</button>
+      <button class="act-btn" id="btn-act-left" onclick="setAction('turn_left')">↰ Turn Left</button>
+      <button class="act-btn" id="btn-act-right" onclick="setAction('turn_right')">↱ Turn Right</button>
+      <button class="act-btn" id="btn-act-back" onclick="setAction('backward')">↓ Backward</button>
+      <button class="act-btn stand" id="btn-act-stand" onclick="setAction('stand')">⏹ Stand / Halt</button>
+    </div>
+  </div>
 
+  <div class="tuner-grid">
+
+    <!-- Column 1: PID Steering Gains & Term Decomposition -->
+    <div class="tuner-card">
+      <div class="tuner-card-title">
+        <span>PID Steering Parameters</span>
+        <div class="presets-wrap" style="margin-bottom:0">
+          <button class="preset-btn" onclick="applyPreset('default')">Default</button>
+          <button class="preset-btn" onclick="applyPreset('agile')">Agile</button>
+          <button class="preset-btn" onclick="applyPreset('smooth')">Smooth</button>
+          <button class="preset-btn" onclick="applyPreset('curvy')">Curvy Track</button>
+        </div>
+      </div>
+
+      <!-- Kp Slider -->
+      <div class="slider-group">
+        <div class="slider-hdr">
+          <div class="slider-label">
+            <span style="color:var(--cy);font-weight:700">Kp</span> Proportional Gain
+            <span>(Error reaction)</span>
+          </div>
+          <div class="slider-inputs">
+            <input type="number" id="num-kp" class="slider-val-box" step="0.0005" min="0" max="0.05" value="0.0120">
+          </div>
+        </div>
+        <input type="range" id="sl-kp" min="0" max="0.04" step="0.0005" value="0.012">
+      </div>
+
+      <!-- Ki Slider -->
+      <div class="slider-group">
+        <div class="slider-hdr">
+          <div class="slider-label">
+            <span style="color:var(--vi);font-weight:700">Ki</span> Integral Gain
+            <span>(Steady-state bias)</span>
+          </div>
+          <div class="slider-inputs">
+            <input type="number" id="num-ki" class="slider-val-box" step="0.0002" min="0" max="0.02" value="0.0000">
+          </div>
+        </div>
+        <input type="range" id="sl-ki" min="0" max="0.015" step="0.0002" value="0.000">
+      </div>
+
+      <!-- Kd Slider -->
+      <div class="slider-group">
+        <div class="slider-hdr">
+          <div class="slider-label">
+            <span style="color:var(--amber);font-weight:700">Kd</span> Derivative Gain
+            <span>(Dampens wobble)</span>
+          </div>
+          <div class="slider-inputs">
+            <input type="number" id="num-kd" class="slider-val-box" step="0.0005" min="0" max="0.02" value="0.0030">
+          </div>
+        </div>
+        <input type="range" id="sl-kd" min="0" max="0.015" step="0.0005" value="0.003">
+      </div>
+
+      <!-- Max Steering Slider -->
+      <div class="slider-group">
+        <div class="slider-hdr">
+          <div class="slider-label">
+            <span style="color:var(--or);font-weight:700">Max Differential</span> Steering Limit
+            <span>(Clamp ratio)</span>
+          </div>
+          <div class="slider-inputs">
+            <input type="number" id="num-steer" class="slider-val-box" step="0.05" min="0.1" max="0.8" value="0.50">
+          </div>
+        </div>
+        <input type="range" id="sl-steer" min="0.10" max="0.80" step="0.05" value="0.50">
+      </div>
+
+      <!-- PID Live Decomposition Telemetry -->
+      <div class="telemetry-row">
+        <div style="font-size:11px;font-weight:700;color:var(--d);margin-bottom:8px;display:flex;justify-content:space-between">
+          <span>LIVE PID TERM BREAKDOWN</span>
+          <span style="color:var(--cy)" id="pid-summary-txt">P: 0.00 | I: 0.00 | D: 0.00</span>
+        </div>
+
+        <!-- P Term Bar -->
+        <div class="term-bar-row">
+          <div class="term-bar-label" style="color:var(--cy)">P Term</div>
+          <div class="term-meter-outer">
+            <div class="term-center-line"></div>
+            <div class="term-bar-fill" id="p-bar-fill" style="background:var(--cy);width:0%;left:50%"></div>
+          </div>
+          <div class="term-val-txt" id="p-term-val" style="color:var(--cy)">+0.000</div>
+        </div>
+
+        <!-- I Term Bar -->
+        <div class="term-bar-row">
+          <div class="term-bar-label" style="color:var(--vi)">I Term</div>
+          <div class="term-meter-outer">
+            <div class="term-center-line"></div>
+            <div class="term-bar-fill" id="i-bar-fill" style="background:var(--vi);width:0%;left:50%"></div>
+          </div>
+          <div class="term-val-txt" id="i-term-val" style="color:var(--vi)">+0.000</div>
+        </div>
+
+        <!-- D Term Bar -->
+        <div class="term-bar-row">
+          <div class="term-bar-label" style="color:var(--amber)">D Term</div>
+          <div class="term-meter-outer">
+            <div class="term-center-line"></div>
+            <div class="term-bar-fill" id="d-bar-fill" style="background:var(--amber);width:0%;left:50%"></div>
+          </div>
+          <div class="term-val-txt" id="d-term-val" style="color:var(--amber)">+0.000</div>
+        </div>
+
+        <!-- Net Steering Output Gauge -->
+        <div class="steer-gauge-box">
+          <div style="display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:11px">
+            <span style="color:var(--d)">↰ Turn Left</span>
+            <span style="color:var(--t);font-weight:700">Net Steering Output: <b id="net-steer-txt" style="color:var(--cy)">0.00</b></span>
+            <span style="color:var(--d)">Turn Right ↱</span>
+          </div>
+          <div class="steer-meter-outer">
+            <div class="term-center-line"></div>
+            <div class="steer-needle" id="steer-needle" style="left:50%"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--d)">
+            <span>Left Legs Scale: <b id="scale-l-txt" style="color:var(--cy)">1.00x</b></span>
+            <span>Right Legs Scale: <b id="scale-r-txt" style="color:var(--or)">1.00x</b></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Column 2: Gait & Dynamic Locomotion Parameters -->
+    <div class="tuner-card">
+      <div class="tuner-card-title">
+        <span>Gait & Kinematic Locomotion</span>
+        <span class="badge-tag" id="current-gait-badge">TROT GAIT</span>
+      </div>
+
+      <!-- Gait Selector -->
+      <div style="margin-bottom:14px">
+        <label style="font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--d);display:block;margin-bottom:6px">Gait Pattern</label>
+        <div class="presets-wrap">
+          <button class="preset-btn" id="gait-trot" onclick="setGait('trot')">Trot (Diagonal)</button>
+          <button class="preset-btn" id="gait-pace" onclick="setGait('pace')">Pace (Lateral)</button>
+          <button class="preset-btn" id="gait-walk" onclick="setGait('walk')">Walk (4-Beat)</button>
+          <button class="preset-btn" id="gait-bound" onclick="setGait('bound')">Bound</button>
+          <button class="preset-btn" id="gait-gallop" onclick="setGait('gallop')">Gallop</button>
+        </div>
+      </div>
+
+      <!-- Speed Slider -->
+      <div class="slider-group">
+        <div class="slider-hdr">
+          <div class="slider-label">
+            Walking Speed
+            <span>(Frequency Hz)</span>
+          </div>
+          <div class="slider-inputs">
+            <input type="number" id="num-spd" class="slider-val-box" step="0.02" min="0.1" max="1.0" value="0.35">
+          </div>
+        </div>
+        <input type="range" id="sl-spd" min="0.10" max="0.80" step="0.02" value="0.35">
+      </div>
+
+      <!-- Base Stride Slider -->
+      <div class="slider-group">
+        <div class="slider-hdr">
+          <div class="slider-label">
+            Base Stride Length
+            <span>(Target mm)</span>
+          </div>
+          <div class="slider-inputs">
+            <input type="number" id="num-str" class="slider-val-box" step="1" min="30" max="80" value="60">
+          </div>
+        </div>
+        <input type="range" id="sl-str" min="30" max="80" step="1" value="60">
+      </div>
+
+      <!-- Ground Clearance / Lift Slider -->
+      <div class="slider-group">
+        <div class="slider-hdr">
+          <div class="slider-label">
+            Foot Swing Clearance
+            <span>(Lift mm)</span>
+          </div>
+          <div class="slider-inputs">
+            <input type="number" id="num-lift" class="slider-val-box" step="1" min="10" max="30" value="20">
+          </div>
+        </div>
+        <input type="range" id="sl-lift" min="10" max="30" step="1" value="20">
+      </div>
+
+      <!-- Real-Time Tracking Error Sparkline Canvas -->
+      <div class="sparkline-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--d)">
+          <span>LATERAL ERROR HISTORY e(t)</span>
+          <span style="color:var(--cy)">Scale: ±40 mm</span>
+        </div>
+        <canvas id="sparkline-cv" width="460" height="74" style="border-radius:4px"></canvas>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- ROBOT KINEMATICS & JOINT ANGLE METERS                         -->
+<!-- ============================================================ -->
+<div class="grid">
+  <div class="panel">
+    <div class="legs" id="legs"></div>
+  </div>
+  <div class="panel">
+    <table>
+      <thead>
+        <tr><th>Joint</th><th>Link</th><th>Angle</th><th>±70° Range</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</div>
+
+</div>
+
+<!-- ============================================================ -->
+<!-- SCRIPT: INTERACTION, TUNING POST & WEBSOCKET/POLL             -->
+<!-- ============================================================ -->
 <script>
+// 8 IR Sensor Elements
 const SENSOR_OFFSETS = [-38.5, -27.5, -16.5, -5.5, +5.5, +16.5, +27.5, +38.5];
 const irNodesContainer = document.getElementById('ir-nodes');
 SENSOR_OFFSETS.forEach((off, i) => {
- const node = document.createElement('div');
- node.className = 'ir-node';
- const sign = off > 0 ? '+' : '';
- node.innerHTML = `
-  <div class="ir-channel">S${i+1}</div>
-  <div class="ir-diode" id="diode-${i}">
-   <div class="ir-diode-core" id="core-${i}"></div>
-  </div>
-  <div class="ir-val" id="val-${i}">0.00</div>
-  <div class="ir-offset">${sign}${off.toFixed(1)}</div>
- `;
- irNodesContainer.appendChild(node);
+  const node = document.createElement('div');
+  node.className = 'ir-node';
+  const sign = off > 0 ? '+' : '';
+  node.innerHTML = `
+    <div class="ir-channel">S${i+1}</div>
+    <div class="ir-diode" id="diode-${i}">
+      <div class="ir-diode-core" id="core-${i}"></div>
+    </div>
+    <div class="ir-val" id="val-${i}">0.00</div>
+    <div class="ir-offset">${sign}${off.toFixed(1)}</div>
+  `;
+  irNodesContainer.appendChild(node);
 });
 
-const LEGS=['FL','FR','RL','RR'],NAMES={FL:'Front Left',FR:'Front Right',RL:'Rear Left',RR:'Rear Right'};
-const J={FL:['left_front_1','left_front_2'],FR:['right_front_1','right_front_2'],RL:['left_back_1','left_back_2'],RR:['right_back_1','right_back_2']};
-const cv={},trail={},lab={},strideBadges={};
-LEGS.forEach(l=>{
- const d=document.createElement('div');
- d.className='cell';
- d.innerHTML=`
-  <span>${l} — ${NAMES[l]}</span>
-  <em id="st-${l}"></em>
-  <canvas width="330" height="250"></canvas>
-  <div id="stride-${l}" style="position:absolute;bottom:6px;right:8px;font:600 11px ui-monospace,monospace;color:var(--cy)">stride – mm</div>
- `;
- document.getElementById('legs').appendChild(d);
- cv[l]=d.querySelector('canvas');
- trail[l]=[];
- lab[l]=d.querySelector('em');
- strideBadges[l]=d.querySelector('#stride-'+l);
-});
-let S=null,lastOk=0;
-async function poll(){try{const r=await fetch('/state',{cache:'no-store'});S=await r.json();lastOk=performance.now();}catch(e){}}
-setInterval(poll,40);
+// Legs FK Display
+const LEGS = ['FL','FR','RL','RR'], NAMES = {FL:'Front Left', FR:'Front Right', RL:'Rear Left', RR:'Rear Right'};
+const J = {FL:['left_front_1','left_front_2'], FR:['right_front_1','right_front_2'], RL:['left_back_1','left_back_2'], RR:['right_back_1','right_back_2']};
+const cv = {}, trail = {}, lab = {}, strideBadges = {};
 
-function fk(g,st,d1,d2){
- const tl=st[0]+d1,tr=st[1]+d2,Dx=-g.bx/2,Ax=g.bx/2;
- const E={x:Dx+g.l1*Math.cos(tl),y:g.l1*Math.sin(tl)},B={x:Ax+g.l1*Math.cos(tr),y:g.l1*Math.sin(tr)};
- const dx=B.x-E.x,dy=B.y-E.y,d=Math.hypot(dx,dy),h2=g.l2*g.l2-d*d/4;if(h2<0)return null;
- const h=Math.sqrt(h2),mx=E.x+dx/2,my=E.y+dy/2,rx=-dy/d,ry=dx/d;
- const p1={x:mx+h*rx,y:my+h*ry},p2={x:mx-h*rx,y:my-h*ry};
- return{D:{x:Dx,y:0},A:{x:Ax,y:0},E,B,C:p1.y<=p2.y?p1:p2};}
-function line(c,a,b,col,w){c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.strokeStyle=col;c.lineWidth=w;c.lineCap='round';c.stroke();}
-function dot(c,p,col,r){c.beginPath();c.arc(p[0],p[1],r,0,7);c.fillStyle=col;c.fill();}
-function drawLeg(l){
- const c=cv[l].getContext('2d'),w=cv[l].width,h=cv[l].height;c.clearRect(0,0,w,h);
- if(!S||!S.geometry)return;
- const sc=1.6,ox=w/2,oy=48,T=p=>[ox+p.x*sc,oy-p.y*sc];
- const gy=oy+S.ground*sc;c.setLineDash([5,5]);c.strokeStyle='rgba(255,255,255,.25)';c.beginPath();c.moveTo(0,gy);c.lineTo(w,gy);c.stroke();c.setLineDash([]);
- const p=fk(S.geometry,S.stand,S.joints[J[l][0]]||0,S.joints[J[l][1]]||0);if(!p)return;
- const tr=trail[l];tr.push(p.C);if(tr.length>150)tr.shift();
- c.fillStyle='rgba(185,140,255,.5)';tr.forEach(q=>{const s=T(q);c.fillRect(s[0]-1,s[1]-1,2,2);});
- line(c,T(p.D),T(p.A),'rgba(255,255,255,.3)',3);
- line(c,T(p.D),T(p.E),'#ff9d4d',5);line(c,T(p.E),T(p.C),'#ff9d4d',5);
- line(c,T(p.A),T(p.B),'#3ee0e8',5);line(c,T(p.B),T(p.C),'#3ee0e8',5);
- const lg=S.legs&&S.legs[l],sw=lg&&!lg.stance;
- dot(c,T(p.D),'#ffb877',4);dot(c,T(p.A),'#7be9ef',4);dot(c,T(p.E),'#ff9d4d',4);dot(c,T(p.B),'#3ee0e8',4);dot(c,T(p.C),sw?'#ff9d4d':'#3ee88a',7);
- lab[l].textContent=lg?(lg.stance?'STANCE':'SWING'):'';lab[l].style.color=sw?'var(--or)':'var(--gr)';
- 
- const legStride = lg && lg.stride !== undefined ? lg.stride : (S.strides && S.strides[l] !== undefined ? S.strides[l] : S.stride);
- if(strideBadges[l] && legStride !== undefined) {
-  strideBadges[l].textContent = `stride ${Number(legStride).toFixed(1)} mm`;
- }
- c.fillStyle='#7f8db3';c.font='11px ui-monospace,monospace';c.fillText(`foot (${p.C.x.toFixed(1)}, ${p.C.y.toFixed(1)}) mm`,8,h-8);
+LEGS.forEach(l => {
+  const d = document.createElement('div');
+  d.className = 'cell';
+  d.innerHTML = `
+    <span>${l} — ${NAMES[l]}</span>
+    <em id="st-${l}"></em>
+    <canvas width="330" height="250"></canvas>
+    <div id="stride-${l}" style="position:absolute;bottom:6px;right:8px;font:600 11px 'JetBrains Mono',monospace;color:var(--cy)">stride – mm</div>
+  `;
+  document.getElementById('legs').appendChild(d);
+  cv[l] = d.querySelector('canvas');
+  trail[l] = [];
+  lab[l] = d.querySelector('em');
+  strideBadges[l] = d.querySelector('#stride-' + l);
+});
+
+// Sparkline canvas for error history
+const sparkCv = document.getElementById('sparkline-cv');
+const sparkCtx = sparkCv.getContext('2d');
+const errorHistory = new Array(150).fill(0);
+
+// Polling & Live State
+let S = null, lastOk = 0;
+let userInteracting = false;
+let userInteractingTimeout = null;
+
+function markUserInteracting() {
+  userInteracting = true;
+  clearTimeout(userInteractingTimeout);
+  userInteractingTimeout = setTimeout(() => {
+    userInteracting = false;
+  }, 1200);
 }
-let built=false;
-function build(){const tb=document.getElementById('rows');tb.innerHTML=S.joint_info.map(j=>
- `<tr><td>${j.joint}</td><td>${j.link}</td><td id="v-${j.joint}">–</td><td><div class="meter"><u></u><i id="m-${j.joint}"></i></div></td></tr>`).join('');built=true;}
 
-function frame(){
- const ok=S&&performance.now()-lastOk<1000,age=S&&S.ts?(Date.now()/1000-S.ts):null;
- const cn=document.getElementById('conn');
- if(!S||!ok){cn.innerHTML='<span class="dead">● controller offline</span> — run walk_robot.py --web';}
- else if(age>1.5){cn.innerHTML='<span class="dead">● no new commands</span>';}
- else cn.innerHTML='<span class="live">● live</span>';
- if(S&&S.geometry){
-  if(!built)build();
-  a_act.textContent=S.action;a_gait.textContent=S.gait;a_str.textContent=S.stride+' mm';a_lift.textContent=S.lift+' mm';a_ph.textContent=(S.phase||0).toFixed(2);
-  
-  if(S.strides){
-   a_strides.textContent = `FL:${Number(S.strides.FL||0).toFixed(1)} FR:${Number(S.strides.FR||0).toFixed(1)} RL:${Number(S.strides.RL||0).toFixed(1)} RR:${Number(S.strides.RR||0).toFixed(1)} mm`;
-  } else {
-   a_strides.textContent = `${S.stride} mm (all legs)`;
+async function poll() {
+  try {
+    const r = await fetch('/state', { cache: 'no-store' });
+    S = await r.json();
+    lastOk = performance.now();
+  } catch(e) {}
+}
+setInterval(poll, 40);
+
+// Debounced Tune Dispatcher
+let tuneDebounce = null;
+function sendTune(data) {
+  markUserInteracting();
+  const ind = document.getElementById('sync-indicator');
+  const txt = document.getElementById('sync-text');
+  if (ind) {
+    ind.style.background = 'rgba(251, 191, 36, 0.15)';
+    ind.style.color = 'var(--amber)';
+    if (txt) txt.textContent = 'UPDATING…';
   }
 
-  S.joint_info.forEach(j=>{const v=(S.joints[j.joint]||0)*180/Math.PI;
-   document.getElementById('v-'+j.joint).textContent=(v>=0?'+':'')+v.toFixed(1)+'°';
-   const m=document.getElementById('m-'+j.joint),f=Math.max(-1,Math.min(1,v/70))*50;
-   m.style.left=(f>=0?50:50+f)+'%';m.style.width=Math.abs(f)+'%';m.style.background=v>=0?'var(--cy)':'var(--or)';});
-  LEGS.forEach(drawLeg);
- }
-
- // Update 8-Channel IR Line Sensor Display
- if(S&&S.ir){
-  const ir = S.ir;
-  const readings = ir.readings || [0,0,0,0,0,0,0,0];
-  let activeCount = 0;
-  readings.forEach((v, i) => {
-   const d = document.getElementById('diode-'+i);
-   const core = document.getElementById('core-'+i);
-   const txt = document.getElementById('val-'+i);
-   if(txt) txt.textContent = v.toFixed(2);
-   if(d && core){
-    if(v > 0.15) {
-     activeCount++;
-     d.classList.add('active');
-     const glow = Math.min(1, v);
-     core.style.background = `rgba(62, 232, 138, ${0.4 + glow*0.6})`;
-     d.style.boxShadow = `0 0 ${12 * glow}px rgba(62, 232, 138, ${glow})`;
-    } else {
-     d.classList.remove('active');
-     core.style.background = '#3a0808';
-     d.style.boxShadow = '0 2px 4px rgba(0,0,0,0.4)';
+  clearTimeout(tuneDebounce);
+  tuneDebounce = setTimeout(async () => {
+    try {
+      const resp = await fetch('/tune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      if (resp.ok) {
+        if (ind) {
+          ind.style.background = 'rgba(52, 211, 153, 0.12)';
+          ind.style.color = 'var(--gr)';
+          if (txt) txt.textContent = 'SYNCED';
+        }
+      }
+    } catch(err) {
+      console.warn("Failed to update tuning:", err);
     }
-   }
-  });
-
-  const err = ir.error_mm || 0;
-  const status = ir.status || 'UNKNOWN';
-  const badge = document.getElementById('ir-badge');
-  const a_ir_st = document.getElementById('a-ir-st');
-  const err_txt = document.getElementById('ir-error-readout');
-  const m_error = document.getElementById('m-error');
-  const m_status = document.getElementById('m-status');
-  const m_active = document.getElementById('m-active');
-  const cursor = document.getElementById('track-cursor');
-
-  if(badge){
-   badge.textContent = status;
-   badge.className = 'sensor-status-badge ' + (
-    status === 'ON_LINE' ? 'badge-online' :
-    status === 'LOST_LEFT' ? 'badge-lost-left' : 'badge-lost-right'
-   );
-  }
-  if(a_ir_st) a_ir_st.textContent = `${status} (${err>=0?'+':''}${err.toFixed(1)}mm)`;
-  if(err_txt) err_txt.textContent = `${err>=0?'+':''}${err.toFixed(1)} mm`;
-  if(m_error) m_error.textContent = `${err>=0?'+':''}${err.toFixed(1)} mm`;
-  if(m_status){
-   m_status.textContent = status;
-   m_status.style.color = status === 'ON_LINE' ? 'var(--gr)' : (status === 'LOST_LEFT' ? 'var(--or)' : 'var(--rd)');
-  }
-  if(m_active) m_active.textContent = `${activeCount} / 8`;
-
-  if(cursor){
-   // Map -38.5mm to +38.5mm across the visual track bar (0% to 100%)
-   const percent = 50 + (err / 42.0) * 50;
-   const clamped = Math.max(5, Math.min(95, percent));
-   cursor.style.left = clamped + '%';
-   cursor.style.display = ir.on_line ? 'block' : 'none';
-  }
- }
-
- requestAnimationFrame(frame);
+  }, 35);
 }
 
-const a_act=document.getElementById('a-act'),a_gait=document.getElementById('a-gait'),a_str=document.getElementById('a-str'),a_lift=document.getElementById('a-lift'),a_ph=document.getElementById('a-ph'),a_strides=document.getElementById('a-strides');
+// Preset Handlers
+const PRESETS = {
+  default: { kp: 0.012, ki: 0.000, kd: 0.003, max_steering: 0.50 },
+  agile:   { kp: 0.020, ki: 0.001, kd: 0.006, max_steering: 0.65 },
+  smooth:  { kp: 0.008, ki: 0.000, kd: 0.004, max_steering: 0.40 },
+  curvy:   { kp: 0.015, ki: 0.002, kd: 0.005, max_steering: 0.55 }
+};
+
+function applyPreset(name) {
+  const p = PRESETS[name];
+  if (!p) return;
+  document.getElementById('sl-kp').value = p.kp;
+  document.getElementById('num-kp').value = p.kp.toFixed(4);
+  document.getElementById('sl-ki').value = p.ki;
+  document.getElementById('num-ki').value = p.ki.toFixed(4);
+  document.getElementById('sl-kd').value = p.kd;
+  document.getElementById('num-kd').value = p.kd.toFixed(4);
+  document.getElementById('sl-steer').value = p.max_steering;
+  document.getElementById('num-steer').value = p.max_steering.toFixed(2);
+  sendTune(p);
+}
+
+function setAction(act) {
+  sendTune({ action: act });
+  updateActionButtons(act);
+}
+
+function setGait(gait) {
+  sendTune({ gait: gait });
+  updateGaitButtons(gait);
+}
+
+document.getElementById('btn-reset-i').onclick = () => {
+  sendTune({ reset_i: true });
+};
+
+// Bind Slider <-> Number Input two-way interactions
+function linkInput(sliderId, numId, key, digits) {
+  const sl = document.getElementById(sliderId);
+  const nm = document.getElementById(numId);
+  sl.addEventListener('input', () => {
+    nm.value = Number(sl.value).toFixed(digits);
+    sendTune({ [key]: parseFloat(sl.value) });
+  });
+  nm.addEventListener('change', () => {
+    sl.value = nm.value;
+    sendTune({ [key]: parseFloat(nm.value) });
+  });
+}
+
+linkInput('sl-kp', 'num-kp', 'kp', 4);
+linkInput('sl-ki', 'num-ki', 'ki', 4);
+linkInput('sl-kd', 'num-kd', 'kd', 4);
+linkInput('sl-steer', 'num-steer', 'max_steering', 2);
+linkInput('sl-spd', 'num-spd', 'speed', 2);
+linkInput('sl-str', 'num-str', 'stride', 0);
+linkInput('sl-lift', 'num-lift', 'lift', 0);
+
+function updateActionButtons(act) {
+  const map = {
+    'follow_line': 'btn-act-follow',
+    'walk': 'btn-act-walk',
+    'turn_left': 'btn-act-left',
+    'turn_right': 'btn-act-right',
+    'backward': 'btn-act-back',
+    'stand': 'btn-act-stand'
+  };
+  Object.values(map).forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  });
+  if (map[act]) {
+    const activeEl = document.getElementById(map[act]);
+    if (activeEl) activeEl.classList.add('active');
+  }
+}
+
+function updateGaitButtons(gait) {
+  ['trot', 'pace', 'walk', 'bound', 'gallop'].forEach(g => {
+    const el = document.getElementById('gait-' + g);
+    if (el) {
+      if (g === gait) {
+        el.style.background = 'rgba(56, 189, 248, 0.2)';
+        el.style.borderColor = 'var(--cy)';
+        el.style.color = 'var(--cy)';
+      } else {
+        el.style.background = '#131c30';
+        el.style.borderColor = 'var(--b)';
+        el.style.color = 'var(--d)';
+      }
+    }
+  });
+  const gb = document.getElementById('current-gait-badge');
+  if (gb) gb.textContent = (gait || 'TROT').toUpperCase() + ' GAIT';
+}
+
+// Forward Kinematics Rendering
+function fk(g, st, d1, d2) {
+  const tl = st[0] + d1, tr = st[1] + d2, Dx = -g.bx / 2, Ax = g.bx / 2;
+  const E = { x: Dx + g.l1 * Math.cos(tl), y: g.l1 * Math.sin(tl) };
+  const B = { x: Ax + g.l1 * Math.cos(tr), y: g.l1 * Math.sin(tr) };
+  const dx = B.x - E.x, dy = B.y - E.y, d = Math.hypot(dx, dy), h2 = g.l2 * g.l2 - d * d / 4;
+  if (h2 < 0) return null;
+  const h = Math.sqrt(h2), mx = E.x + dx / 2, my = E.y + dy / 2, rx = -dy / d, ry = dx / d;
+  const p1 = { x: mx + h * rx, y: my + h * ry }, p2 = { x: mx - h * rx, y: my - h * ry };
+  return { D: { x: Dx, y: 0 }, A: { x: Ax, y: 0 }, E, B, C: p1.y <= p2.y ? p1 : p2 };
+}
+
+function line(c, a, b, col, w) {
+  c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]);
+  c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.stroke();
+}
+function dot(c, p, col, r) {
+  c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fillStyle = col; c.fill();
+}
+
+function drawLeg(l) {
+  const c = cv[l].getContext('2d'), w = cv[l].width, h = cv[l].height;
+  c.clearRect(0, 0, w, h);
+  if (!S || !S.geometry) return;
+  const sc = 1.6, ox = w / 2, oy = 48, T = p => [ox + p.x * sc, oy - p.y * sc];
+  const gy = oy + S.ground * sc;
+  c.setLineDash([5, 5]); c.strokeStyle = 'rgba(255,255,255,.25)';
+  c.beginPath(); c.moveTo(0, gy); c.lineTo(w, gy); c.stroke(); c.setLineDash([]);
+  const p = fk(S.geometry, S.stand, S.joints[J[l][0]] || 0, S.joints[J[l][1]] || 0);
+  if (!p) return;
+  const tr = trail[l]; tr.push(p.C);
+  if (tr.length > 150) tr.shift();
+  c.fillStyle = 'rgba(192, 132, 252, 0.45)';
+  tr.forEach(q => { const s = T(q); c.fillRect(s[0] - 1, s[1] - 1, 2, 2); });
+  line(c, T(p.D), T(p.A), 'rgba(255,255,255,.3)', 3);
+  line(c, T(p.D), T(p.E), '#fb923c', 5); line(c, T(p.E), T(p.C), '#fb923c', 5);
+  line(c, T(p.A), T(p.B), '#38bdf8', 5); line(c, T(p.B), T(p.C), '#38bdf8', 5);
+  const lg = S.legs && S.legs[l], sw = lg && !lg.stance;
+  dot(c, T(p.D), '#fed7aa', 4); dot(c, T(p.A), '#bae6fd', 4);
+  dot(c, T(p.E), '#fb923c', 4); dot(c, T(p.B), '#38bdf8', 4);
+  dot(c, T(p.C), sw ? '#fb923c' : '#34d399', 7);
+  lab[l].textContent = lg ? (lg.stance ? 'STANCE' : 'SWING') : '';
+  lab[l].style.color = sw ? 'var(--or)' : 'var(--gr)';
+  const legStride = lg && lg.stride !== undefined ? lg.stride : (S.strides && S.strides[l] !== undefined ? S.strides[l] : S.stride);
+  if (strideBadges[l] && legStride !== undefined) {
+    strideBadges[l].textContent = `stride ${Number(legStride).toFixed(1)} mm`;
+  }
+  c.fillStyle = '#94a3b8'; c.font = "11px 'JetBrains Mono', monospace";
+  c.fillText(`foot (${p.C.x.toFixed(1)}, ${p.C.y.toFixed(1)}) mm`, 8, h - 8);
+}
+
+let built = false;
+function buildTable() {
+  const tb = document.getElementById('rows');
+  tb.innerHTML = S.joint_info.map(j =>
+    `<tr><td>${j.joint}</td><td>${j.link}</td><td id="v-${j.joint}">–</td><td><div class="meter"><u></u><i id="m-${j.joint}"></i></div></td></tr>`
+  ).join('');
+  built = true;
+}
+
+// Sparkline Render
+function drawSparkline() {
+  const w = sparkCv.width, h = sparkCv.height;
+  sparkCtx.clearRect(0, 0, w, h);
+  // Center line
+  sparkCtx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+  sparkCtx.lineWidth = 1;
+  sparkCtx.beginPath();
+  sparkCtx.moveTo(0, h / 2); sparkCtx.lineTo(w, h / 2);
+  sparkCtx.stroke();
+
+  // ±20mm guide lines
+  sparkCtx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+  sparkCtx.setLineDash([4, 4]);
+  sparkCtx.beginPath();
+  sparkCtx.moveTo(0, h / 4); sparkCtx.lineTo(w, h / 4);
+  sparkCtx.moveTo(0, 3 * h / 4); sparkCtx.lineTo(w, 3 * h / 4);
+  sparkCtx.stroke();
+  sparkCtx.setLineDash([]);
+
+  // Plot trace
+  sparkCtx.strokeStyle = '#38bdf8';
+  sparkCtx.lineWidth = 2;
+  sparkCtx.beginPath();
+  const step = w / (errorHistory.length - 1);
+  for (let i = 0; i < errorHistory.length; i++) {
+    // Map -40mm..+40mm to [0, h]
+    const val = Math.max(-40, Math.min(40, errorHistory[i]));
+    const y = (h / 2) - (val / 40) * (h / 2 - 4);
+    const x = i * step;
+    if (i === 0) sparkCtx.moveTo(x, y);
+    else sparkCtx.lineTo(x, y);
+  }
+  sparkCtx.stroke();
+}
+
+// Main Animation & State Sync Loop
+function frame() {
+  const ok = S && performance.now() - lastOk < 1200;
+  const age = S && S.ts ? (Date.now() / 1000 - S.ts) : null;
+  const cn = document.getElementById('conn');
+  if (!S || !ok) {
+    cn.innerHTML = '<span class="dead">● controller offline</span>';
+  } else if (age > 1.8) {
+    cn.innerHTML = '<span class="dead">● idle / no commands</span>';
+  } else {
+    cn.innerHTML = '<span class="live">● live</span>';
+  }
+
+  if (S) {
+    if (S.geometry && !built) buildTable();
+
+    // Top chips
+    if (a_act) a_act.textContent = S.action || '–';
+    if (a_gait) a_gait.textContent = S.gait || '–';
+    if (a_str) a_str.textContent = (S.stride || 0) + ' mm';
+    if (a_lift) a_lift.textContent = (S.lift || 0) + ' mm';
+    if (a_spd) a_spd.textContent = (S.speed || 0).toFixed(2) + ' Hz';
+    if (a_ph) a_ph.textContent = (S.phase || 0).toFixed(2);
+
+    if (S.strides) {
+      a_strides.textContent = `FL:${Number(S.strides.FL||0).toFixed(1)} FR:${Number(S.strides.FR||0).toFixed(1)} RL:${Number(S.strides.RL||0).toFixed(1)} RR:${Number(S.strides.RR||0).toFixed(1)} mm`;
+    }
+
+    // Sync input sliders with server state if user is NOT currently dragging
+    if (S.pid && !userInteracting) {
+      const pid = S.pid;
+      if (document.getElementById('sl-kp').value != pid.kp) {
+        document.getElementById('sl-kp').value = pid.kp;
+        document.getElementById('num-kp').value = Number(pid.kp).toFixed(4);
+      }
+      if (document.getElementById('sl-ki').value != pid.ki) {
+        document.getElementById('sl-ki').value = pid.ki;
+        document.getElementById('num-ki').value = Number(pid.ki).toFixed(4);
+      }
+      if (document.getElementById('sl-kd').value != pid.kd) {
+        document.getElementById('sl-kd').value = pid.kd;
+        document.getElementById('num-kd').value = Number(pid.kd).toFixed(4);
+      }
+      if (document.getElementById('sl-steer').value != pid.max_steering) {
+        document.getElementById('sl-steer').value = pid.max_steering;
+        document.getElementById('num-steer').value = Number(pid.max_steering).toFixed(2);
+      }
+      if (document.getElementById('sl-spd').value != pid.speed) {
+        document.getElementById('sl-spd').value = pid.speed;
+        document.getElementById('num-spd').value = Number(pid.speed).toFixed(2);
+      }
+      if (document.getElementById('sl-str').value != pid.stride) {
+        document.getElementById('sl-str').value = pid.stride;
+        document.getElementById('num-str').value = Math.round(pid.stride);
+      }
+      if (document.getElementById('sl-lift').value != pid.lift) {
+        document.getElementById('sl-lift').value = pid.lift;
+        document.getElementById('num-lift').value = Math.round(pid.lift);
+      }
+      updateActionButtons(pid.action);
+      updateGaitButtons(pid.gait);
+    }
+
+    // Telemetry & PID Term Bars
+    if (S.pid_telemetry) {
+      const pt = S.pid_telemetry;
+      const p = pt.p_term || 0, i = pt.i_term || 0, d = pt.d_term || 0, steer = pt.steering || 0;
+      const scl_l = pt.scale_l !== undefined ? pt.scale_l : 1.0;
+      const scl_r = pt.scale_r !== undefined ? pt.scale_r : 1.0;
+
+      document.getElementById('p-term-val').textContent = (p >= 0 ? '+' : '') + p.toFixed(3);
+      document.getElementById('i-term-val').textContent = (i >= 0 ? '+' : '') + i.toFixed(3);
+      document.getElementById('d-term-val').textContent = (d >= 0 ? '+' : '') + d.toFixed(3);
+      document.getElementById('net-steer-txt').textContent = (steer >= 0 ? '+' : '') + steer.toFixed(2);
+      document.getElementById('scale-l-txt').textContent = scl_l.toFixed(2) + 'x';
+      document.getElementById('scale-r-txt').textContent = scl_r.toFixed(2) + 'x';
+
+      document.getElementById('pid-summary-txt').textContent =
+        `P: ${(p >= 0 ? '+' : '') + p.toFixed(3)} | I: ${(i >= 0 ? '+' : '') + i.toFixed(3)} | D: ${(d >= 0 ? '+' : '') + d.toFixed(3)}`;
+
+      // Update Term Bars (max visual scale = 0.5)
+      function updateBar(barId, val) {
+        const bar = document.getElementById(barId);
+        if (!bar) return;
+        const norm = Math.max(-1, Math.min(1, val / 0.5));
+        const pct = Math.abs(norm) * 50;
+        if (norm >= 0) {
+          bar.style.left = '50%';
+          bar.style.width = pct + '%';
+        } else {
+          bar.style.left = (50 - pct) + '%';
+          bar.style.width = pct + '%';
+        }
+      }
+      updateBar('p-bar-fill', p);
+      updateBar('i-bar-fill', i);
+      updateBar('d-bar-fill', d);
+
+      // Update Steering Needle
+      const needle = document.getElementById('steer-needle');
+      if (needle) {
+        const normSteer = Math.max(-1, Math.min(1, steer / 0.6));
+        needle.style.left = (50 + normSteer * 48) + '%';
+      }
+    }
+
+    // Joint meters
+    if (S.joint_info) {
+      S.joint_info.forEach(j => {
+        const v = (S.joints[j.joint] || 0) * 180 / Math.PI;
+        const txt = document.getElementById('v-' + j.joint);
+        if (txt) txt.textContent = (v >= 0 ? '+' : '') + v.toFixed(1) + '°';
+        const m = document.getElementById('m-' + j.joint);
+        if (m) {
+          const f = Math.max(-1, Math.min(1, v / 70)) * 50;
+          m.style.left = (f >= 0 ? 50 : 50 + f) + '%';
+          m.style.width = Math.abs(f) + '%';
+          m.style.background = v >= 0 ? 'var(--cy)' : 'var(--or)';
+        }
+      });
+      LEGS.forEach(drawLeg);
+    }
+
+    // 8-Channel IR Sensor Array Display
+    if (S.ir) {
+      const ir = S.ir;
+      const readings = ir.readings || [0,0,0,0,0,0,0,0];
+      let activeCount = 0;
+      readings.forEach((v, idx) => {
+        const d = document.getElementById('diode-' + idx);
+        const core = document.getElementById('core-' + idx);
+        const txt = document.getElementById('val-' + idx);
+        if (txt) txt.textContent = v.toFixed(2);
+        if (d && core) {
+          if (v > 0.15) {
+            activeCount++;
+            d.classList.add('active');
+            const glow = Math.min(1, v);
+            core.style.background = `rgba(52, 211, 153, ${0.4 + glow * 0.6})`;
+            d.style.boxShadow = `0 0 ${12 * glow}px rgba(52, 211, 153, ${glow})`;
+          } else {
+            d.classList.remove('active');
+            core.style.background = '#3b0707';
+            d.style.boxShadow = '0 2px 6px rgba(0,0,0,0.5)';
+          }
+        }
+      });
+
+      const err = ir.error_mm || 0;
+      const status = ir.status || 'UNKNOWN';
+      const badge = document.getElementById('ir-badge');
+      const a_ir_st = document.getElementById('a-ir-st');
+      const err_txt = document.getElementById('ir-error-readout');
+      const m_error = document.getElementById('m-error');
+      const m_status = document.getElementById('m-status');
+      const m_active = document.getElementById('m-active');
+      const cursor = document.getElementById('track-cursor');
+
+      if (badge) {
+        badge.textContent = status;
+        badge.className = 'sensor-status-badge ' + (
+          status === 'ON_LINE' ? 'badge-online' :
+          status === 'LOST_LEFT' ? 'badge-lost-left' : 'badge-lost-right'
+        );
+      }
+      if (a_ir_st) a_ir_st.textContent = `${status} (${err >= 0 ? '+' : ''}${err.toFixed(1)}mm)`;
+      if (err_txt) err_txt.textContent = `${err >= 0 ? '+' : ''}${err.toFixed(1)} mm`;
+      if (m_error) m_error.textContent = `${err >= 0 ? '+' : ''}${err.toFixed(1)} mm`;
+      if (m_status) {
+        m_status.textContent = status;
+        m_status.style.color = status === 'ON_LINE' ? 'var(--gr)' : (status === 'LOST_LEFT' ? 'var(--or)' : 'var(--rd)');
+      }
+      if (m_active) m_active.textContent = `${activeCount} / 8`;
+
+      if (cursor) {
+        const percent = 50 + (err / 42.0) * 50;
+        const clamped = Math.max(5, Math.min(95, percent));
+        cursor.style.left = clamped + '%';
+        cursor.style.display = ir.on_line ? 'block' : 'none';
+      }
+
+      // Record to error sparkline history
+      errorHistory.push(err);
+      if (errorHistory.length > 150) errorHistory.shift();
+      drawSparkline();
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+const a_act = document.getElementById('a-act');
+const a_gait = document.getElementById('a-gait');
+const a_str = document.getElementById('a-str');
+const a_lift = document.getElementById('a-lift');
+const a_spd = document.getElementById('a-spd');
+const a_ph = document.getElementById('a-ph');
+const a_strides = document.getElementById('a-strides');
+
 frame();
-</script></body></html>
+</script>
+</body>
+</html>
