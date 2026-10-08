@@ -1,0 +1,37 @@
+{
+  "best_params": {
+    "kp": 0.0256,
+    "ki": 0.0072,
+    "kd": 0.0017,
+    "max_steering": 0.6226,
+    "speed": 0.4926,
+    "stride": 74.0776,
+    "lift": 20.652
+  },
+  "best_cost": 2080.63,
+  "best_result": {
+    "total_cost": 2080.63,
+    "cost_off_line": 0.0,
+    "cost_derail": 0.0,
+    "cost_error": 240.63,
+    "cost_time": 90.0,
+    "cost_incomplete": 1750.0,
+    "mae_mm": 5.36,
+    "rmse_mm": 7.11,
+    "lap_time_s": 90.0,
+    "t_off_line_s": 0.0,
+    "lap_completed": false,
+    "progress": 0.417,
+    "derailed": false,
+    "params": {
+      "kp": 0.0256,
+      "ki": 0.0072,
+      "kd": 0.0017,
+      "max_steering": 0.6226,
+      "speed": 0.4926,
+      "stride": 74.0776,
+      "lift": 20.652
+    }
+  },
+  "timestamp": 1791470210.3970122
+}

@@ -217,17 +217,52 @@ STATE = {"joints": {}, "legs": {}, "phase": 0.0, "ts": 0.0, "action": "idle"}
 
 PID_LOCK = threading.Lock()
 PID_SETTINGS = {
-    "kp": 0.012,
-    "ki": 0.000,
-    "kd": 0.003,
-    "max_steering": 0.50,
-    "speed": 0.35,
-    "stride": 60.0,
-    "lift": 20.0,
+    "kp": 0.0256,
+    "ki": 0.0072,
+    "kd": 0.0017,
+    "max_steering": 0.6226,
+    "speed": 0.4926,
+    "stride": 74.08,
+    "lift": 20.65,
     "action": "follow_line",
     "gait": "trot",
     "reset_i": False,
 }
+
+# -----------------------------------------------------------------------------
+# Reinforcement Learning State & Background Optimizer
+# -----------------------------------------------------------------------------
+RL_LOCK = threading.Lock()
+RL_ENGINE_INSTANCE = None
+RL_THREAD = None
+RL_STATE = {
+    "running": False,
+    "episode": 0,
+    "total_episodes": 30,
+    "generation": 0,
+    "best_cost": None,
+    "best_params": None,
+    "best_result": None,
+    "current_cost": None,
+    "current_eval": None,
+    "history": [],
+}
+
+# Load previously saved best parameters if available
+BEST_PARAMS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "best_pid_params.json")
+if os.path.isfile(BEST_PARAMS_FILE):
+    try:
+        with open(BEST_PARAMS_FILE, "r") as f:
+            _saved = json.load(f)
+            if "best_params" in _saved:
+                RL_STATE["best_params"] = _saved["best_params"]
+                RL_STATE["best_cost"] = _saved.get("best_cost")
+                RL_STATE["best_result"] = _saved.get("best_result")
+                for k in ("kp", "ki", "kd", "max_steering", "speed", "stride", "lift"):
+                    if k in _saved["best_params"]:
+                        PID_SETTINGS[k] = float(_saved["best_params"][k])
+    except Exception:
+        pass
 
 
 def update_state(**kw):
@@ -250,15 +285,23 @@ class MonitorHandler(BaseHTTPRequestHandler):
         self._send(b'{"status":"ok"}', "application/json")
 
     def do_POST(self):
+        global RL_ENGINE_INSTANCE, RL_THREAD
+        content_length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(content_length) if content_length > 0 else b"{}"
+        try:
+            data = json.loads(body.decode("utf-8")) if body else {}
+        except Exception:
+            data = {}
+
         if self.path in ("/tune", "/api/tune", "/set_pid"):
             try:
-                content_length = int(self.headers.get("Content-Length", 0))
-                body = self.rfile.read(content_length)
-                data = json.loads(body.decode("utf-8")) if body else {}
                 with PID_LOCK:
                     for k in ("kp", "ki", "kd", "max_steering", "speed", "stride", "lift"):
                         if k in data and data[k] is not None:
-                            PID_SETTINGS[k] = float(data[k])
+                            val = float(data[k])
+                            if k == "lift":
+                                val = max(10.0, val)  # Strict constraint: min 10mm
+                            PID_SETTINGS[k] = val
                     if "action" in data and data["action"] in (
                         "walk", "backward", "turn_left", "turn_right", "stand", "crouch", "follow_line"
                     ):
@@ -276,6 +319,104 @@ class MonitorHandler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode("utf-8"))
+
+        elif self.path == "/rl/start":
+            try:
+                from rl_tuner import NESCalibrationEngine
+                with RL_LOCK:
+                    if RL_STATE["running"]:
+                        self._send(json.dumps({"status": "already_running", "state": RL_STATE}).encode(), "application/json")
+                        return
+
+                    dry_run = bool(data.get("dry_run", False))
+                    episodes = int(data.get("episodes", 24))
+                    pop = int(data.get("pop", 4))
+                    max_gens = max(1, math.ceil(episodes / (pop * 2)))
+
+                    engine = NESCalibrationEngine(
+                        dry_run=dry_run,
+                        population_size=pop,
+                        max_generations=max_gens,
+                        save_path=BEST_PARAMS_FILE
+                    )
+                    RL_ENGINE_INSTANCE = engine
+                    RL_STATE["running"] = True
+                    RL_STATE["total_episodes"] = max_gens * (pop * 2)
+                    RL_STATE["episode"] = 0
+                    RL_STATE["generation"] = 0
+
+                def _rl_worker():
+                    def on_ep(info):
+                        with RL_LOCK:
+                            RL_STATE["episode"] = info["episode"]
+                            RL_STATE["generation"] = info["generation"]
+                            RL_STATE["current_cost"] = info["current_cost"]
+                            RL_STATE["best_cost"] = info["best_cost"]
+                            RL_STATE["current_eval"] = info["eval"]
+                            RL_STATE["best_params"] = info["best_params"]
+
+                    def on_gen(info):
+                        with RL_LOCK:
+                            RL_STATE["history"].append(info)
+
+                    try:
+                        res = engine.run_calibration(episode_callback=on_ep, gen_callback=on_gen)
+                        with RL_LOCK:
+                            RL_STATE["running"] = False
+                            RL_STATE["best_cost"] = res["best_cost"]
+                            RL_STATE["best_params"] = res["best_params"]
+                            RL_STATE["best_result"] = res["best_result"]
+                    except Exception as err:
+                        with RL_LOCK:
+                            RL_STATE["running"] = False
+                            RL_STATE["error"] = str(err)
+
+                RL_THREAD = threading.Thread(target=_rl_worker, daemon=True)
+                RL_THREAD.start()
+
+                self._send(json.dumps({"status": "started", "total_episodes": RL_STATE["total_episodes"]}).encode(), "application/json")
+            except Exception as e:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode())
+
+        elif self.path == "/rl/stop":
+            with RL_LOCK:
+                if RL_ENGINE_INSTANCE and RL_STATE["running"]:
+                    RL_ENGINE_INSTANCE.stop()
+                    RL_STATE["running"] = False
+            self._send(b'{"status":"stopped"}', "application/json")
+
+        elif self.path == "/rl/apply_best":
+            with RL_LOCK:
+                best = RL_STATE.get("best_params")
+            if not best and os.path.isfile(BEST_PARAMS_FILE):
+                try:
+                    with open(BEST_PARAMS_FILE, "r") as f:
+                        saved = json.load(f)
+                        best = saved.get("best_params")
+                except Exception:
+                    pass
+
+            if best:
+                with PID_LOCK:
+                    for k in ("kp", "ki", "kd", "max_steering", "speed", "stride", "lift"):
+                        if k in best:
+                            val = float(best[k])
+                            if k == "lift":
+                                val = max(10.0, val)
+                            PID_SETTINGS[k] = val
+                    PID_SETTINGS["reset_i"] = True
+                    applied = dict(PID_SETTINGS)
+                self._send(json.dumps({"status": "applied", "settings": applied}).encode(), "application/json")
+            else:
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(b'{"status":"error","message":"No best parameters available to apply"}')
         else:
             self.send_error(404)
 
@@ -286,6 +427,10 @@ class MonitorHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/state"):
             with STATE_LOCK:
                 body = json.dumps(STATE).encode()
+            self._send(body, "application/json")
+        elif self.path.startswith("/rl/state"):
+            with RL_LOCK:
+                body = json.dumps(RL_STATE).encode()
             self._send(body, "application/json")
         elif self.path in ("/", "/index.html"):
             path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "robot_monitor.html")
@@ -360,18 +505,18 @@ def main():
     ap.add_argument("--action", default="walk",
                     choices=["walk", "backward", "turn_left", "turn_right", "stand", "crouch", "follow_line"])
     ap.add_argument("--gait", default="trot", choices=list(PHASE_OFFSETS))
-    ap.add_argument("--stride", type=float, default=60.0,
-                    help=f"stride length mm ({STRIDE_MIN:.0f}-{STRIDE_MAX:.0f}, default 60)")
-    ap.add_argument("--lift", type=float, default=GROUND_CLEARANCE,
-                    help="ground clearance mm (default 20)")
+    ap.add_argument("--stride", type=float, default=PID_SETTINGS["stride"],
+                    help=f"stride length mm (default {PID_SETTINGS['stride']:.1f})")
+    ap.add_argument("--lift", type=float, default=PID_SETTINGS["lift"],
+                    help=f"ground clearance mm (default {PID_SETTINGS['lift']:.1f}, min 10)")
     ap.add_argument("--ground", type=float, default=GROUND_HEIGHT,
                     help="ground height mm (default 54.4)")
-    ap.add_argument("--speed", type=float, default=0.35,
-                    help="gait cycles per second (default 0.35, as in the simulator)")
-    ap.add_argument("--kp", type=float, default=0.012, help="PID proportional gain (default 0.012)")
-    ap.add_argument("--ki", type=float, default=0.000, help="PID integral gain (default 0.000)")
-    ap.add_argument("--kd", type=float, default=0.003, help="PID derivative gain (default 0.003)")
-    ap.add_argument("--max-steering", type=float, default=0.50, help="Max steering differential (default 0.50)")
+    ap.add_argument("--speed", type=float, default=PID_SETTINGS["speed"],
+                    help=f"gait cycles per second (default {PID_SETTINGS['speed']:.2f})")
+    ap.add_argument("--kp", type=float, default=PID_SETTINGS["kp"], help=f"PID proportional gain (default {PID_SETTINGS['kp']})")
+    ap.add_argument("--ki", type=float, default=PID_SETTINGS["ki"], help=f"PID integral gain (default {PID_SETTINGS['ki']})")
+    ap.add_argument("--kd", type=float, default=PID_SETTINGS["kd"], help=f"PID derivative gain (default {PID_SETTINGS['kd']})")
+    ap.add_argument("--max-steering", type=float, default=PID_SETTINGS["max_steering"], help=f"Max steering differential (default {PID_SETTINGS['max_steering']:.2f})")
     ap.add_argument("--cycles", type=int, default=0, help="0 = continuous")
     ap.add_argument("--rate", type=float, default=50.0, help="command rate Hz (default 50)")
     ap.add_argument("--ramp", type=float, default=1.0, help="seconds to ease into the gait")
@@ -380,6 +525,7 @@ def main():
     ap.add_argument("--port", type=int, default=8000, help="monitor port (default 8000)")
     args = ap.parse_args()
 
+    args.lift = max(10.0, args.lift)
     if not (STRIDE_MIN <= args.stride <= STRIDE_MAX):
         ap.error(f"--stride must be between {STRIDE_MIN:.0f} and {STRIDE_MAX:.0f} mm")
 

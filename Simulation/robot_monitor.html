@@ -602,7 +602,174 @@ th { color: var(--d); text-align: left; font-weight: 500; padding: 5px; border-b
 td { padding: 5px; border-bottom: 1px solid #141e33; }
 .meter { position: relative; height: 8px; background: #070b14; border-radius: 4px; min-width: 90px; }
 .meter i { position: absolute; top: 0; height: 8px; border-radius: 4px; }
-.meter u { position: absolute; left: 50%; top: -2px; width: 1px; height: 12px; background: var(--d); }
+/* ------------------------------------------------------------- */
+/* Reinforcement Learning (NES) Tuning Panel Styles              */
+/* ------------------------------------------------------------- */
+.rl-panel {
+  background: linear-gradient(180deg, #091224 0%, #070d18 100%);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 25px rgba(0, 0, 0, 0.45);
+}
+.rl-ctrl-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--b);
+}
+.rl-status-chip {
+  background: #0d172c;
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rl-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--d);
+  transition: all 0.3s ease;
+}
+.rl-pulse-dot.running {
+  background: var(--cy);
+  box-shadow: 0 0 10px var(--cy);
+  animation: rl-pulse-anim 1s infinite alternate;
+}
+@keyframes rl-pulse-anim {
+  from { opacity: 0.5; transform: scale(0.9); }
+  to { opacity: 1.0; transform: scale(1.25); }
+}
+.rl-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+}
+.rl-btn-start {
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(2, 132, 199, 0.4);
+}
+.rl-btn-start:hover {
+  background: linear-gradient(135deg, #0ea5e9, #0284c7);
+  box-shadow: 0 0 20px rgba(14, 165, 233, 0.6);
+}
+.rl-btn-stop {
+  background: #2a1215;
+  color: var(--rd);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+.rl-btn-stop:hover {
+  background: #3f171b;
+  border-color: var(--rd);
+}
+.rl-btn-apply {
+  background: linear-gradient(135deg, #d97706, #b45309);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(217, 119, 6, 0.4);
+}
+.rl-btn-apply:hover {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  box-shadow: 0 0 20px rgba(245, 158, 11, 0.6);
+}
+.rl-cost-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+@media(max-width: 850px) { .rl-cost-cards-grid { grid-template-columns: 1fr; } }
+.rl-cost-card {
+  background: #090f1d;
+  border-radius: 10px;
+  padding: 14px;
+  border: 1px solid var(--b);
+  position: relative;
+  overflow: hidden;
+}
+.rl-cost-card.p1 {
+  border-top: 3px solid var(--rd);
+  background: linear-gradient(180deg, rgba(248, 113, 113, 0.08) 0%, #090f1d 100%);
+}
+.rl-cost-card.p2 {
+  border-top: 3px solid var(--amber);
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.08) 0%, #090f1d 100%);
+}
+.rl-cost-card.p3 {
+  border-top: 3px solid var(--gr);
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.08) 0%, #090f1d 100%);
+}
+.rl-card-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.rl-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--t);
+  margin-bottom: 8px;
+}
+.rl-card-main-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.rl-card-sub {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--d);
+  line-height: 1.5;
+}
+.rl-opt-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+@media(max-width: 900px) { .rl-opt-grid { grid-template-columns: repeat(4, 1fr); } }
+@media(max-width: 600px) { .rl-opt-grid { grid-template-columns: repeat(2, 1fr); } }
+.rl-param-pill {
+  background: #090f1d;
+  border: 1px solid var(--b);
+  border-radius: 8px;
+  padding: 8px 10px;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+}
+.rl-param-pill label {
+  display: block;
+  font-size: 10px;
+  color: var(--d);
+  margin-bottom: 3px;
+}
+.rl-param-pill value {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cy);
+}
 </style>
 </head>
 <body>
@@ -727,6 +894,7 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
       <div class="tuner-card-title">
         <span>PID Steering Parameters</span>
         <div class="presets-wrap" style="margin-bottom:0">
+          <button class="preset-btn" style="border-color:var(--cy);color:var(--cy);background:rgba(56,189,248,0.14);font-weight:700" onclick="applyPreset('calibrated')">★ Calibrated (RL)</button>
           <button class="preset-btn" onclick="applyPreset('default')">Default</button>
           <button class="preset-btn" onclick="applyPreset('agile')">Agile</button>
           <button class="preset-btn" onclick="applyPreset('smooth')">Smooth</button>
@@ -742,10 +910,10 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
             <span>(Error reaction)</span>
           </div>
           <div class="slider-inputs">
-            <input type="number" id="num-kp" class="slider-val-box" step="0.0005" min="0" max="0.05" value="0.0120">
+            <input type="number" id="num-kp" class="slider-val-box" step="0.001" min="0.001" max="0.080" value="0.0256">
           </div>
         </div>
-        <input type="range" id="sl-kp" min="0" max="0.04" step="0.0005" value="0.012">
+        <input type="range" id="sl-kp" min="0.001" max="0.080" step="0.001" value="0.0256">
       </div>
 
       <!-- Ki Slider -->
@@ -756,10 +924,10 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
             <span>(Steady-state bias)</span>
           </div>
           <div class="slider-inputs">
-            <input type="number" id="num-ki" class="slider-val-box" step="0.0002" min="0" max="0.02" value="0.0000">
+            <input type="number" id="num-ki" class="slider-val-box" step="0.001" min="0.000" max="0.030" value="0.0072">
           </div>
         </div>
-        <input type="range" id="sl-ki" min="0" max="0.015" step="0.0002" value="0.000">
+        <input type="range" id="sl-ki" min="0.000" max="0.030" step="0.001" value="0.0072">
       </div>
 
       <!-- Kd Slider -->
@@ -770,10 +938,10 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
             <span>(Dampens wobble)</span>
           </div>
           <div class="slider-inputs">
-            <input type="number" id="num-kd" class="slider-val-box" step="0.0005" min="0" max="0.02" value="0.0030">
+            <input type="number" id="num-kd" class="slider-val-box" step="0.001" min="0.000" max="0.030" value="0.0017">
           </div>
         </div>
-        <input type="range" id="sl-kd" min="0" max="0.015" step="0.0005" value="0.003">
+        <input type="range" id="sl-kd" min="0.000" max="0.030" step="0.001" value="0.0017">
       </div>
 
       <!-- Max Steering Slider -->
@@ -784,10 +952,10 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
             <span>(Clamp ratio)</span>
           </div>
           <div class="slider-inputs">
-            <input type="number" id="num-steer" class="slider-val-box" step="0.05" min="0.1" max="0.8" value="0.50">
+            <input type="number" id="num-steer" class="slider-val-box" step="0.01" min="0.10" max="0.90" value="0.62">
           </div>
         </div>
-        <input type="range" id="sl-steer" min="0.10" max="0.80" step="0.05" value="0.50">
+        <input type="range" id="sl-steer" min="0.10" max="0.90" step="0.01" value="0.62">
       </div>
 
       <!-- PID Live Decomposition Telemetry -->
@@ -873,10 +1041,10 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
             <span>(Frequency Hz)</span>
           </div>
           <div class="slider-inputs">
-            <input type="number" id="num-spd" class="slider-val-box" step="0.02" min="0.1" max="1.0" value="0.35">
+            <input type="number" id="num-spd" class="slider-val-box" step="0.01" min="0.15" max="0.85" value="0.49">
           </div>
         </div>
-        <input type="range" id="sl-spd" min="0.10" max="0.80" step="0.02" value="0.35">
+        <input type="range" id="sl-spd" min="0.15" max="0.85" step="0.01" value="0.49">
       </div>
 
       <!-- Base Stride Slider -->
@@ -887,10 +1055,10 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
             <span>(Target mm)</span>
           </div>
           <div class="slider-inputs">
-            <input type="number" id="num-str" class="slider-val-box" step="1" min="30" max="80" value="60">
+            <input type="number" id="num-str" class="slider-val-box" step="1" min="25" max="90" value="74">
           </div>
         </div>
-        <input type="range" id="sl-str" min="30" max="80" step="1" value="60">
+        <input type="range" id="sl-str" min="25" max="90" step="1" value="74">
       </div>
 
       <!-- Ground Clearance / Lift Slider -->
@@ -898,13 +1066,13 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
         <div class="slider-hdr">
           <div class="slider-label">
             Foot Swing Clearance
-            <span>(Lift mm)</span>
+            <span style="color:var(--cy);font-weight:600">(Lift mm • Min 10mm Constraint)</span>
           </div>
           <div class="slider-inputs">
-            <input type="number" id="num-lift" class="slider-val-box" step="1" min="10" max="30" value="20">
+            <input type="number" id="num-lift" class="slider-val-box" step="1" min="10" max="32" value="21">
           </div>
         </div>
-        <input type="range" id="sl-lift" min="10" max="30" step="1" value="20">
+        <input type="range" id="sl-lift" min="10" max="32" step="1" value="21">
       </div>
 
       <!-- Real-Time Tracking Error Sparkline Canvas -->
@@ -917,6 +1085,134 @@ td { padding: 5px; border-bottom: 1px solid #141e33; }
       </div>
     </div>
 
+</div>
+</div>
+
+<!-- ============================================================ -->
+<!-- REINFORCEMENT LEARNING CALIBRATION ENGINE (OPTION 1: NES)    -->
+<!-- ============================================================ -->
+<div class="rl-panel">
+  <div class="panel-header" style="border-bottom:none;padding-bottom:0;margin-bottom:12px">
+    <div class="panel-title">
+      ⚡ Reinforcement Learning Calibration (Option 1: NES Policy Optimization)
+      <span class="badge-tag" style="background:rgba(56,189,248,0.15);color:var(--cy);border-color:rgba(56,189,248,0.3)">7 Parameters Auto-Tuned</span>
+      <span class="badge-tag" style="background:rgba(52,211,153,0.15);color:var(--gr);border-color:rgba(52,211,153,0.3)">Foot Lift ≥ 10mm Enforced</span>
+      <span class="badge-tag" style="background:rgba(248,113,113,0.15);color:var(--rd);border-color:rgba(248,113,113,0.3)">Extreme Off-Line Penalty</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <div class="rl-status-chip">
+        <div class="rl-pulse-dot" id="rl-pulse-dot"></div>
+        <span id="rl-status-txt">IDLE / READY</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- RL Control & Mode Bar -->
+  <div class="rl-ctrl-bar">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button class="rl-btn rl-btn-start" id="btn-rl-start" onclick="startRL()">▶ Start RL Calibration</button>
+      <button class="rl-btn rl-btn-stop" id="btn-rl-stop" onclick="stopRL()" disabled style="opacity:0.5">⏹ Stop</button>
+      <button class="rl-btn rl-btn-apply" id="btn-rl-apply" onclick="applyBestRL()">★ Apply Best to Robot</button>
+      <label style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--d);display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-left:8px">
+        <input type="checkbox" id="rl-dry-run-chk" checked>
+        Fast Kinematic Sim (Instant Benchmarking)
+      </label>
+    </div>
+    <div style="display:flex;gap:12px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--d)">
+      <span>EPISODE: <b id="rl-ep-count" style="color:var(--t)">0 / 24</b></span>
+      <span>GEN: <b id="rl-gen-count" style="color:var(--cy)">0 / 3</b></span>
+      <span>BEST COST: <b id="rl-best-cost" style="color:var(--gr)">–</b></span>
+    </div>
+  </div>
+
+  <!-- 3-Tier Cost Hierarchy Breakdown Cards -->
+  <div class="rl-cost-cards-grid">
+
+    <!-- Priority 1: Extreme Off-Line Penalty -->
+    <div class="rl-cost-card p1">
+      <div class="rl-card-tag" style="color:var(--rd)">PRIORITY 1 • EXTREME COST (1000x)</div>
+      <div class="rl-card-title">Line Derail & Off-Line Penalty</div>
+      <div class="rl-card-main-val" id="rl-cost-off" style="color:var(--rd)">0.0</div>
+      <div class="rl-card-sub">
+        Time Off Line: <b id="rl-t-off" style="color:var(--t)">0.00 s</b><br>
+        Derail Status: <b id="rl-derail-st" style="color:var(--gr)">ON TRACK (0.00m)</b><br>
+        Multiplier: <b style="color:var(--rd)">1000.0x / sec (Catastrophic: +5000)</b>
+      </div>
+    </div>
+
+    <!-- Priority 2: High Tracking Error Penalty -->
+    <div class="rl-cost-card p2">
+      <div class="rl-card-tag" style="color:var(--amber)">PRIORITY 2 • HIGH COST (25x MAE + 15x RMSE)</div>
+      <div class="rl-card-title">IR Sensor Tracking Error</div>
+      <div class="rl-card-main-val" id="rl-cost-err" style="color:var(--amber)">0.0</div>
+      <div class="rl-card-sub">
+        Mean Abs Error: <b id="rl-mae" style="color:var(--t)">0.00 mm</b><br>
+        RMS Oscillation: <b id="rl-rmse" style="color:var(--t)">0.00 mm</b><br>
+        Weighting: <b style="color:var(--amber)">25x MAE + 15x RMSE</b>
+      </div>
+    </div>
+
+    <!-- Priority 3: Moderate Speed / Lap Time Cost -->
+    <div class="rl-cost-card p3">
+      <div class="rl-card-tag" style="color:var(--gr)">PRIORITY 3 • MODERATE COST (1.0x)</div>
+      <div class="rl-card-title">Lap Duration & Speed</div>
+      <div class="rl-card-main-val" id="rl-cost-spd" style="color:var(--gr)">0.0</div>
+      <div class="rl-card-sub">
+        Lap Time: <b id="rl-lap-t" style="color:var(--t)">0.0 s</b><br>
+        Lap Completed: <b id="rl-lap-done" style="color:var(--cy)">IN PROGRESS (0%)</b><br>
+        Speed Weight: <b style="color:var(--gr)">1.0x / sec (Incomplete: +3000x(1-P))</b>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Best Discovered Solution & Parameter Pills -->
+  <div style="background:#090e1c;border:1px solid var(--b);border-radius:10px;padding:14px;margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <span style="font-size:12.5px;font-weight:700;color:var(--t)">
+        ★ Best Discovered Calibrated Policy & Parameters
+      </span>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--cy)" id="rl-best-ts">–</span>
+    </div>
+    <div class="rl-opt-grid">
+      <div class="rl-param-pill">
+        <label>Kp (Gain)</label>
+        <value id="best-p-kp">0.0120</value>
+      </div>
+      <div class="rl-param-pill">
+        <label>Ki (Gain)</label>
+        <value id="best-p-ki" style="color:var(--vi)">0.0000</value>
+      </div>
+      <div class="rl-param-pill">
+        <label>Kd (Gain)</label>
+        <value id="best-p-kd" style="color:var(--amber)">0.0030</value>
+      </div>
+      <div class="rl-param-pill">
+        <label>Max Diff</label>
+        <value id="best-p-diff" style="color:var(--or)">0.50</value>
+      </div>
+      <div class="rl-param-pill">
+        <label>Speed (Hz)</label>
+        <value id="best-p-spd">0.35</value>
+      </div>
+      <div class="rl-param-pill">
+        <label>Stride (mm)</label>
+        <value id="best-p-str">60.0</value>
+      </div>
+      <div class="rl-param-pill" style="border-color:rgba(56,189,248,0.4)">
+        <label>Lift (≥10mm)</label>
+        <value id="best-p-lift" style="color:var(--cy)">20.0</value>
+      </div>
+    </div>
+  </div>
+
+  <!-- Real-Time RL Learning Curve Canvas -->
+  <div style="background:#060a14;border:1px solid var(--b);border-radius:10px;padding:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--d)">
+      <span>RL LEARNING CONVERGENCE CURVE J(θ)</span>
+      <span style="color:var(--gr)">● Best Cost Line &nbsp; | &nbsp; <span style="color:var(--cy)">▲ Evaluated Candidate Costs</span></span>
+    </div>
+    <canvas id="rl-curve-cv" width="950" height="110" style="width:100%;display:block;border-radius:6px"></canvas>
   </div>
 </div>
 
@@ -1071,23 +1367,44 @@ function sendTune(data) {
 
 // Preset Handlers
 const PRESETS = {
-  default: { kp: 0.012, ki: 0.000, kd: 0.003, max_steering: 0.50 },
-  agile:   { kp: 0.020, ki: 0.001, kd: 0.006, max_steering: 0.65 },
-  smooth:  { kp: 0.008, ki: 0.000, kd: 0.004, max_steering: 0.40 },
-  curvy:   { kp: 0.015, ki: 0.002, kd: 0.005, max_steering: 0.55 }
+  calibrated: { kp: 0.0256, ki: 0.0072, kd: 0.0017, max_steering: 0.6226, speed: 0.4926, stride: 74.08, lift: 20.65 },
+  default:    { kp: 0.0256, ki: 0.0072, kd: 0.0017, max_steering: 0.62,   speed: 0.49,   stride: 74.0,  lift: 21.0 },
+  agile:      { kp: 0.020,  ki: 0.001,  kd: 0.006,  max_steering: 0.65,   speed: 0.45,   stride: 65.0,  lift: 20.0 },
+  smooth:     { kp: 0.008,  ki: 0.000,  kd: 0.004,  max_steering: 0.40,   speed: 0.35,   stride: 55.0,  lift: 20.0 },
+  curvy:      { kp: 0.015,  ki: 0.002,  kd: 0.005,  max_steering: 0.55,   speed: 0.40,   stride: 60.0,  lift: 20.0 }
 };
 
 function applyPreset(name) {
   const p = PRESETS[name];
   if (!p) return;
-  document.getElementById('sl-kp').value = p.kp;
-  document.getElementById('num-kp').value = p.kp.toFixed(4);
-  document.getElementById('sl-ki').value = p.ki;
-  document.getElementById('num-ki').value = p.ki.toFixed(4);
-  document.getElementById('sl-kd').value = p.kd;
-  document.getElementById('num-kd').value = p.kd.toFixed(4);
-  document.getElementById('sl-steer').value = p.max_steering;
-  document.getElementById('num-steer').value = p.max_steering.toFixed(2);
+  if (p.kp !== undefined) {
+    document.getElementById('sl-kp').value = p.kp;
+    document.getElementById('num-kp').value = p.kp.toFixed(4);
+  }
+  if (p.ki !== undefined) {
+    document.getElementById('sl-ki').value = p.ki;
+    document.getElementById('num-ki').value = p.ki.toFixed(4);
+  }
+  if (p.kd !== undefined) {
+    document.getElementById('sl-kd').value = p.kd;
+    document.getElementById('num-kd').value = p.kd.toFixed(4);
+  }
+  if (p.max_steering !== undefined) {
+    document.getElementById('sl-steer').value = p.max_steering;
+    document.getElementById('num-steer').value = p.max_steering.toFixed(2);
+  }
+  if (p.speed !== undefined) {
+    document.getElementById('sl-spd').value = p.speed;
+    document.getElementById('num-spd').value = p.speed.toFixed(2);
+  }
+  if (p.stride !== undefined) {
+    document.getElementById('sl-str').value = Math.round(p.stride);
+    document.getElementById('num-str').value = Math.round(p.stride);
+  }
+  if (p.lift !== undefined) {
+    document.getElementById('sl-lift').value = Math.round(p.lift);
+    document.getElementById('num-lift').value = Math.round(p.lift);
+  }
   sendTune(p);
 }
 
@@ -1478,6 +1795,246 @@ const a_lift = document.getElementById('a-lift');
 const a_spd = document.getElementById('a-spd');
 const a_ph = document.getElementById('a-ph');
 const a_strides = document.getElementById('a-strides');
+
+// -------------------------------------------------------------
+// Reinforcement Learning (Option 1: NES) Controller & Visualizer
+// -------------------------------------------------------------
+let rlCostHistory = [];
+let rlBestCurve = [];
+let rlRunning = false;
+
+async function fetchRLState() {
+  try {
+    const res = await fetch('/rl/state');
+    if (!res.ok) return;
+    const st = await res.json();
+    updateRLUI(st);
+  } catch(e) {
+    // offline or not ready
+  }
+}
+
+function updateRLUI(st) {
+  rlRunning = !!st.running;
+  const pulse = document.getElementById('rl-pulse-dot');
+  const txt = document.getElementById('rl-status-txt');
+  const btnStart = document.getElementById('btn-rl-start');
+  const btnStop = document.getElementById('btn-rl-stop');
+  const epCount = document.getElementById('rl-ep-count');
+  const genCount = document.getElementById('rl-gen-count');
+  const bestCost = document.getElementById('rl-best-cost');
+
+  if (pulse) pulse.className = 'rl-pulse-dot' + (rlRunning ? ' running' : '');
+  if (txt) {
+    if (rlRunning) {
+      txt.textContent = `CALIBRATING (EP ${st.episode}/${st.total_episodes})`;
+      txt.style.color = 'var(--cy)';
+    } else if (st.episode > 0) {
+      txt.textContent = 'CONVERGED / READY';
+      txt.style.color = 'var(--gr)';
+    } else {
+      txt.textContent = 'IDLE / READY';
+      txt.style.color = 'var(--d)';
+    }
+  }
+
+  if (btnStart) {
+    btnStart.disabled = rlRunning;
+    btnStart.style.opacity = rlRunning ? '0.5' : '1.0';
+  }
+  if (btnStop) {
+    btnStop.disabled = !rlRunning;
+    btnStop.style.opacity = rlRunning ? '1.0' : '0.5';
+  }
+
+  if (epCount) epCount.textContent = `${st.episode || 0} / ${st.total_episodes || 24}`;
+  const maxGen = Math.max(1, Math.ceil((st.total_episodes || 24) / 8));
+  if (genCount) genCount.textContent = `${st.generation || 0} / ${maxGen}`;
+  if (bestCost) {
+    bestCost.textContent = st.best_cost ? st.best_cost.toFixed(1) : '–';
+  }
+
+  // Cost Cards Breakdown
+  const ev = st.current_eval;
+  if (ev) {
+    const cOff = document.getElementById('rl-cost-off');
+    const tOff = document.getElementById('rl-t-off');
+    const derSt = document.getElementById('rl-derail-st');
+    const cErr = document.getElementById('rl-cost-err');
+    const mae = document.getElementById('rl-mae');
+    const rmse = document.getElementById('rl-rmse');
+    const cSpd = document.getElementById('rl-cost-spd');
+    const lapT = document.getElementById('rl-lap-t');
+    const lapDone = document.getElementById('rl-lap-done');
+
+    if (cOff) cOff.textContent = ev.cost_off_line.toFixed(1) + (ev.cost_derail > 0 ? ` (+${ev.cost_derail.toFixed(0)} DERAIL)` : '');
+    if (tOff) tOff.textContent = ev.t_off_line_s.toFixed(2) + ' s';
+    if (derSt) {
+      derSt.textContent = ev.derailed ? 'DERAILED OFF TRACK' : 'ON TRACK';
+      derSt.style.color = ev.derailed ? 'var(--rd)' : 'var(--gr)';
+    }
+    if (cErr) cErr.textContent = ev.cost_error.toFixed(1);
+    if (mae) mae.textContent = ev.mae_mm.toFixed(2) + ' mm';
+    if (rmse) rmse.textContent = ev.rmse_mm.toFixed(2) + ' mm';
+    if (cSpd) cSpd.textContent = ev.cost_time.toFixed(1) + (ev.cost_incomplete > 0 ? ` (+${ev.cost_incomplete.toFixed(0)} INCOMPL)` : '');
+    if (lapT) lapT.textContent = ev.lap_time_s.toFixed(1) + ' s';
+    if (lapDone) {
+      lapDone.textContent = ev.lap_completed ? 'COMPLETE (100%)' : `CIRCUIT PROGRESS: ${(ev.progress * 100).toFixed(0)}%`;
+      lapDone.style.color = ev.lap_completed ? 'var(--gr)' : 'var(--amber)';
+    }
+
+    // Add to learning curve
+    if (st.current_cost && (rlCostHistory.length === 0 || rlCostHistory[rlCostHistory.length - 1].ep !== st.episode)) {
+      rlCostHistory.push({ ep: st.episode, cost: st.current_cost });
+      if (st.best_cost) rlBestCurve.push({ ep: st.episode, cost: st.best_cost });
+      drawRLCurve();
+    }
+  }
+
+  // Best Params Pills
+  const bp = st.best_params;
+  if (bp) {
+    const setPill = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setPill('best-p-kp', bp.kp.toFixed(4));
+    setPill('best-p-ki', bp.ki.toFixed(4));
+    setPill('best-p-kd', bp.kd.toFixed(4));
+    setPill('best-p-diff', bp.max_steering.toFixed(2));
+    setPill('best-p-spd', bp.speed.toFixed(2));
+    setPill('best-p-str', bp.stride.toFixed(1));
+    setPill('best-p-lift', bp.lift.toFixed(1));
+    const ts = document.getElementById('rl-best-ts');
+    if (ts && st.best_cost) ts.textContent = `Lowest Cost: ${st.best_cost.toFixed(1)}`;
+  }
+}
+
+async function startRL() {
+  const dryRun = document.getElementById('rl-dry-run-chk').checked;
+  rlCostHistory = [];
+  rlBestCurve = [];
+  try {
+    const res = await fetch('/rl/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dry_run: dryRun, episodes: 24, pop: 4 })
+    });
+    const data = await res.json();
+    console.log("RL start:", data);
+  } catch(e) {
+    console.warn("Error starting RL:", e);
+  }
+}
+
+async function stopRL() {
+  try {
+    await fetch('/rl/stop', { method: 'POST' });
+  } catch(e) {
+    console.warn("Error stopping RL:", e);
+  }
+}
+
+async function applyBestRL() {
+  try {
+    const res = await fetch('/rl/apply_best', { method: 'POST' });
+    const data = await res.json();
+    if (data.status === 'applied') {
+      const s = data.settings;
+      document.getElementById('sl-kp').value = s.kp;
+      document.getElementById('num-kp').value = s.kp.toFixed(4);
+      document.getElementById('sl-ki').value = s.ki;
+      document.getElementById('num-ki').value = s.ki.toFixed(4);
+      document.getElementById('sl-kd').value = s.kd;
+      document.getElementById('num-kd').value = s.kd.toFixed(4);
+      document.getElementById('sl-steer').value = s.max_steering;
+      document.getElementById('num-steer').value = s.max_steering.toFixed(2);
+      document.getElementById('sl-spd').value = s.speed;
+      document.getElementById('num-spd').value = s.speed.toFixed(2);
+      document.getElementById('sl-str').value = s.stride;
+      document.getElementById('num-str').value = Math.round(s.stride);
+      document.getElementById('sl-lift').value = s.lift;
+      document.getElementById('num-lift').value = Math.round(s.lift);
+      alert('✓ Optimal calibrated parameters applied to active quadruped controller!');
+    }
+  } catch(e) {
+    console.warn("Error applying best RL parameters:", e);
+  }
+}
+
+function drawRLCurve() {
+  const cv = document.getElementById('rl-curve-cv');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const w = cv.width;
+  const h = cv.height;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#060a14';
+  ctx.fillRect(0, 0, w, h);
+
+  if (rlCostHistory.length < 2) {
+    ctx.fillStyle = 'var(--d)';
+    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.fillText('Awaiting candidate episode evaluations…', 20, h / 2);
+    return;
+  }
+
+  // Find min/max cost
+  let minCost = Infinity, maxCost = -Infinity;
+  rlCostHistory.forEach(pt => {
+    if (pt.cost < minCost) minCost = pt.cost;
+    if (pt.cost > maxCost) maxCost = pt.cost;
+  });
+  if (minCost === maxCost) { minCost -= 10; maxCost += 10; }
+  const pad = (maxCost - minCost) * 0.1;
+  minCost = Math.max(0, minCost - pad);
+  maxCost += pad;
+
+  const totalPoints = Math.max(24, rlCostHistory.length);
+  const getX = ep => 40 + (ep / totalPoints) * (w - 60);
+  const getY = cost => h - 20 - ((cost - minCost) / (maxCost - minCost)) * (h - 40);
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 1;
+  for (let y = 20; y < h - 10; y += 25) {
+    ctx.beginPath();
+    ctx.moveTo(35, y);
+    ctx.lineTo(w - 10, y);
+    ctx.stroke();
+  }
+
+  // Draw Best Cost Line (Green)
+  if (rlBestCurve.length > 1) {
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.9)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    rlBestCurve.forEach((pt, i) => {
+      const x = getX(pt.ep);
+      const y = getY(pt.cost);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  // Draw Candidate Points (Cyan Triangles)
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.75)';
+  rlCostHistory.forEach(pt => {
+    const x = getX(pt.ep);
+    const y = getY(pt.cost);
+    ctx.beginPath();
+    ctx.arc(x, y, 3.5, 0, 2 * Math.PI);
+    ctx.fill();
+  });
+
+  // Y-axis labels
+  ctx.fillStyle = 'var(--d)';
+  ctx.font = '9px "JetBrains Mono", monospace';
+  ctx.fillText(maxCost.toFixed(0), 4, 18);
+  ctx.fillText(minCost.toFixed(0), 4, h - 8);
+}
+
+// Poll RL State at 3 Hz
+setInterval(fetchRLState, 350);
 
 frame();
 </script>
