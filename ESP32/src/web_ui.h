@@ -428,17 +428,17 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <!-- Joint Angle Table with ±70° Meters -->
     <table>
       <thead>
-        <tr><th>Joint Name</th><th>Link / Pin</th><th>Angle (deg)</th><th>±70° Range</th></tr>
+        <tr><th>Joint Name</th><th>Link / Channel</th><th>Angle (deg)</th><th>±70° Range</th></tr>
       </thead>
       <tbody id="joint-rows">
-        <tr><td>left_front_1</td><td>link1 (Pin 1)</td><td id="v-0">+0.0°</td><td><div class="meter"><u></u><i id="m-0"></i></div></td></tr>
-        <tr><td>left_front_2</td><td>link2 (Pin 2)</td><td id="v-1">+0.0°</td><td><div class="meter"><u></u><i id="m-1"></i></div></td></tr>
-        <tr><td>left_back_1</td><td>link3 (Pin 3)</td><td id="v-2">+0.0°</td><td><div class="meter"><u></u><i id="m-2"></i></div></td></tr>
-        <tr><td>left_back_2</td><td>link4 (Pin 4)</td><td id="v-3">+0.0°</td><td><div class="meter"><u></u><i id="m-3"></i></div></td></tr>
-        <tr><td>right_front_1</td><td>link5 (Pin 5)</td><td id="v-4">+0.0°</td><td><div class="meter"><u></u><i id="m-4"></i></div></td></tr>
-        <tr><td>right_front_2</td><td>link6 (Pin 6)</td><td id="v-5">+0.0°</td><td><div class="meter"><u></u><i id="m-5"></i></div></td></tr>
-        <tr><td>right_back_1</td><td>link7 (Pin 7)</td><td id="v-6">+0.0°</td><td><div class="meter"><u></u><i id="m-6"></i></div></td></tr>
-        <tr><td>right_back_2</td><td>link8 (Pin 8)</td><td id="v-7">+0.0°</td><td><div class="meter"><u></u><i id="m-7"></i></div></td></tr>
+        <tr><td>left_front_1</td><td>link1 (Ch 0)</td><td id="v-0">+0.0°</td><td><div class="meter"><u></u><i id="m-0"></i></div></td></tr>
+        <tr><td>left_front_2</td><td>link2 (Ch 1)</td><td id="v-1">+0.0°</td><td><div class="meter"><u></u><i id="m-1"></i></div></td></tr>
+        <tr><td>left_back_1</td><td>link3 (Ch 2)</td><td id="v-2">+0.0°</td><td><div class="meter"><u></u><i id="m-2"></i></div></td></tr>
+        <tr><td>left_back_2</td><td>link4 (Ch 3)</td><td id="v-3">+0.0°</td><td><div class="meter"><u></u><i id="m-3"></i></div></td></tr>
+        <tr><td>right_front_1</td><td>link5 (Ch 4)</td><td id="v-4">+0.0°</td><td><div class="meter"><u></u><i id="m-4"></i></div></td></tr>
+        <tr><td>right_front_2</td><td>link6 (Ch 5)</td><td id="v-5">+0.0°</td><td><div class="meter"><u></u><i id="m-5"></i></div></td></tr>
+        <tr><td>right_back_1</td><td>link7 (Ch 6)</td><td id="v-6">+0.0°</td><td><div class="meter"><u></u><i id="m-6"></i></div></td></tr>
+        <tr><td>right_back_2</td><td>link8 (Ch 7)</td><td id="v-7">+0.0°</td><td><div class="meter"><u></u><i id="m-7"></i></div></td></tr>
       </tbody>
     </table>
   </div>
@@ -773,8 +773,13 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
   }
 
-  // WebSocket Connection & Offline Demo Simulation
+  // WebSocket Connection & Reconnect
   let ws, isDemoMode = false;
+  let _demoInterval = null;   // handle to cancel demo simulation
+  let _demoPhase = 0;         // animation phase for demo simulation
+  let _wsReconnectMs = 1000;  // back-off: 1s → 2s → 4s … 30s max
+  let _wsReconnectTimer = null;
+
   function connectWS() {
     if (window.location.protocol === 'file:') {
       startDemoMode();
@@ -783,16 +788,25 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     const uri = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
     ws = new WebSocket(uri);
     ws.onopen = () => {
+      _wsReconnectMs = 1000;  // reset back-off on successful connect
+      if (_wsReconnectTimer) { clearTimeout(_wsReconnectTimer); _wsReconnectTimer = null; }
       document.getElementById('connStatus').style.background = 'rgba(52, 211, 153, 0.15)';
       document.getElementById('connStatus').style.color = 'var(--accent-green)';
       document.getElementById('connText').innerText = 'CONNECTED';
+      // Stop demo simulation now that we have a real connection
       isDemoMode = false;
+      if (_demoInterval) { clearInterval(_demoInterval); _demoInterval = null; }
     };
     ws.onclose = () => {
       document.getElementById('connStatus').style.background = 'rgba(251, 191, 36, 0.15)';
       document.getElementById('connStatus').style.color = 'var(--accent-amber)';
-      document.getElementById('connText').innerText = 'DEMO SIMULATION';
+      document.getElementById('connText').innerText = 'RECONNECTING...';
       startDemoMode();
+      // Exponential back-off reconnect
+      _wsReconnectTimer = setTimeout(() => {
+        _wsReconnectMs = Math.min(_wsReconnectMs * 2, 30000);
+        connectWS();
+      }, _wsReconnectMs);
     };
     ws.onmessage = (evt) => {
       try { renderTelemetry(JSON.parse(evt.data)); } catch(e) {}
@@ -856,11 +870,12 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   function startDemoMode() {
     if (isDemoMode) return;
     isDemoMode = true;
-    let phase = 0;
-    setInterval(() => {
+    _demoPhase = 0;
+    document.getElementById('connText').innerText = 'DEMO SIMULATION';
+    _demoInterval = setInterval(() => {
       if (!isDemoMode) return;
-      phase += 0.08;
-      const t = phase % (2 * Math.PI);
+      _demoPhase += 0.08;
+      const t = _demoPhase % (2 * Math.PI);
       const sinT = Math.sin(t);
       const cosT = Math.cos(t);
 
@@ -911,23 +926,23 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           RR: Math.abs(activeStride)
         },
         ir: {
-          hex: '0x' + (Math.abs(Math.sin(phase * 0.5)) > 0.5 ? '18' : '3C'),
+          hex: '0x' + (Math.abs(Math.sin(_demoPhase * 0.5)) > 0.5 ? '18' : '3C'),
           vals: [0, 0, 0, 1, 1, 0, 0, 0]
         },
         tof: [
-          { mm: 185 + Math.floor(Math.sin(phase) * 25), hex: '0x00B9' },
-          { mm: 350 + Math.floor(Math.cos(phase) * 35), hex: '0x015E' },
-          { mm: 340 + Math.floor(-Math.cos(phase) * 35), hex: '0x0154' }
+          { mm: 185 + Math.floor(Math.sin(_demoPhase) * 25), hex: '0x00B9' },
+          { mm: 350 + Math.floor(Math.cos(_demoPhase) * 35), hex: '0x015E' },
+          { mm: 340 + Math.floor(-Math.cos(_demoPhase) * 35), hex: '0x0154' }
         ],
         imu: {
-          ax: Math.floor(Math.sin(phase) * 45),
-          ay: Math.floor(Math.cos(phase) * 45),
+          ax: Math.floor(Math.sin(_demoPhase) * 45),
+          ay: Math.floor(Math.cos(_demoPhase) * 45),
           az: 981,
           gx: 0, gy: 0, gz: 0,
           hex: 'AX:0x0000 AY:0x0000 AZ:0x03D5'
         },
-        color: { id: (Math.floor(phase / 4)) % 3, hex: 'COLOR:0x0' + ((Math.floor(phase / 4)) % 3) },
-        line_err: Math.sin(phase * 0.5) * 5.5
+        color: { id: (Math.floor(_demoPhase / 4)) % 3, hex: 'COLOR:0x0' + ((Math.floor(_demoPhase / 4)) % 3) },
+        line_err: Math.sin(_demoPhase * 0.5) * 5.5
       });
     }, 45);
   }
@@ -960,8 +975,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   }
 
   function stopRobot() {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ cmd: "stop" }));
+    stopMove();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "stop" }));
+    }
   }
 
   function requestColor() {

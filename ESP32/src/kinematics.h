@@ -4,10 +4,7 @@
 //  Port of five-bar-leg-simulator.html / walk_robot.py
 // =============================================================================
 #include <cmath>
-#include <stdexcept>
 #include <array>
-#include <map>
-#include <string>
 
 // --------------------------------------------------------------------------
 // Joint index constants  (matches SERVO_PIN order in config.h)
@@ -73,8 +70,11 @@ private:
     float solve2R(float px, float py, float cx, float cy, float sign) const {
         float dx = cx - px, dy = cy - py;
         float d  = sqrtf(dx*dx + dy*dy);
-        if (d < 1e-6f || d > l1+l2 || d < fabsf(l1-l2))
-            return 0.0f;  // clamp to standing on IK failure
+        if (d < 1e-6f || d > l1+l2 || d < fabsf(l1-l2)) {
+            // IK unreachable: return the standing reference angle so
+            // jointDeltas produces 0 delta (no sudden jump).
+            return (sign < 0) ? stand_l : stand_r;
+        }
         float a         = atan2f(dy, dx);
         float cos_alpha = (l1*l1 + d*d - l2*l2) / (2*l1*d);
         cos_alpha       = fmaxf(-1.0f, fminf(1.0f, cos_alpha));
@@ -147,15 +147,20 @@ public:
 
     /**
      * Compute joint targets for gait phase t (0..1 cycle count).
-     * FRONT/BACK: moves with max stride.
-     * TURN LEFT/RIGHT: spot turning (one side moves forward, other side moves back with max stride).
+     * strdL / strdR: per-side stride in mm (allows PID differential scaling).
+     *   Defaults to strideTurnMax if not provided (backward-compatible).
+     * FRONT/BACK: moves with given stride.
+     * TURN LEFT/RIGHT: spot turning (one side forward, other backward).
      */
     void compute(float t, JointTargets& out, LegInfo legOut[4],
-                 const JoyInput& joy = {}) const
+                 const JoyInput& joy = {},
+                 float strdL = -1.0f, float strdR = -1.0f) const
     {
         float base_cy = -groundHeight;
         float dirL = +1.0f, dirR = +1.0f;
-        float strd = strideTurnMax; // Movements move with max stride
+        // Use provided per-side strides, or fall back to strideTurnMax
+        float effStrdL = (strdL > 0.0f) ? strdL : strideTurnMax;
+        float effStrdR = (strdR > 0.0f) ? strdR : strideTurnMax;
 
         if (action == Action::STOP) {
             for (int i = 0; i < 8; i++) out.angle[i] = 0.0f;
@@ -209,9 +214,10 @@ public:
             const LegMap& lm = LEG_MAP[li];
             float off = gaitOffset(lm);
             bool isLeft = (li == 0 || li == 1); // FL=0, RL=1 are Left; FR=2, RR=3 are Right
-            float legDir = isLeft ? dirL : dirR;
+            float legDir  = isLeft ? dirL : dirR;
+            float legStrd = isLeft ? effStrdL : effStrdR;
 
-            FootPose fp = footTrajectory(t + off, strd, lift, base_cy);
+            FootPose fp = footTrajectory(t + off, legStrd, lift, base_cy);
             float fx = fp.x * legDir;
             float fy = fp.y;
 

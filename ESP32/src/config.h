@@ -11,28 +11,28 @@
 #define WEB_PORT       80
 
 // -----------------------------------------------------------------------------
-//  Servo motor PWM  (ESP32 LEDC, 50 Hz)
-//  Joint  →  GPIO pin   (Pins 1-8 as requested)
+//  Servo motor PWM  (PCA9685 I2C 16-channel 12-bit PWM Driver, 50 Hz)
+//  Joint  →  PCA9685 Channel (Channels 0–7)
 // -----------------------------------------------------------------------------
-//   left_front_1  → pin 1   (FL Motor 1 / link1)
-//   left_front_2  → pin 2   (FL Motor 2 / link2)
-//   left_back_1   → pin 3   (RL Motor 1 / link3)
-//   left_back_2   → pin 4   (RL Motor 2 / link4)
-//   right_front_1 → pin 5   (FR Motor 1 / link5)
-//   right_front_2 → pin 6   (FR Motor 2 / link6)
-//   right_back_1  → pin 7   (RR Motor 1 / link7)
-//   right_back_2  → pin 8   (RR Motor 2 / link8)
-//   pin 9 → reserved
-constexpr uint8_t SERVO_PIN[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+//   left_front_1  → PCA9685 Ch 0   (FL Motor 1 / link1)
+//   left_front_2  → PCA9685 Ch 1   (FL Motor 2 / link2)
+//   left_back_1   → PCA9685 Ch 2   (RL Motor 1 / link3)
+//   left_back_2   → PCA9685 Ch 3   (RL Motor 2 / link4)
+//   right_front_1 → PCA9685 Ch 4   (FR Motor 1 / link5)
+//   right_front_2 → PCA9685 Ch 5   (FR Motor 2 / link6)
+//   right_back_1  → PCA9685 Ch 6   (RR Motor 1 / link7)
+//   right_back_2  → PCA9685 Ch 7   (RR Motor 2 / link8)
+constexpr uint8_t PCA9685_ADDR        = 0x40;    // Default I2C address
+constexpr uint8_t SERVO_CHANNEL[8]    = {0, 1, 2, 3, 4, 5, 6, 7};
+constexpr uint8_t SERVO_PIN[8]        = {0, 1, 2, 3, 4, 5, 6, 7}; // Alias for compatibility
 
-constexpr uint32_t SERVO_FREQ    = 50;      // Hz
-constexpr uint32_t SERVO_RES     = 16;      // LEDC resolution bits (0-65535)
-constexpr uint32_t SERVO_MIN_US  = 500;     // µs  ← full CCW
-constexpr uint32_t SERVO_MID_US  = 1500;    // µs  ← centre / stand
-constexpr uint32_t SERVO_MAX_US  = 2500;    // µs  ← full CW
-constexpr float    SERVO_MAX_RAD = 1.5708f; // ±π/2 rad clamp
+constexpr uint32_t SERVO_FREQ         = 50;      // Hz
+constexpr uint32_t SERVO_MIN_US       = 500;     // µs  ← full CCW
+constexpr uint32_t SERVO_MID_US       = 1500;    // µs  ← centre / stand
+constexpr uint32_t SERVO_MAX_US       = 2500;    // µs  ← full CW
+constexpr float    SERVO_MAX_RAD      = 1.5708f; // ±π/2 rad clamp
 
-// Joint name index (must match SERVO_PIN order above)
+// Joint name index (matches SERVO_CHANNEL order above)
 // 0=left_front_1  1=left_front_2  2=left_back_1  3=left_back_2
 // 4=right_front_1 5=right_front_2 6=right_back_1 7=right_back_2
 
@@ -40,15 +40,17 @@ constexpr float    SERVO_MAX_RAD = 1.5708f; // ±π/2 rad clamp
 //  I2C Sensors & Bus Configuration
 // -----------------------------------------------------------------------------
 // I2C bus (shared: 8-ch IR Tracker + 3× VL53L0X ToF + MPU-6050 IMU + TCS34725 colour)
+// FIX: GPIO19/20 are USB D-/D+ on ESP32-S3. GPIO22 does not exist on S3.
 constexpr uint8_t I2C_SDA = 18;
-constexpr uint8_t I2C_SCL = 19;
+constexpr uint8_t I2C_SCL =  8;  // FIX: was 19 (USB D- on S3). Use GPIO8.
 
 // 8-channel IR line sensor (I2C)
 constexpr uint8_t IR_I2C_ADDR = 0x12;  // I2C slave address
 constexpr uint8_t IR_REG_ADDR = 0x30;  // Register address returning bitmask byte
 
 // VL53L0X XSHUT pins (to assign unique addresses)
-constexpr uint8_t TOF_XSHUT[3] = {20, 21, 22};
+// FIX: was {20, 21, 22}. GPIO20=USB D+ on S3; GPIO22 doesn't exist on S3.
+constexpr uint8_t TOF_XSHUT[3] = { 5,  6,  9};  // safe GPIO1-range pins
 constexpr uint8_t TOF_ADDR[3]  = {0x29, 0x30, 0x31};  // after remapping
 
 // MPU-6050
@@ -56,7 +58,8 @@ constexpr uint8_t IMU_ADDR   = 0x68;
 
 // WS2812B + LDR Color Sensor
 constexpr uint8_t WS2812_PIN    = 10;       // GPIO pin for WS2812B Data In
-constexpr uint8_t LDR_PIN       = 11;       // Analog GPIO pin (ADC) for LDR
+// FIX: LDR_PIN was 11 (ADC2, conflicts with Wi-Fi). Use ADC1 pin instead.
+constexpr uint8_t LDR_PIN       =  4;       // GPIO4 = ADC1_CH3, Wi-Fi safe
 constexpr uint32_t COLOR_HEX_R  = 0xFF0000; // Red lighting hex
 constexpr uint32_t COLOR_HEX_G  = 0x00FF00; // Green lighting hex
 constexpr uint32_t COLOR_HEX_B  = 0x0000FF; // Blue lighting hex
@@ -92,3 +95,8 @@ constexpr float PID_SPEED_DEFAULT     = 0.4926f;
 // -----------------------------------------------------------------------------
 constexpr uint32_t GAIT_LOOP_US = 20000;   // 50 Hz gait loop (20 ms)
 constexpr uint32_t WS_SEND_MS   = 50;      // WebSocket push rate (20 Hz)
+
+// -----------------------------------------------------------------------------
+//  Failsafe
+// -----------------------------------------------------------------------------
+constexpr uint32_t CMD_TIMEOUT_MS = 500;   // Stop robot if no command received within 500 ms

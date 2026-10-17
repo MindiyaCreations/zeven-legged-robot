@@ -33,27 +33,25 @@
 // ---------------------------------------------------------------------------
 namespace _sns {
     // IR (I2C: 0x12, reg 0x30)
-    uint8_t irRawByte       = 0;
-    float   irVals[8]       = {};   // 0.0 = no line, 1.0 = line
+    inline uint8_t irRawByte       = 0;
+    inline float   irVals[8]       = {};   // 0.0 = no line, 1.0 = line
 
     // ToF
-    Adafruit_VL53L0X tofSensor[3];
-    uint16_t         tofMm[3]   = {};
-    bool             tofOk[3]   = {};
+    inline Adafruit_VL53L0X tofSensor[3];
+    inline uint16_t         tofMm[3]   = {};
+    inline bool             tofOk[3]   = {};
 
     // IMU
-    Adafruit_MPU6050 imu;
-    bool             imuOk      = false;
-    int16_t          ax=0, ay=0, az=0;
-    int16_t          gx=0, gy=0, gz=0;
+    inline Adafruit_MPU6050 imu;
+    inline bool             imuOk      = false;
+    inline int16_t          ax=0, ay=0, az=0;
+    inline int16_t          gx=0, gy=0, gz=0;
 
     // FastLED + LDR Color Sensor
-    CRGB     leds[1];
-    uint8_t  detectedColor = 0;  // 0=Red, 1=Green, 2=Blue
-    uint16_t avgR = 0, avgG = 0, avgB = 0;
-    bool     colorMeasured = false;
-
-    char buf[128];   // scratch printf buffer
+    inline CRGB     leds[1];
+    inline uint8_t  detectedColor = 0;  // 0=Red, 1=Green, 2=Blue
+    inline uint16_t avgR = 0, avgG = 0, avgB = 0;
+    inline bool     colorMeasured = false;
 }
 
 
@@ -63,19 +61,25 @@ namespace _sns {
 inline bool sensors_begin() {
     using namespace _sns;
 
-    Wire.begin(I2C_SDA, I2C_SCL);
+    // NOTE: Wire.begin() is called by ServoController::begin() which runs first.
+    // Calling it again here would reset the bus. Skip to avoid double-init.
     Wire.setClock(400000);
 
     // ── VL53L0X × 3  (step-up unique I2C addresses via XSHUT) ───────────
     // First, pull all XSHUT LOW → power-cycle all sensors
     for (int i = 0; i < 3; i++) { pinMode(TOF_XSHUT[i], OUTPUT); digitalWrite(TOF_XSHUT[i], LOW); }
     delay(10);
-    // Bring up one at a time and assign address
+    // Bring up one at a time and assign address, then start continuous ranging
     for (int i = 0; i < 3; i++) {
         digitalWrite(TOF_XSHUT[i], HIGH);
         delay(10);
         tofOk[i] = tofSensor[i].begin(TOF_ADDR[i], false, &Wire);
-        if (!tofOk[i]) Serial.printf("[WARN] VL53L0X #%d not found\n", i);
+        if (!tofOk[i]) {
+            Serial.printf("[WARN] VL53L0X #%d not found\n", i);
+        } else {
+            // Continuous ranging: new measurement every ~33 ms, non-blocking poll
+            tofSensor[i].startRangeContinuous(33);
+        }
     }
 
     // ── MPU-6050 IMU ─────────────────────────────────────────────────────
@@ -118,12 +122,15 @@ inline void sensors_read() {
         irVals[i] = ((irRawByte >> (7 - i)) & 0x01) ? 1.0f : 0.0f;
     }
 
-    // ── 3× VL53L0X ToF ────────────────────────────────────────────────────
+    // ── 3× VL53L0X ToF (non-blocking poll of continuous ranging) ─────────
     for (int i = 0; i < 3; i++) {
         if (!tofOk[i]) { tofMm[i] = 0xFFFF; continue; }
-        VL53L0X_RangingMeasurementData_t m;
-        tofSensor[i].rangingTest(&m, false);
-        tofMm[i] = (m.RangeStatus != 4) ? m.RangeMilliMeter : 0xFFFF;
+        // Only read if a new measurement is ready (no blocking wait)
+        if (tofSensor[i].isRangeComplete()) {
+            uint16_t range = tofSensor[i].readRangeResult();
+            tofMm[i] = (range < 8190) ? range : 0xFFFF;
+        }
+        // else keep the previous value
     }
 
     // ── MPU-6050 IMU ──────────────────────────────────────────────────────
@@ -209,8 +216,11 @@ inline uint8_t sensors_read_color() {
  * Example: "0xFF" means all 8 sensors detect the line.
  */
 inline const char* sensors_get_ir_hex() {
-    snprintf(_sns::buf, sizeof(_sns::buf), "0x%02X", _sns::irRawByte);
-    return _sns::buf;
+    // FIX: use a dedicated static buffer per accessor so ArduinoJson
+    // const char* pointers are never overwritten by subsequent calls.
+    static char buf[16];
+    snprintf(buf, sizeof(buf), "0x%02X", _sns::irRawByte);
+    return buf;
 }
 
 /** Returns raw float array [0.0..1.0] for each IR sensor (S1..S8). */
@@ -224,8 +234,10 @@ inline const float* sensors_get_ir_vals() { return _sns::irVals; }
  */
 inline const char* sensors_get_tof_hex(int n) {
     if (n < 0 || n > 2) return "0xFFFF";
-    snprintf(_sns::buf, sizeof(_sns::buf), "0x%04X", _sns::tofMm[n]);
-    return _sns::buf;
+    // FIX: dedicated static buffers per sensor index
+    static char buf[3][16];
+    snprintf(buf[n], sizeof(buf[n]), "0x%04X", _sns::tofMm[n]);
+    return buf[n];
 }
 
 /** Returns ToF distance in mm (0xFFFF = error). */
@@ -240,11 +252,13 @@ inline uint16_t sensors_get_tof_mm(int n) {
  * Format: "AX:0x???? AY:0x???? AZ:0x???? GX:0x???? GY:0x???? GZ:0x????"
  */
 inline const char* sensors_get_imu_hex() {
-    snprintf(_sns::buf, sizeof(_sns::buf),
+    // FIX: dedicated static buffer
+    static char buf[80];
+    snprintf(buf, sizeof(buf),
         "AX:0x%04X AY:0x%04X AZ:0x%04X GX:0x%04X GY:0x%04X GZ:0x%04X",
         (uint16_t)_sns::ax, (uint16_t)_sns::ay, (uint16_t)_sns::az,
         (uint16_t)_sns::gx, (uint16_t)_sns::gy, (uint16_t)_sns::gz);
-    return _sns::buf;
+    return buf;
 }
 
 /**
@@ -253,10 +267,12 @@ inline const char* sensors_get_imu_hex() {
  * Format: "COLOR:0x00 (R:0x???? G:0x???? B:0x????)"
  */
 inline const char* sensors_get_color_hex() {
-    snprintf(_sns::buf, sizeof(_sns::buf),
+    // FIX: dedicated static buffer
+    static char buf[64];
+    snprintf(buf, sizeof(buf),
         "COLOR:0x%02X (R:0x%04X G:0x%04X B:0x%04X)",
         _sns::detectedColor, _sns::avgR, _sns::avgG, _sns::avgB);
-    return _sns::buf;
+    return buf;
 }
 
 /** Returns detected color ID directly: 0 for Red, 1 for Green, 2 for Blue */
