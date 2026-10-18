@@ -26,6 +26,7 @@ constexpr uint8_t PCA9685_ADDR = 0x40; // Default I2C address
 constexpr uint8_t SERVO_CHANNEL[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 constexpr uint8_t SERVO_PIN[8] = {0, 1, 2, 3,
                                   4, 5, 6, 7}; // Alias for compatibility
+constexpr uint8_t GRAB_SERVO_CHANNEL = 8;     // PCA9685 Channel 8 for Ball Grab Mechanism
 
 constexpr uint32_t SERVO_FREQ =
     50; // Hz (50 Hz PWM standard for PCA9685 / RC servos)
@@ -68,7 +69,8 @@ constexpr uint8_t IMU_ADDR = 0x68;
 
 // WS2812B + LDR Color Sensor
 constexpr uint8_t COLOR_SENSOR1_LED_PIN = 15; // GPIO pin for WS2812B Data In
-constexpr uint8_t WS2812_STATUS_PIN = 48;      // GPIO pin 48 for WS2812B status / indicator LED
+constexpr uint8_t WS2812_STATUS_PIN =
+    48; // GPIO pin 48 for WS2812B status / indicator LED
 // FIX: LDR_PIN was 11 (ADC2, conflicts with Wi-Fi). Use ADC1 pin instead.
 constexpr uint8_t LDR_PIN = 16;            // GPIO4 = ADC1_CH3, Wi-Fi safe
 constexpr uint32_t COLOR_HEX_R = 0xFF0000; // Red lighting hex
@@ -78,11 +80,20 @@ constexpr uint32_t COLOR_HEX_B = 0x0000FF; // Blue lighting hex
 // -----------------------------------------------------------------------------
 //  Robot geometry (mm)  – must match five-bar-leg-simulator.html
 // -----------------------------------------------------------------------------
-constexpr float GEOM_BX = 12.2f;   // Motor base separation (Bx)
-constexpr float GEOM_L1 = 44.62f;  // Proximal link
-constexpr float GEOM_L2 = 64.0f;   // Distal link
-constexpr float GEOM_GND = 54.4f;  // Foot depth below motor line (Cy)
-constexpr float GEOM_LIFT = 20.0f; // Swing lift default
+// Distance from ground / standing body height (mm)
+constexpr float GROUND_DISTANCE_DEFAULT =
+    100.0f; // Default distance from ground (standing height)
+constexpr float GROUND_DISTANCE_MIN = 50.0f;  // Minimum distance from ground
+constexpr float GROUND_DISTANCE_MAX = 150.0f; // Maximum distance from ground
+
+// Leg lifting height (swing lift) (mm)
+constexpr float LIFT_HEIGHT_DEFAULT = 30.0f; // Default leg lift height (mm)
+constexpr float LIFT_HEIGHT_MIN = 10.0f;     // Minimum leg lift height (mm)
+constexpr float LIFT_HEIGHT_MAX = 60.0f;     // Maximum leg lift height (mm)
+
+constexpr float GEOM_GND =
+    GROUND_DISTANCE_DEFAULT; // Foot depth below motor line (Cy)
+constexpr float GEOM_LIFT = LIFT_HEIGHT_DEFAULT; // Swing lift default
 
 constexpr float STRIDE_DEFAULT = 75.0f;
 constexpr float STRIDE_MIN = 50.0f;

@@ -8,6 +8,7 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
 
 #include "config.h"
 #include "kinematics.h"
@@ -23,6 +24,31 @@ AsyncWebSocket    ws("/ws");
 
 ServoController   servos;
 GaitController    gaitCtrl;
+Preferences       prefs;
+
+void loadServoTrims() {
+    prefs.begin("trims", true);
+    for (int i = 0; i < 8; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "t%d", i);
+        servos.servoTrim[i] = prefs.getFloat(k, 0.0f);
+    }
+    prefs.end();
+    Serial.printf("[TRIMS] Loaded: [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f]\n",
+                  servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
+                  servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]);
+}
+
+void saveServoTrims() {
+    prefs.begin("trims", false);
+    for (int i = 0; i < 8; i++) {
+        char k[8];
+        snprintf(k, sizeof(k), "t%d", i);
+        prefs.putFloat(k, servos.servoTrim[i]);
+    }
+    prefs.end();
+    Serial.println("[TRIMS] Saved to NVS flash successfully.");
+}
 
 // PID Line-Following Controller State
 struct PIDState {
@@ -43,6 +69,12 @@ enum class ControlMode { STOP, MANUAL_JOY, LINE_FOLLOW };
 ControlMode currentMode = ControlMode::MANUAL_JOY;
 JoyInput joyInput;
 
+// Distance from the ground (mm) - controls the robot standing/walking body height
+float groundDistance = GROUND_DISTANCE_DEFAULT;
+
+// Leg lifting height (mm) - controls swing lift clearance off the ground
+float legLiftHeight  = LIFT_HEIGHT_DEFAULT;
+
 // Gait phase & timing
 unsigned long lastGaitMs = 0;
 unsigned long lastWsMs   = 0;
@@ -55,6 +87,9 @@ volatile bool  flag_rebuildLeg    = false;
 volatile bool  flag_readColor     = false;
 volatile bool  flag_broadcastNow  = false;
 volatile bool  flag_stopRobot     = false;
+volatile bool  flag_doGrab        = false;
+volatile bool  flag_doRelease     = false;
+volatile bool  flag_doAbortGrab   = false;
 
 JointTargets currentTargets;
 LegInfo      currentLegInfo[4];
@@ -101,9 +136,10 @@ void broadcastTelemetry() {
     if (!canSendAny) return;
 
     SensorSnapshot snap = sensors_snapshot();
-    char buf[512];
+    char buf[540];
     int len = snprintf(buf, sizeof(buf),
         "{\"angles\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f],"
+        "\"grab\":{\"deg\":%.1f,\"state\":%d},"
         "\"ir\":{\"hex\":\"0x%02X\",\"vals\":[%d,%d,%d,%d,%d,%d,%d,%d]},"
         "\"tof\":[{\"mm\":%u,\"hex\":\"0x%04X\"},{\"mm\":%u,\"hex\":\"0x%04X\"},{\"mm\":%u,\"hex\":\"0x%04X\"}],"
         "\"imu\":{\"ax\":%d,\"ay\":%d,\"az\":%d,\"gx\":%d,\"gy\":%d,\"gz\":%d,\"hex\":\"AX:0x%04X AY:0x%04X AZ:0x%04X\"},"
@@ -111,6 +147,7 @@ void broadcastTelemetry() {
         "\"line_err\":%.1f}",
         servos.lastDeg(0), servos.lastDeg(1), servos.lastDeg(2), servos.lastDeg(3),
         servos.lastDeg(4), servos.lastDeg(5), servos.lastDeg(6), servos.lastDeg(7),
+        servos.lastDeg(CH_GRAB), (int)gaitCtrl.grabState,
         (unsigned int)snap.irMask,
         (snap.irMask >> 7) & 1, (snap.irMask >> 6) & 1, (snap.irMask >> 5) & 1, (snap.irMask >> 4) & 1,
         (snap.irMask >> 3) & 1, (snap.irMask >> 2) & 1, (snap.irMask >> 1) & 1, snap.irMask & 1,
@@ -168,20 +205,38 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             if (!doc["kp"].isNull())       pid.kp = doc["kp"];
             if (!doc["ki"].isNull())       pid.ki = doc["ki"];
             if (!doc["kd"].isNull())       pid.kd = doc["kd"];
-            if (!doc["stride"].isNull())   gaitCtrl.stepLength = constrain((float)doc["stride"], 50.0f, 150.0f);
-            if (!doc["turn_min"].isNull()) gaitCtrl.strideTurnMin = constrain((float)doc["turn_min"], 50.0f, 150.0f);
-            if (!doc["turn_max"].isNull()) gaitCtrl.strideTurnMax = constrain((float)doc["turn_max"], 50.0f, 150.0f);
+            if (!doc["stride"].isNull())   gaitCtrl.stepLength = constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX);
+            if (!doc["turn_min"].isNull()) gaitCtrl.strideTurnMin = constrain((float)doc["turn_min"], TURN_STRIDE_MIN, TURN_STRIDE_MAX);
+            if (!doc["turn_max"].isNull()) gaitCtrl.strideTurnMax = constrain((float)doc["turn_max"], TURN_STRIDE_MIN, TURN_STRIDE_MAX);
             if (!doc["ground"].isNull()) {
-                float targetH = constrain((float)doc["ground"], 50.0f, 150.0f);
-                if (targetH != gaitCtrl.bodyHeightTarget) {
-                    gaitCtrl.bodyHeightTarget = targetH;
-                    gaitCtrl.poseSent = false;
+                groundDistance = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
+                if (groundDistance != gaitCtrl.bodyHeightTarget) {
+                    gaitCtrl.setGroundDistance(groundDistance);
                 }
             }
-            Serial.printf("[PARAMS] Ground:%.1f Stride:%.1f TurnMin:%.1f TurnMax:%.1f Kp:%.4f Ki:%.4f Kd:%.4f\n",
-                          gaitCtrl.bodyHeightTarget, gaitCtrl.stepLength,
-                          gaitCtrl.strideTurnMin, gaitCtrl.strideTurnMax,
-                          pid.kp, pid.ki, pid.kd);
+            if (!doc["lift"].isNull()) {
+                legLiftHeight = constrain((float)doc["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX);
+                gaitCtrl.setStepHeight(legLiftHeight);
+            }
+            if (!doc["cycle_ms"].isNull()) {
+                gaitCtrl.cycleMs = constrain((int)doc["cycle_ms"], 250, 4000);
+            }
+            if (!doc["speed"].isNull()) {
+                float spd = (float)doc["speed"];
+                if (spd > 0.05f) {
+                    if (spd <= 10.0f) {
+                        pid.speed = spd * PID_SPEED_DEFAULT;
+                        gaitCtrl.cycleMs = constrain((int)(1200.0f / spd), 250, 4000);
+                    } else {
+                        gaitCtrl.cycleMs = constrain((int)spd, 250, 4000);
+                    }
+                }
+            }
+            Serial.printf("[PARAMS] Speed:%.1f Cycle:%dms Ground:%.1f Lift:%.1f Stride:%.1f TurnMin:%.1f TurnMax:%.1f Kp:%.4f Ki:%.4f Kd:%.4f\n",
+                          doc["speed"] | 1.0f, gaitCtrl.cycleMs,
+                          gaitCtrl.bodyHeightTarget, gaitCtrl.stepHeight,
+                          gaitCtrl.stepLength, gaitCtrl.strideTurnMin,
+                          gaitCtrl.strideTurnMax, pid.kp, pid.ki, pid.kd);
         }
         else if (strcmp(cmd, "mode") == 0) {
             const char* m = doc["mode"] | "";
@@ -220,10 +275,51 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             }
             lastCmdMs = millis();
         }
+        else if (strcmp(cmd, "trims") == 0) {
+            JsonArray arr = doc["trims"].as<JsonArray>();
+            if (!arr.isNull() && arr.size() >= 8) {
+                for (int i = 0; i < 8; i++) {
+                    servos.servoTrim[i] = arr[i].as<float>();
+                }
+                if (doc["save"] | false) {
+                    saveServoTrims();
+                }
+                // Immediately apply new trims to servos
+                servos.write(currentTargets);
+            }
+            lastCmdMs = millis();
+        }
+        else if (strcmp(cmd, "get_trims") == 0) {
+            char trimBuf[160];
+            snprintf(trimBuf, sizeof(trimBuf),
+                "{\"type\":\"trims\",\"trims\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]}",
+                servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
+                servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
+            );
+            ws.textAll(trimBuf);
+        }
+        else if (strcmp(cmd, "grab") == 0 || (strcmp(cmd, "action") == 0 && strcmp(doc["action"] | "", "grab") == 0)) {
+            flag_doGrab = true;
+            lastCmdMs = millis();
+        }
+        else if (strcmp(cmd, "release") == 0 || (strcmp(cmd, "action") == 0 && strcmp(doc["action"] | "", "release") == 0)) {
+            flag_doRelease = true;
+            lastCmdMs = millis();
+        }
+        else if (strcmp(cmd, "abort_grab") == 0 || (strcmp(cmd, "action") == 0 && strcmp(doc["action"] | "", "abort_grab") == 0)) {
+            flag_doAbortGrab = true;
+            lastCmdMs = millis();
+        }
         else if (strcmp(cmd, "stop") == 0) {
             currentMode = ControlMode::STOP;
-            gaitCtrl.stop();
-            flag_standPose = true;  // deferred hardware call
+            flag_doGrab = false;
+            flag_doRelease = false;
+            if (gaitCtrl.grabBusy()) {
+                gaitCtrl.abortGrab();
+            } else {
+                gaitCtrl.stop();
+                flag_standPose = true;  // deferred hardware call
+            }
             lastCmdMs = millis();
         }
     }
@@ -234,6 +330,15 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
     if (type == WS_EVT_CONNECT) {
         Serial.printf("[WS] Client #%u connected\n", client->id());
         lastCmdMs = millis();  // reset failsafe timer on new connection
+
+        // Send current trims to client upon connecting
+        char trimBuf[160];
+        snprintf(trimBuf, sizeof(trimBuf),
+            "{\"type\":\"trims\",\"trims\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]}",
+            servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
+            servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
+        );
+        client->text(trimBuf);
     } else if (type == WS_EVT_DISCONNECT) {
         Serial.printf("[WS] Client #%u disconnected\n", client->id());
         // Auto-stop on disconnect disabled for continuous walk mode
@@ -262,6 +367,7 @@ void setup() {
     // 1. Initialize Servos (PCA9685 I2C Channels 0..7)
     Serial.println("[INIT] Initializing PCA9685 8 servo channels...");
     servos.begin();
+    loadServoTrims();
 
     // Neutral position (90 deg) first, then slowly raise body to stand
     for (uint8_t ch = 0; ch < 8; ch++) {
@@ -269,14 +375,15 @@ void setup() {
     }
     delay(500);
 
-    // Stand up sequence (smoothly raises body from 80 mm to 120 mm)
-    for (int h = (int)HIGHT_LOW; h <= (int)gaitCtrl.bodyHeightTarget; h++) {
+    // Stand up sequence (smoothly raises body from HIGHT_LOW to target ground distance)
+    gaitCtrl.setGroundDistance(groundDistance);
+    for (int h = (int)HIGHT_LOW; h <= (int)groundDistance; h++) {
         gaitCtrl.bodyHeightNow = (float)h;
         gaitCtrl.standPose(currentTargets);
         servos.write(currentTargets);
         delay(20);
     }
-    gaitCtrl.bodyHeightNow = gaitCtrl.bodyHeightTarget;
+    gaitCtrl.bodyHeightNow = groundDistance;
     delay(300);
 
     // 2. Initialize Sensors (IR array, 3x ToF, IMU, Color)
@@ -341,11 +448,43 @@ void loop() {
     unsigned long nowMs = millis();
 
     // ── 1. Deferred Hardware Commands from WebSocket Callback ───────────────
+    if (flag_doGrab) {
+        if (!gaitCtrl.grabBusy()) {
+            if (gaitCtrl.robotAtRest()) {
+                flag_doGrab = false;
+                gaitCtrl.startGrab();
+            } else {
+                currentMode = ControlMode::STOP;
+                gaitCtrl.stop();
+            }
+        } else {
+            flag_doGrab = false;
+        }
+    }
+    if (flag_doRelease) {
+        if (!gaitCtrl.grabBusy()) {
+            if (gaitCtrl.robotAtRest()) {
+                flag_doRelease = false;
+                gaitCtrl.startRelease();
+            } else {
+                currentMode = ControlMode::STOP;
+                gaitCtrl.stop();
+            }
+        } else {
+            flag_doRelease = false;
+        }
+    }
+    if (flag_doAbortGrab) {
+        flag_doAbortGrab = false;
+        gaitCtrl.abortGrab();
+    }
     if (flag_standPose) {
         flag_standPose = false;
-        gaitCtrl.stop();
-        gaitCtrl.standPose(currentTargets);
-        servos.write(currentTargets);
+        if (!gaitCtrl.grabBusy()) {
+            gaitCtrl.stop();
+            gaitCtrl.standPose(currentTargets);
+            servos.write(currentTargets);
+        }
     }
     if (flag_rebuildLeg) {
         flag_rebuildLeg = false;
@@ -377,7 +516,9 @@ void loop() {
             gaitCtrl.strideTarget = 1.0f;
             gaitCtrl.liftTarget   = 1.0f;
         } else if (currentMode == ControlMode::STOP) {
-            gaitCtrl.stop();
+            if (!gaitCtrl.grabBusy()) {
+                gaitCtrl.stop();
+            }
         }
 
         gaitCtrl.update(dt, currentTargets, currentLegInfo);

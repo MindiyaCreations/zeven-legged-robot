@@ -374,6 +374,186 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     color: var(--text-muted);
     text-align: center;
   }
+
+  /* Navigation Tabs */
+  .nav-tabs {
+    display: inline-flex;
+    background: rgba(15, 23, 42, 0.85);
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    gap: 4px;
+  }
+  .nav-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .nav-tab:hover {
+    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .nav-tab.active {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(2, 132, 199, 0.3) 100%);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.2);
+  }
+
+  /* Trims Page Layout */
+  .settings-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+  }
+  .trims-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-top: 10px;
+  }
+  @media(max-width: 900px) {
+    .trims-grid { grid-template-columns: 1fr; }
+  }
+  .trim-group-card {
+    background: rgba(10, 16, 30, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    backdrop-filter: blur(8px);
+  }
+  .trim-group-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding-bottom: 8px;
+    font-size: 0.85rem;
+  }
+  .trim-item {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: all 0.2s ease;
+  }
+  .trim-item:hover {
+    border-color: rgba(56, 189, 248, 0.3);
+    background: rgba(20, 30, 52, 0.7);
+  }
+  .trim-item-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .ch-badge {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.15);
+    color: var(--accent-cyan);
+    margin-right: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+  }
+  .trim-name {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-main);
+  }
+  .trim-val-pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    transition: all 0.15s ease;
+  }
+  .trim-val-pill.pos {
+    background: rgba(56, 189, 248, 0.15);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+  }
+  .trim-val-pill.neg {
+    background: rgba(251, 146, 60, 0.15);
+    color: var(--accent-orange);
+    border: 1px solid rgba(251, 146, 60, 0.3);
+  }
+  .trim-val-pill.zero {
+    background: rgba(52, 211, 153, 0.15);
+    color: var(--accent-green);
+    border: 1px solid rgba(52, 211, 153, 0.3);
+  }
+  .trim-slider-row input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent-cyan);
+    cursor: pointer;
+  }
+  .trim-btn-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .trim-btn-row button {
+    padding: 3px 8px;
+    font-size: 0.72rem;
+    font-family: 'JetBrains Mono', monospace;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--text-muted);
+  }
+  .trim-btn-row button:hover {
+    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.15);
+    border-color: var(--accent-cyan);
+  }
+  .trim-btn-row button.zero-btn {
+    background: rgba(52, 211, 153, 0.1);
+    color: var(--accent-green);
+    border-color: rgba(52, 211, 153, 0.25);
+  }
+  .eff-angle {
+    margin-left: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+  }
+  .trim-toast {
+    padding: 10px 16px;
+    background: rgba(52, 211, 153, 0.15);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    border-radius: 8px;
+    color: var(--accent-green);
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-align: center;
+    margin-top: 8px;
+    animation: fadeIn 0.3s ease;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 </style>
 </head>
 <body>
@@ -383,13 +563,25 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <h1>ZEVEN S3 QUADRUPED</h1>
     <span style="font-size: 0.8rem; color: var(--text-muted);" class="mono">ESP32-S3 FreeRTOS Monitor</span>
   </div>
+
+  <nav class="nav-tabs">
+    <button class="nav-tab active" id="tab-dashboard" onclick="switchPage('dashboard')">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span>Dashboard</span>
+    </button>
+    <button class="nav-tab" id="tab-settings" onclick="switchPage('settings')">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Servo Trims</span>
+    </button>
+  </nav>
+
   <div id="connStatus" class="status-badge">
     <span class="status-dot"></span>
     <span id="connText">DEMO SIMULATION</span>
   </div>
 </header>
 
-<div class="grid-container">
+<div class="grid-container" id="page-dashboard">
   <!-- LEFT COLUMN: 5-BAR LINKAGE LEGS & JOINT ANGLES TABLE (from robot_monitor.html) -->
   <div class="card">
     <div class="card-header">
@@ -522,8 +714,22 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <input type="range" id="p_ground" min="50.0" max="150.0" step="1.0" value="100.0" oninput="updateLabel('ground', this.value, ' mm')">
         </div>
         <div class="slider-item">
+          <div class="slider-label"><span>Leg Lifting Height (mm)</span><span id="val_lift">30.0 mm</span></div>
+          <input type="range" id="p_lift" min="10.0" max="60.0" step="1.0" value="30.0" oninput="updateLabel('lift', this.value, ' mm')">
+        </div>
+        <div class="slider-item">
           <div class="slider-label"><span>Stride Length (mm)</span><span id="val_stride">75.0 mm</span></div>
           <input type="range" id="p_stride" min="50.0" max="150.0" step="1.0" value="75.0" oninput="updateLabel('stride', this.value, ' mm')">
+        </div>
+        <div class="slider-item">
+          <div class="slider-label"><span>Walking Speed (Gait Pace)</span><span id="val_speed" style="font-weight: 700; color: var(--accent-cyan);">1.0x (1200 ms)</span></div>
+          <input type="range" id="p_speed" min="0.5" max="5.0" step="0.1" value="1.0" oninput="updateLabel('speed', this.value, 'x')">
+          <div style="display: flex; gap: 6px; margin-top: 4px;">
+            <button type="button" style="flex: 1; padding: 4px 4px; font-size: 0.68rem;" onclick="setSpeedPreset(1.0)">1.0x (Med)</button>
+            <button type="button" style="flex: 1; padding: 4px 4px; font-size: 0.68rem;" onclick="setSpeedPreset(2.0)">2.0x (Fast)</button>
+            <button type="button" style="flex: 1; padding: 4px 4px; font-size: 0.68rem;" onclick="setSpeedPreset(3.5)">3.5x (Turbo)</button>
+            <button type="button" class="primary" style="flex: 1.2; padding: 4px 4px; font-size: 0.68rem; background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%); border: none; font-weight: bold;" onclick="setSpeedPreset(5.0)">⚡ MAX (5.0x)</button>
+          </div>
         </div>
         <div class="slider-item">
           <div class="slider-label"><span>Min Stride for Turn (Inner)</span><span id="val_turn_min">50.0 mm</span></div>
@@ -608,11 +814,377 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button onclick="setMode('walk')">WALK GAIT</button>
         <button class="danger" onclick="stopRobot()">EMERGENCY STOP</button>
       </div>
+
+      <!-- BALL GRAB MECHANISM CONTROLS (PCA9685 CH 8) -->
+      <div style="margin-top: 14px; padding: 12px 14px; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--card-border); border-radius: 12px; display: flex; flex-direction: column; gap: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan); display: flex; align-items: center; gap: 6px;">
+            <span>⚽</span> Ball Mechanism (PCA9685 Ch 8)
+          </span>
+          <span id="grabStatusBadge" class="hex-pill" style="background: rgba(56, 189, 248, 0.15); color: var(--accent-cyan); font-weight: 600;">IDLE (90°)</span>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <button type="button" id="btnGetBall" class="primary" style="flex: 1.5; min-width: 140px; padding: 10px 14px; font-weight: 700; font-size: 0.82rem; background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35); display: flex; align-items: center; justify-content: center; gap: 8px;" onclick="getBall()">
+            <span style="font-size: 1.1rem;">⚽</span> GET BALL
+          </button>
+          <button type="button" id="btnReleaseBall" class="primary" style="flex: 1.5; min-width: 140px; padding: 10px 14px; font-weight: 700; font-size: 0.82rem; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); border: none; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.35); display: flex; align-items: center; justify-content: center; gap: 8px;" onclick="releaseBall()">
+            <span style="font-size: 1.1rem;">⚡</span> RELEASE BALL
+          </button>
+          <button type="button" id="btnAbortBall" style="flex: 0.8; min-width: 90px; padding: 10px 10px; font-size: 0.78rem; font-weight: 600; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5;" onclick="abortBall()">
+            ABORT
+          </button>
+        </div>
+        <div style="font-size: 0.70rem; color: var(--text-muted); display: flex; justify-content: space-between;">
+          <span>Keys: <b>V</b> (Get Ball) / <b>R</b> (Release Ball)</span>
+          <span id="grabDegLabel" style="font-family: 'JetBrains Mono', monospace; color: var(--accent-cyan);">Servo: 90.0°</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SETTINGS PAGE: PCA9685 SERVO TRIMS CALIBRATION -->
+<div id="page-settings" class="settings-page" style="display: none;">
+  <div class="card" style="width: 100%;">
+    <div class="card-header">
+      <div>
+        <span class="card-title">⚙️ PCA9685 Servo Trim Calibration</span>
+        <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;">
+          Calibrate zero-point offsets in degrees (-30.0° to +30.0°) for each joint. Trims are applied live to mechanical neutral and can be permanently saved to ESP32 Flash (NVS).
+        </div>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <button class="primary" style="padding: 7px 14px; font-size: 0.78rem;" onclick="saveTrimsToFlash()">💾 SAVE TO FLASH (NVS)</button>
+        <button style="padding: 7px 14px; font-size: 0.78rem;" onclick="testStandPose()">⚡ STAND POSE TEST</button>
+        <button class="danger" style="padding: 7px 14px; font-size: 0.78rem;" onclick="resetAllTrims()">↺ RESET ALL (0°)</button>
+      </div>
+    </div>
+
+    <div id="trimToast" class="trim-toast" style="display: none;"></div>
+
+    <div class="trims-grid">
+      <!-- FRONT LEFT (FL) -->
+      <div class="trim-group-card">
+        <div class="trim-group-header">
+          <span style="color: var(--accent-cyan); font-weight: 700;">FRONT LEFT LEG (FL)</span>
+          <span class="hex-pill">CH 0 & CH 1</span>
+        </div>
+        <!-- FL1: Ch 0 -->
+        <div class="trim-item" id="trim-card-0">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 0</span>
+              <span class="trim-name">left_front_1 (FL Motor 1 / link1)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-0">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-0" oninput="onTrimInput(0, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(0, -1.0)">-1°</button>
+            <button onclick="stepTrim(0, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(0, 0)">0.0°</button>
+            <button onclick="stepTrim(0, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(0, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-0">Eff: 90.0°</span>
+          </div>
+        </div>
+        <!-- FL2: Ch 1 -->
+        <div class="trim-item" id="trim-card-1">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 1</span>
+              <span class="trim-name">left_front_2 (FL Motor 2 / link2)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-1">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-1" oninput="onTrimInput(1, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(1, -1.0)">-1°</button>
+            <button onclick="stepTrim(1, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(1, 0)">0.0°</button>
+            <button onclick="stepTrim(1, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(1, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-1">Eff: 90.0°</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- FRONT RIGHT (FR) -->
+      <div class="trim-group-card">
+        <div class="trim-group-header">
+          <span style="color: var(--accent-orange); font-weight: 700;">FRONT RIGHT LEG (FR)</span>
+          <span class="hex-pill">CH 4 & CH 5</span>
+        </div>
+        <!-- FR1: Ch 4 -->
+        <div class="trim-item" id="trim-card-4">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 4</span>
+              <span class="trim-name">right_front_1 (FR Motor 1 / link5)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-4">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-4" oninput="onTrimInput(4, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(4, -1.0)">-1°</button>
+            <button onclick="stepTrim(4, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(4, 0)">0.0°</button>
+            <button onclick="stepTrim(4, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(4, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-4">Eff: 90.0°</span>
+          </div>
+        </div>
+        <!-- FR2: Ch 5 -->
+        <div class="trim-item" id="trim-card-5">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 5</span>
+              <span class="trim-name">right_front_2 (FR Motor 2 / link6)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-5">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-5" oninput="onTrimInput(5, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(5, -1.0)">-1°</button>
+            <button onclick="stepTrim(5, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(5, 0)">0.0°</button>
+            <button onclick="stepTrim(5, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(5, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-5">Eff: 90.0°</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- REAR LEFT (RL) -->
+      <div class="trim-group-card">
+        <div class="trim-group-header">
+          <span style="color: var(--accent-cyan); font-weight: 700;">REAR LEFT LEG (RL)</span>
+          <span class="hex-pill">CH 2 & CH 3</span>
+        </div>
+        <!-- RL1: Ch 2 -->
+        <div class="trim-item" id="trim-card-2">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 2</span>
+              <span class="trim-name">left_back_1 (RL Motor 1 / link3)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-2">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-2" oninput="onTrimInput(2, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(2, -1.0)">-1°</button>
+            <button onclick="stepTrim(2, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(2, 0)">0.0°</button>
+            <button onclick="stepTrim(2, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(2, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-2">Eff: 90.0°</span>
+          </div>
+        </div>
+        <!-- RL2: Ch 3 -->
+        <div class="trim-item" id="trim-card-3">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 3</span>
+              <span class="trim-name">left_back_2 (RL Motor 2 / link4)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-3">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-3" oninput="onTrimInput(3, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(3, -1.0)">-1°</button>
+            <button onclick="stepTrim(3, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(3, 0)">0.0°</button>
+            <button onclick="stepTrim(3, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(3, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-3">Eff: 90.0°</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- REAR RIGHT (RR) -->
+      <div class="trim-group-card">
+        <div class="trim-group-header">
+          <span style="color: var(--accent-orange); font-weight: 700;">REAR RIGHT LEG (RR)</span>
+          <span class="hex-pill">CH 6 & CH 7</span>
+        </div>
+        <!-- RR1: Ch 6 -->
+        <div class="trim-item" id="trim-card-6">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 6</span>
+              <span class="trim-name">right_back_1 (RR Motor 1 / link7)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-6">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-6" oninput="onTrimInput(6, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(6, -1.0)">-1°</button>
+            <button onclick="stepTrim(6, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(6, 0)">0.0°</button>
+            <button onclick="stepTrim(6, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(6, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-6">Eff: 90.0°</span>
+          </div>
+        </div>
+        <!-- RR2: Ch 7 -->
+        <div class="trim-item" id="trim-card-7">
+          <div class="trim-item-header">
+            <div>
+              <span class="ch-badge">CH 7</span>
+              <span class="trim-name">right_back_2 (RR Motor 2 / link8)</span>
+            </div>
+            <span class="trim-val-pill zero" id="trim-val-7">0.0°</span>
+          </div>
+          <div class="trim-slider-row">
+            <input type="range" min="-30" max="30" step="0.5" value="0" id="slider-trim-7" oninput="onTrimInput(7, this.value)">
+          </div>
+          <div class="trim-btn-row">
+            <button onclick="stepTrim(7, -1.0)">-1°</button>
+            <button onclick="stepTrim(7, -0.1)">-0.1°</button>
+            <button class="zero-btn" onclick="setTrim(7, 0)">0.0°</button>
+            <button onclick="stepTrim(7, +0.1)">+0.1°</button>
+            <button onclick="stepTrim(7, +1.0)">+1°</button>
+            <span class="eff-angle" id="eff-7">Eff: 90.0°</span>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
 
 <script>
+  // Servo Trims Management
+  let currentTrims = [0, 0, 0, 0, 0, 0, 0, 0];
+  let _trimDebounce = null;
+  let lastAngles = [90, 90, 90, 90, 90, 90, 90, 90];
+
+  function switchPage(page) {
+    const dashPage = document.getElementById('page-dashboard');
+    const settPage = document.getElementById('page-settings');
+    const tabDash  = document.getElementById('tab-dashboard');
+    const tabSett  = document.getElementById('tab-settings');
+
+    if (page === 'settings') {
+      dashPage.style.display = 'none';
+      settPage.style.display = 'flex';
+      tabDash.classList.remove('active');
+      tabSett.classList.add('active');
+      updateAllTrimDisplays();
+    } else {
+      dashPage.style.display = 'grid';
+      settPage.style.display = 'none';
+      tabDash.classList.add('active');
+      tabSett.classList.remove('active');
+    }
+  }
+
+  function updateTrimUI(ch, val) {
+    const v = Math.round(parseFloat(val) * 10) / 10;
+    currentTrims[ch] = v;
+    const pill = document.getElementById('trim-val-' + ch);
+    const slider = document.getElementById('slider-trim-' + ch);
+    const eff = document.getElementById('eff-' + ch);
+
+    if (slider) slider.value = v;
+    if (pill) {
+      pill.textContent = (v > 0 ? '+' : '') + v.toFixed(1) + '°';
+      pill.className = 'trim-val-pill ' + (Math.abs(v) < 0.01 ? 'zero' : (v > 0 ? 'pos' : 'neg'));
+    }
+    if (eff) {
+      const effAng = (lastAngles[ch] || 90.0) + v;
+      eff.textContent = `Eff: ${effAng.toFixed(1)}°`;
+    }
+  }
+
+  function updateAllTrimDisplays() {
+    for (let i = 0; i < 8; i++) {
+      updateTrimUI(i, currentTrims[i]);
+    }
+  }
+
+  function onTrimInput(ch, val) {
+    updateTrimUI(ch, val);
+    if (_trimDebounce) clearTimeout(_trimDebounce);
+    _trimDebounce = setTimeout(() => {
+      sendTrims(false);
+    }, 40);
+  }
+
+  function stepTrim(ch, delta) {
+    let v = Math.round((currentTrims[ch] + delta) * 10) / 10;
+    v = Math.max(-30.0, Math.min(30.0, v));
+    updateTrimUI(ch, v);
+    sendTrims(false);
+  }
+
+  function setTrim(ch, val) {
+    updateTrimUI(ch, val);
+    sendTrims(false);
+  }
+
+  function resetAllTrims() {
+    for (let i = 0; i < 8; i++) {
+      updateTrimUI(i, 0.0);
+    }
+    sendTrims(false);
+    showTrimToast('↺ All servo trims reset to 0.0°');
+  }
+
+  function saveTrimsToFlash() {
+    sendTrims(true);
+    showTrimToast('💾 Successfully saved all trims to ESP32 Flash (NVS)!');
+  }
+
+  function testStandPose() {
+    stopRobot();
+    showTrimToast('⚡ Robot standing at neutral mid pose (90°)');
+  }
+
+  function showTrimToast(msg) {
+    const t = document.getElementById('trimToast');
+    if (t) {
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 3500);
+    }
+  }
+
+  function sendTrims(save = false) {
+    if (isDemoMode) {
+      showTrimToast(save ? '💾 Trims saved (Simulation Mode)' : 'Applied live (Simulation Mode)');
+      return;
+    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({
+      cmd: "trims",
+      trims: currentTrims,
+      save: save
+    }));
+  }
+
+  function handleTrimsUpdate(trims) {
+    if (Array.isArray(trims) && trims.length >= 8) {
+      for (let i = 0; i < 8; i++) {
+        currentTrims[i] = parseFloat(trims[i]) || 0.0;
+      }
+      updateAllTrimDisplays();
+    }
+  }
+
   // Robot Geometry Constants (from Lowrie 70/112mm kinematics)
   const GEOM = { bx: 24.0, l1: 70.0, l2: 112.0, ground: 100.0 };
   const LEGS = ['FL', 'FR', 'RL', 'RR'];
@@ -732,6 +1304,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (d.angles) {
       for (let i = 0; i < 8; i++) {
         const v = d.angles[i];
+        lastAngles[i] = v;
         const delta = v - 90.0;
         const sign = delta >= 0 ? '+' : '';
         const txt = document.getElementById('v-' + i);
@@ -745,6 +1318,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           m.style.left = (f >= 0 ? 50 : 50 + f) + '%';
           m.style.width = Math.max(1, Math.abs(f)) + '%';
           m.style.background = delta >= 0 ? 'var(--accent-cyan)' : 'var(--accent-orange)';
+        }
+        const eff = document.getElementById('eff-' + i);
+        if (eff) {
+          const effAng = v + currentTrims[i];
+          eff.textContent = `Eff: ${effAng.toFixed(1)}°`;
         }
       }
 
@@ -795,6 +1373,38 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (d.line_err !== undefined) {
       document.getElementById('lineErrVal').innerText = d.line_err.toFixed(1) + ' mm';
     }
+
+    if (d.grab) {
+      const gDeg = d.grab.deg !== undefined ? d.grab.deg : 90.0;
+      const gState = d.grab.state || 0;
+      const degLbl = document.getElementById('grabDegLabel');
+      if (degLbl) degLbl.textContent = `Servo: ${gDeg.toFixed(1)}°`;
+
+      const badge = document.getElementById('grabStatusBadge');
+      if (badge) {
+        const stateLabels = [
+          `IDLE (${gDeg.toFixed(0)}°)`,
+          `LOWERING (${gDeg.toFixed(0)}°)`,
+          `WALK TO BALL`,
+          `STOPPING`,
+          `HOLDING BALL`,
+          `LIFTING UP`,
+          `RELEASING (${gDeg.toFixed(0)}°)`
+        ];
+        const lbl = stateLabels[gState] || `STATE ${gState} (${gDeg.toFixed(0)}°)`;
+        badge.textContent = lbl;
+        if (gState === 0) {
+          badge.style.background = 'rgba(56, 189, 248, 0.15)';
+          badge.style.color = 'var(--accent-cyan)';
+        } else if (gState >= 1 && gState <= 5) {
+          badge.style.background = 'rgba(16, 185, 129, 0.2)';
+          badge.style.color = '#34d399';
+        } else {
+          badge.style.background = 'rgba(245, 158, 11, 0.2)';
+          badge.style.color = '#fbbf24';
+        }
+      }
+    }
   }
 
   // WebSocket Connection & Reconnect
@@ -820,6 +1430,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       // Stop demo simulation now that we have a real connection
       isDemoMode = false;
       if (_demoInterval) { clearInterval(_demoInterval); _demoInterval = null; }
+      // Fetch latest saved trims from robot
+      ws.send(JSON.stringify({ cmd: "get_trims" }));
     };
     ws.onclose = () => {
       document.getElementById('connStatus').style.background = 'rgba(251, 191, 36, 0.15)';
@@ -844,7 +1456,12 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             const parsed = parseCSVTelemetry(evt.data);
             if (parsed) renderTelemetry(parsed);
           } else {
-            renderTelemetry(JSON.parse(evt.data));
+            const parsed = JSON.parse(evt.data);
+            if (parsed.type === 'trims') {
+              handleTrimsUpdate(parsed.trims);
+            } else {
+              renderTelemetry(parsed);
+            }
           }
         }
       } catch(e) {
@@ -922,6 +1539,90 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ cmd: "stop" }));
     }
+  }
+
+  // Ball Grab Mechanism Handlers
+  let _demoGrabTimeout = null;
+  let demoGrabAngle = 90.0;
+  let demoGrabState = 0;
+
+  function getBall() {
+    const badge = document.getElementById('grabStatusBadge');
+    if (badge) {
+      badge.textContent = 'GRABBING...';
+      badge.style.background = 'rgba(16, 185, 129, 0.2)';
+      badge.style.color = '#34d399';
+    }
+    if (isDemoMode) {
+      simulateGrabSequence();
+      return;
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "grab" }));
+    }
+  }
+
+  function releaseBall() {
+    const badge = document.getElementById('grabStatusBadge');
+    if (badge) {
+      badge.textContent = 'RELEASING...';
+      badge.style.background = 'rgba(245, 158, 11, 0.2)';
+      badge.style.color = '#fbbf24';
+    }
+    if (isDemoMode) {
+      simulateReleaseSequence();
+      return;
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "release" }));
+    }
+  }
+
+  function abortBall() {
+    const badge = document.getElementById('grabStatusBadge');
+    if (badge) {
+      badge.textContent = 'ABORTING...';
+      badge.style.background = 'rgba(239, 68, 68, 0.2)';
+      badge.style.color = '#f87171';
+    }
+    if (isDemoMode) {
+      if (_demoGrabTimeout) clearTimeout(_demoGrabTimeout);
+      demoGrabAngle = 90.0;
+      demoGrabState = 0;
+      return;
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "abort_grab" }));
+    }
+  }
+
+  function simulateGrabSequence() {
+    if (_demoGrabTimeout) clearTimeout(_demoGrabTimeout);
+    demoGrabState = 1; // Lowering
+    demoGrabAngle = 20.0;
+    _demoGrabTimeout = setTimeout(() => {
+      demoGrabState = 2; // Walk
+      _demoGrabTimeout = setTimeout(() => {
+        demoGrabState = 4; // Hold
+        _demoGrabTimeout = setTimeout(() => {
+          demoGrabState = 5; // Lift up
+          demoGrabAngle = 90.0;
+          _demoGrabTimeout = setTimeout(() => {
+            demoGrabState = 0; // Idle
+          }, 800);
+        }, 1200);
+      }, 1000);
+    }, 800);
+  }
+
+  function simulateReleaseSequence() {
+    if (_demoGrabTimeout) clearTimeout(_demoGrabTimeout);
+    demoGrabState = 6; // Release
+    demoGrabAngle = 120.0;
+    _demoGrabTimeout = setTimeout(() => {
+      demoGrabAngle = 90.0;
+      demoGrabState = 0; // Idle
+    }, 1500);
   }
 
   // Virtual Joystick Pointer Handlers
@@ -1013,6 +1714,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     else if (k === 's' || e.key === 'ArrowDown') startMove('back');
     else if (k === 'a' || e.key === 'ArrowLeft') startMove('left');
     else if (k === 'd' || e.key === 'ArrowRight') startMove('right');
+    else if (k === 'v') getBall();
+    else if (k === 'r') releaseBall();
     else if (k === ' ' || e.key === 'Escape') stopRobot();
   });
 
@@ -1098,7 +1801,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           hex: 'AX:0x0000 AY:0x0000 AZ:0x03D5'
         },
         color: { id: (Math.floor(_demoPhase / 4)) % 3, hex: 'COLOR:0x0' + ((Math.floor(_demoPhase / 4)) % 3) },
-        line_err: Math.sin(_demoPhase * 0.5) * 5.5
+        line_err: Math.sin(_demoPhase * 0.5) * 5.5,
+        grab: { deg: demoGrabAngle, state: demoGrabState }
       });
     }, 45);
   }
@@ -1106,7 +1810,17 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   let _paramDebounce = null;
   function updateLabel(id, val, suffix) {
     const el = document.getElementById('val_' + id);
-    if (el) el.innerText = val + suffix;
+    if (id === 'speed') {
+      const spd = parseFloat(val);
+      const ms = Math.max(240, Math.round(1200 / spd));
+      const tag = spd >= 4.5 ? ' ⚡ MAX' : (spd >= 3.0 ? ' (Turbo)' : (spd >= 2.0 ? ' (Fast)' : ''));
+      if (el) {
+        el.innerText = `${spd.toFixed(1)}x (${ms} ms)${tag}`;
+        el.style.color = spd >= 4.0 ? 'var(--accent-red)' : (spd >= 2.5 ? 'var(--accent-amber)' : 'var(--accent-cyan)');
+      }
+    } else {
+      if (el) el.innerText = val + suffix;
+    }
     if (id === 'ground') {
       GEOM.ground = parseFloat(val);
       standThetas = getStandThetas(GEOM.ground);
@@ -1116,11 +1830,25 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     _paramDebounce = setTimeout(sendParams, 60);
   }
 
+  function setSpeedPreset(val) {
+    const slider = document.getElementById('p_speed');
+    if (slider) {
+      slider.value = val;
+      updateLabel('speed', val, 'x');
+      sendParams();
+    }
+  }
+
   function sendParams() {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const spd = parseFloat(document.getElementById('p_speed')?.value || 1.0);
+    const cycleMs = Math.max(240, Math.round(1200 / spd));
     ws.send(JSON.stringify({
       cmd: "params",
+      speed: spd,
+      cycle_ms: cycleMs,
       ground: parseFloat(document.getElementById('p_ground').value),
+      lift: parseFloat(document.getElementById('p_lift').value),
       stride: parseFloat(document.getElementById('p_stride').value),
       turn_min: parseFloat(document.getElementById('p_turn_min').value),
       turn_max: parseFloat(document.getElementById('p_turn_max').value),
@@ -1159,6 +1887,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   window.onload = () => {
     connectWS();
     initJoystick();
+    updateAllTrimDisplays();
   };
 </script>
 </body>
