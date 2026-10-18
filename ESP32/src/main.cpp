@@ -43,9 +43,8 @@ enum class ControlMode { STOP, MANUAL_JOY, LINE_FOLLOW };
 ControlMode currentMode = ControlMode::MANUAL_JOY;
 JoyInput joyInput;
 
-// Gait phase tracking
-float gaitPhase = 0.0f;
-unsigned long lastGaitUs = 0;
+// Gait phase & timing
+unsigned long lastGaitMs = 0;
 unsigned long lastWsMs   = 0;
 unsigned long lastSnsMs  = 0;
 unsigned long lastCmdMs  = 0;  // Failsafe: timestamp of last meaningful command
@@ -91,60 +90,49 @@ void computeLineError() {
 void broadcastTelemetry() {
     if (ws.count() == 0) return;
 
-    JsonDocument doc;
-
-    // Joint Angles (deg)
-    JsonArray angles = doc["angles"].to<JsonArray>();
-    for (int i = 0; i < 8; i++) {
-        angles.add(round(servos.lastDeg(i) * 10.0f) / 10.0f);
+    // Check if at least one client has an unblocked send queue
+    bool canSendAny = false;
+    for (auto c : ws.getClients()) {
+        if (c && c->status() == WS_CONNECTED && c->canSend()) {
+            canSendAny = true;
+            break;
+        }
     }
+    if (!canSendAny) return;
 
-    // Hex strings: ArduinoJson stores const char* by pointer.
-    // sensors_get_*_hex() now each use their own static buffer (fixed),
-    // but wrapping in String copies the data into the JSON document.
-    JsonObject irObj = doc["ir"].to<JsonObject>();
-    irObj["hex"] = String(sensors_get_ir_hex());
-    JsonArray irVals = irObj["vals"].to<JsonArray>();
-    const float* rawIr = sensors_get_ir_vals();
-    for (int i = 0; i < 8; i++) irVals.add(rawIr[i]);
-
-    // ToF Sensors (Front, Left, Right)
-    JsonArray tofArr = doc["tof"].to<JsonArray>();
-    for (int i = 0; i < 3; i++) {
-        JsonObject t = tofArr.add<JsonObject>();
-        t["mm"]  = sensors_get_tof_mm(i);
-        t["hex"] = String(sensors_get_tof_hex(i));
-    }
-
-    // IMU
-    JsonObject imuObj = doc["imu"].to<JsonObject>();
-    imuObj["hex"] = String(sensors_get_imu_hex());
     SensorSnapshot snap = sensors_snapshot();
-    imuObj["ax"] = snap.ax;
-    imuObj["ay"] = snap.ay;
-    imuObj["az"] = snap.az;
-    imuObj["gx"] = snap.gx;
-    imuObj["gy"] = snap.gy;
-    imuObj["gz"] = snap.gz;
+    char buf[512];
+    int len = snprintf(buf, sizeof(buf),
+        "{\"angles\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f],"
+        "\"ir\":{\"hex\":\"0x%02X\",\"vals\":[%d,%d,%d,%d,%d,%d,%d,%d]},"
+        "\"tof\":[{\"mm\":%u,\"hex\":\"0x%04X\"},{\"mm\":%u,\"hex\":\"0x%04X\"},{\"mm\":%u,\"hex\":\"0x%04X\"}],"
+        "\"imu\":{\"ax\":%d,\"ay\":%d,\"az\":%d,\"gx\":%d,\"gy\":%d,\"gz\":%d,\"hex\":\"AX:0x%04X AY:0x%04X AZ:0x%04X\"},"
+        "\"color\":{\"id\":%u,\"hex\":\"COLOR:0x0%u\"},"
+        "\"line_err\":%.1f}",
+        servos.lastDeg(0), servos.lastDeg(1), servos.lastDeg(2), servos.lastDeg(3),
+        servos.lastDeg(4), servos.lastDeg(5), servos.lastDeg(6), servos.lastDeg(7),
+        (unsigned int)snap.irMask,
+        (snap.irMask >> 7) & 1, (snap.irMask >> 6) & 1, (snap.irMask >> 5) & 1, (snap.irMask >> 4) & 1,
+        (snap.irMask >> 3) & 1, (snap.irMask >> 2) & 1, (snap.irMask >> 1) & 1, snap.irMask & 1,
+        (unsigned int)snap.tofMm[0], (unsigned int)(snap.tofMm[0] & 0xFFFF),
+        (unsigned int)snap.tofMm[1], (unsigned int)(snap.tofMm[1] & 0xFFFF),
+        (unsigned int)snap.tofMm[2], (unsigned int)(snap.tofMm[2] & 0xFFFF),
+        (int)snap.ax, (int)snap.ay, (int)snap.az,
+        (int)snap.gx, (int)snap.gy, (int)snap.gz,
+        (uint16_t)snap.ax, (uint16_t)snap.ay, (uint16_t)snap.az,
+        (unsigned int)snap.colorId, (unsigned int)snap.colorId,
+        pid.error_mm
+    );
 
-    // Color
-    JsonObject colorObj = doc["color"].to<JsonObject>();
-    colorObj["hex"] = String(sensors_get_color_hex());
-    colorObj["id"]  = snap.colorId;
-    colorObj["r"]   = snap.cr;
-    colorObj["g"]   = snap.cg;
-    colorObj["b"]   = snap.cb;
-
-    doc["line_err"] = pid.error_mm;
-
-    String jsonStr;
-    serializeJson(doc, jsonStr);
-    ws.textAll(jsonStr);
+    if (len > 0 && len < (int)sizeof(buf)) {
+        for (auto c : ws.getClients()) {
+            if (c && c->status() == WS_CONNECTED && c->canSend()) {
+                c->text(buf, (size_t)len);
+            }
+        }
+    }
 }
 
-// -----------------------------------------------------------------------------
-//  WebSocket Event Handler
-// -----------------------------------------------------------------------------
 // -----------------------------------------------------------------------------
 //  WebSocket Event Handler
 //  IMPORTANT: This runs in the async_tcp task (different core/context from loop()).
@@ -154,10 +142,12 @@ void broadcastTelemetry() {
 void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
     if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
-        data[len] = 0;
         JsonDocument doc;
-        DeserializationError err = deserializeJson(doc, (char*)data);
-        if (err) return;
+        DeserializationError err = deserializeJson(doc, (const char*)data, len);
+        if (err) {
+            Serial.printf("[WS] JSON parse error: %s\n", err.c_str());
+            return;
+        }
 
         const char* cmd = doc["cmd"] | "";
 
@@ -168,9 +158,9 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
 
             if (joyInput.active) {
                 currentMode = ControlMode::MANUAL_JOY;
-                gaitCtrl.action = Action::JOY;
+                gaitCtrl.handleJoy(joyInput.vx, joyInput.vz);
             } else {
-                gaitCtrl.action = Action::STOP;
+                gaitCtrl.stop();
             }
             lastCmdMs = millis();
         }
@@ -178,31 +168,30 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             if (!doc["kp"].isNull())       pid.kp = doc["kp"];
             if (!doc["ki"].isNull())       pid.ki = doc["ki"];
             if (!doc["kd"].isNull())       pid.kd = doc["kd"];
-            // Clamp stride/turn params to safe hardware ranges
-            if (!doc["stride"].isNull())   gaitCtrl.stride       = constrain((float)doc["stride"],   STRIDE_MIN,      STRIDE_MAX);
-            if (!doc["turn_min"].isNull()) gaitCtrl.strideTurnMin= constrain((float)doc["turn_min"],  TURN_STRIDE_MIN, TURN_STRIDE_MAX);
-            if (!doc["turn_max"].isNull()) gaitCtrl.strideTurnMax= constrain((float)doc["turn_max"],  TURN_STRIDE_MIN, TURN_STRIDE_MAX);
+            if (!doc["stride"].isNull())   gaitCtrl.stepLength = constrain((float)doc["stride"], 50.0f, 150.0f);
+            if (!doc["turn_min"].isNull()) gaitCtrl.strideTurnMin = constrain((float)doc["turn_min"], 50.0f, 150.0f);
+            if (!doc["turn_max"].isNull()) gaitCtrl.strideTurnMax = constrain((float)doc["turn_max"], 50.0f, 150.0f);
             if (!doc["ground"].isNull()) {
-                // FIX: groundHeight only affects trajectory offsets, NOT the IK standing reference.
-                // The standing reference is fixed to GEOM_GND (calibrated hardware geometry).
-                // Clamping to reasonable mechanical range.
-                gaitCtrl.groundHeight = constrain((float)doc["ground"], 30.0f, 80.0f);
-                // Do NOT call rebuildLeg() here — that would change stand angles mid-walk.
-                // rebuildLeg() is only needed if you want to re-calibrate for a new ground height.
+                float targetH = constrain((float)doc["ground"], 50.0f, 150.0f);
+                if (targetH != gaitCtrl.bodyHeightTarget) {
+                    gaitCtrl.bodyHeightTarget = targetH;
+                    gaitCtrl.poseSent = false;
+                }
             }
-            Serial.printf("[PARAMS] Kp:%.4f Ki:%.4f Kd:%.4f Stride:%.1f TurnMin:%.1f TurnMax:%.1f Ground:%.1f\n",
-                          pid.kp, pid.ki, pid.kd, gaitCtrl.stride,
-                          gaitCtrl.strideTurnMin, gaitCtrl.strideTurnMax, gaitCtrl.groundHeight);
+            Serial.printf("[PARAMS] Ground:%.1f Stride:%.1f TurnMin:%.1f TurnMax:%.1f Kp:%.4f Ki:%.4f Kd:%.4f\n",
+                          gaitCtrl.bodyHeightTarget, gaitCtrl.stepLength,
+                          gaitCtrl.strideTurnMin, gaitCtrl.strideTurnMax,
+                          pid.kp, pid.ki, pid.kd);
         }
         else if (strcmp(cmd, "mode") == 0) {
             const char* m = doc["mode"] | "";
             if (strcmp(m, "follow_line") == 0) {
                 currentMode = ControlMode::LINE_FOLLOW;
-                gaitCtrl.action = Action::WALK_FWD;
+                gaitCtrl.walkForward();
             } else if (strcmp(m, "trot") == 0) {
-                gaitCtrl.gait = Gait::TROT;
-            } else if (strcmp(m, "walk") == 0) {
-                gaitCtrl.gait = Gait::WALK;
+                gaitCtrl.setGait(GAIT_TROT);
+            } else if (strcmp(m, "creep") == 0 || strcmp(m, "walk") == 0) {
+                gaitCtrl.setGait(GAIT_CREEP);
             }
             lastCmdMs = millis();
         }
@@ -214,26 +203,26 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             const char* act = doc["action"] | "stop";
             if (strcmp(act, "front") == 0 || strcmp(act, "fwd") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
-                gaitCtrl.action = Action::WALK_FWD;
+                gaitCtrl.walkForward();
             } else if (strcmp(act, "back") == 0 || strcmp(act, "bwd") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
-                gaitCtrl.action = Action::WALK_BWD;
+                gaitCtrl.walkBackward();
             } else if (strcmp(act, "left") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
-                gaitCtrl.action = Action::TURN_LEFT;
+                gaitCtrl.turnLeft();
             } else if (strcmp(act, "right") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
-                gaitCtrl.action = Action::TURN_RIGHT;
+                gaitCtrl.turnRight();
             } else {
                 currentMode = ControlMode::STOP;
-                gaitCtrl.action = Action::STOP;
+                gaitCtrl.stop();
                 flag_standPose = true;  // deferred hardware call
             }
             lastCmdMs = millis();
         }
         else if (strcmp(cmd, "stop") == 0) {
             currentMode = ControlMode::STOP;
-            gaitCtrl.action = Action::STOP;
+            gaitCtrl.stop();
             flag_standPose = true;  // deferred hardware call
             lastCmdMs = millis();
         }
@@ -247,12 +236,14 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
         lastCmdMs = millis();  // reset failsafe timer on new connection
     } else if (type == WS_EVT_DISCONNECT) {
         Serial.printf("[WS] Client #%u disconnected\n", client->id());
-        // Failsafe: stop robot immediately when browser disconnects
+        // Auto-stop on disconnect disabled for continuous walk mode
+        /*
         if (ws.count() == 0) {
             currentMode = ControlMode::STOP;
             gaitCtrl.action = Action::STOP;
             flag_standPose = true;
         }
+        */
     } else if (type == WS_EVT_DATA) {
         handleWebSocketMessage(arg, data, len);
     }
@@ -271,7 +262,22 @@ void setup() {
     // 1. Initialize Servos (PCA9685 I2C Channels 0..7)
     Serial.println("[INIT] Initializing PCA9685 8 servo channels...");
     servos.begin();
-    servos.standPose();
+
+    // Neutral position (90 deg) first, then slowly raise body to stand
+    for (uint8_t ch = 0; ch < 8; ch++) {
+        servos.writeAngle(ch, 90.0f);
+    }
+    delay(500);
+
+    // Stand up sequence (smoothly raises body from 80 mm to 120 mm)
+    for (int h = (int)HIGHT_LOW; h <= (int)gaitCtrl.bodyHeightTarget; h++) {
+        gaitCtrl.bodyHeightNow = (float)h;
+        gaitCtrl.standPose(currentTargets);
+        servos.write(currentTargets);
+        delay(20);
+    }
+    gaitCtrl.bodyHeightNow = gaitCtrl.bodyHeightTarget;
+    delay(300);
 
     // 2. Initialize Sensors (IR array, 3x ToF, IMU, Color)
     Serial.println("[INIT] Initializing sensors (I2C + GPIO)...");
@@ -310,9 +316,17 @@ void setup() {
     server.begin();
     Serial.println("[HTTP] Web server started on port 80.");
 
-    lastGaitUs = micros();
+    lastGaitMs = millis();
     lastWsMs   = millis();
     lastSnsMs  = millis();
+    lastCmdMs  = millis();
+
+    // Start robot standing in neutral ready pose – DO NOT move until commanded
+    currentMode = ControlMode::STOP;
+    gaitCtrl.setGait(GAIT_CREEP);
+    gaitCtrl.stop();
+    Serial.println("[ROBOT] Ready. Standing still, waiting for user commands from Web UI or Serial.");
+    gaitCtrl.printStatus();
 }
 
 // -----------------------------------------------------------------------------
@@ -320,15 +334,18 @@ void setup() {
 // -----------------------------------------------------------------------------
 void loop() {
     ws.cleanupClients();
-    unsigned long nowUs = micros();
+
+    // Handle interactive Serial console commands ('w','b','s','a','d','+','-','t','c', etc.)
+    gaitCtrl.handleSerial();
+
     unsigned long nowMs = millis();
 
-    // ── Deferred hardware commands from WS callback ─────────────────────────
-    // These flags were set by the async_tcp task; we execute them safely here
-    // on the main core which owns the I2C bus.
+    // ── 1. Deferred Hardware Commands from WebSocket Callback ───────────────
     if (flag_standPose) {
         flag_standPose = false;
-        servos.standPose();
+        gaitCtrl.stop();
+        gaitCtrl.standPose(currentTargets);
+        servos.write(currentTargets);
     }
     if (flag_rebuildLeg) {
         flag_rebuildLeg = false;
@@ -337,81 +354,37 @@ void loop() {
     if (flag_readColor) {
         flag_readColor = false;
         uint8_t c = sensors_read_color();
-        Serial.printf("[COLOR] On-demand reading: %u (0=Red, 1=Green, 2=Blue)\n", c);
+        Serial.printf("[COLOR] Reading: %u (0=Red, 1=Green, 2=Blue)\n", c);
         broadcastTelemetry();
     }
 
-    // ── Command timeout failsafe ────────────────────────────────────────────
-    // If the robot is moving but no command was received recently, stop it.
-    if (currentMode != ControlMode::STOP && gaitCtrl.action != Action::STOP) {
-        if ((nowMs - lastCmdMs) > CMD_TIMEOUT_MS) {
-            Serial.println("[FAILSAFE] Command timeout — stopping robot");
-            currentMode = ControlMode::STOP;
-            gaitCtrl.action = Action::STOP;
-            servos.standPose();
-        }
-    }
-
-    // 1. Sensor Read Loop (every 20 ms / 50 Hz)
+    // ── 2. Sensor Read Loop (50 Hz / 20 ms) ──────────────────────────────────
     if (nowMs - lastSnsMs >= 20) {
         lastSnsMs = nowMs;
         sensors_read();
         computeLineError();
     }
 
-    // 2. Gait & Kinematics Control Loop (50 Hz)
-    if (nowUs - lastGaitUs >= GAIT_LOOP_US) {
-        float dt = (nowUs - lastGaitUs) / 1000000.0f;
-        lastGaitUs = nowUs;
+    // ── 3. Servo & Motion Control Loop (50 Hz / 20 ms matching TICK_MS) ──────
+    if (nowMs - lastGaitMs >= TICK_MS) {
+        unsigned long dt = nowMs - lastGaitMs;
+        lastGaitMs = nowMs;
+        if (dt > 100) dt = 100;
 
         if (currentMode == ControlMode::LINE_FOLLOW) {
-            // PID Closed-Loop Line Following
-            float p_term = pid.kp * pid.error_mm;
-            pid.integral += pid.error_mm * dt;
-            pid.integral = fmaxf(-0.5f, fminf(0.5f, pid.integral)); // Anti-windup
-            float i_term = pid.ki * pid.integral;
-            float d_term = pid.kd * (pid.error_mm - pid.last_error) / dt;
-            pid.last_error = pid.error_mm;
-
-            float steering = p_term + i_term + d_term;
-            steering = fmaxf(-pid.max_steering, fminf(pid.max_steering, steering));
-
-            // Differential stride scaling based on steering correction
-            float scaleL = 1.0f + steering;
-            float scaleR = 1.0f - steering;
-            scaleL = fmaxf(gaitCtrl.strideTurnMin / gaitCtrl.stride, fminf(gaitCtrl.strideTurnMax / gaitCtrl.stride, scaleL));
-            scaleR = fmaxf(gaitCtrl.strideTurnMin / gaitCtrl.stride, fminf(gaitCtrl.strideTurnMax / gaitCtrl.stride, scaleR));
-
-            // Per-side stride lengths that compute() will actually use
-            float strdL = gaitCtrl.stride * scaleL;
-            float strdR = gaitCtrl.stride * scaleR;
-
-            // Advance gait phase
-            gaitPhase += pid.speed * dt;
-            if (gaitPhase >= 1.0f) gaitPhase -= 1.0f;
-
-            // Compute joint deltas with per-side stride applied
-            gaitCtrl.compute(gaitPhase, currentTargets, currentLegInfo, {}, strdL, strdR);
-            servos.write(currentTargets);
+            float steering = pid.kp * pid.error_mm;
+            gaitCtrl.steerTarget  = fmaxf(-1.0f, fminf(1.0f, steering));
+            gaitCtrl.strideTarget = 1.0f;
+            gaitCtrl.liftTarget   = 1.0f;
+        } else if (currentMode == ControlMode::STOP) {
+            gaitCtrl.stop();
         }
-        else if (currentMode == ControlMode::MANUAL_JOY) {
-            if (joyInput.active || gaitCtrl.action != Action::STOP) {
-                float spd = joyInput.active ? fmaxf(fabsf(joyInput.vx), fabsf(joyInput.vz)) * pid.speed : pid.speed;
-                gaitPhase += spd * dt;
-                if (gaitPhase >= 1.0f) gaitPhase -= 1.0f;
 
-                gaitCtrl.compute(gaitPhase, currentTargets, currentLegInfo, joyInput);
-                servos.write(currentTargets);
-            } else {
-                servos.standPose();
-            }
-        }
-        else { // STOP
-            servos.standPose();
-        }
+        gaitCtrl.update(dt, currentTargets, currentLegInfo);
+        servos.write(currentTargets);
     }
 
-    // 3. WebSocket Telemetry Push (20 Hz)
+    // ── 4. WebSocket Telemetry Push (10 Hz / 100 ms) ─────────────────────────
     if (nowMs - lastWsMs >= WS_SEND_MS) {
         lastWsMs = nowMs;
         broadcastTelemetry();

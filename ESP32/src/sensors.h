@@ -49,6 +49,7 @@ namespace _sns {
 
     // FastLED + LDR Color Sensor
     inline CRGB     leds[1];
+    inline CRGB     statusLeds[1];
     inline uint8_t  detectedColor = 0;  // 0=Red, 1=Green, 2=Blue
     inline uint16_t avgR = 0, avgG = 0, avgB = 0;
     inline bool     colorMeasured = false;
@@ -94,8 +95,10 @@ inline bool sensors_begin() {
     // ── WS2812B + LDR Color Sensor (FastLED) ──────────────────────────────
     pinMode(LDR_PIN, INPUT);
     analogReadResolution(12); // ESP32-S3 12-bit ADC (0..4095)
-    FastLED.addLeds<WS2812B, WS2812_PIN, GRB>(leds, 1);
+    FastLED.addLeds<WS2812B, COLOR_SENSOR1_LED_PIN, GRB>(leds, 1);
+    FastLED.addLeds<WS2812B, WS2812_STATUS_PIN, GRB>(statusLeds, 1);
     leds[0] = CRGB::Black;
+    statusLeds[0] = CRGB::Black;
     FastLED.show();
 
     return true;
@@ -167,7 +170,7 @@ inline uint8_t sensors_read_color() {
 
         leds[0] = CRGB(r, g, b);
         FastLED.show();
-        delay(8); // brief optical & LDR settling delay
+        delay(50); // brief optical & LDR settling delay
 
         uint32_t sum = 0;
         for (int i = 0; i < 10; i++) {
@@ -175,33 +178,51 @@ inline uint8_t sensors_read_color() {
             if (i >= 2) {
                 sum += val; // discard first 2 samples, sum next 8
             }
-            delayMicroseconds(200);
+            delay(2);
         }
         colorAvg[c] = sum / 8.0f;
     }
 
+    Serial.printf("[COLOR] R: %.1f, G: %.1f, B: %.1f\n", colorAvg[0], colorAvg[1], colorAvg[2]);
+
     // Turn off LED after measurement
     leds[0] = CRGB::Black;
+    statusLeds[0] = CRGB::Black;
     FastLED.show();
 
     avgR = (uint16_t)colorAvg[0];
     avgG = (uint16_t)colorAvg[1];
     avgB = (uint16_t)colorAvg[2];
 
-    // Find the color channel with the minimum value
+    // Find the color channel with the maximum value
     // 0 = Red, 1 = Green, 2 = Blue
-    float minVal = colorAvg[0];
+    float maxVal = colorAvg[0];
     detectedColor = 0;
-    if (colorAvg[1] < minVal) {
-        minVal = colorAvg[1];
+    if (colorAvg[1] > maxVal) {
+        maxVal = colorAvg[1];
         detectedColor = 1;
     }
-    if (colorAvg[2] < minVal) {
-        minVal = colorAvg[2];
+    if (colorAvg[2] > maxVal) {
+        maxVal = colorAvg[2];
         detectedColor = 2;
     }
 
     colorMeasured = true;
+
+    // Show the detected color on WS2812B at pin 48 for 1 second, then turn it off
+    CRGB showColor = CRGB::Black;
+    if (detectedColor == 0)      showColor = CRGB::Red;
+    else if (detectedColor == 1) showColor = CRGB::Green;
+    else if (detectedColor == 2) showColor = CRGB::Blue;
+
+    statusLeds[0] = showColor;
+    FastLED.show();
+
+    delay(1000); // show color for 1 second
+
+    statusLeds[0] = CRGB::Black;
+    FastLED.show();
+
     return detectedColor;
 }
 

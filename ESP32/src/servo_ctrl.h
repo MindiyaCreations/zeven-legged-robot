@@ -16,19 +16,21 @@ constexpr uint8_t PCA9685_REG_MODE2       = 0x01;
 constexpr uint8_t PCA9685_REG_LED0_ON_L   = 0x06;
 constexpr uint8_t PCA9685_REG_PRESCALE    = 0xFE;
 
-// Map radians (delta from stand) → microseconds
-inline uint32_t radToUs(float rad) {
-    // clamp to ±SERVO_MAX_RAD
-    rad = fmaxf(-SERVO_MAX_RAD, fminf(SERVO_MAX_RAD, rad));
-    // map: -MAX_RAD → MIN_US,  0 → MID_US,  +MAX_RAD → MAX_US
-    float us = SERVO_MID_US + rad * (float)(SERVO_MAX_US - SERVO_MID_US) / SERVO_MAX_RAD;
-    return (uint32_t)fmaxf(SERVO_MIN_US, fminf(SERVO_MAX_US, us));
+// Map degrees (delta from 90-deg neutral) -> microseconds
+// delta = 0  -> SERVO_MID_US (1500 us)
+// delta = +90 -> SERVO_MAX_US (2500 us)   (full CW)
+// delta = -90 -> SERVO_MIN_US (500 us)    (full CCW)
+inline uint32_t degToUs(float deltaDeg) {
+    deltaDeg = fmaxf(-90.0f, fminf(90.0f, deltaDeg));
+    float us = SERVO_MID_US + deltaDeg * (float)(SERVO_MAX_US - SERVO_MID_US) / 90.0f;
+    return (uint32_t)fmaxf((float)SERVO_MIN_US, fminf((float)SERVO_MAX_US, us));
 }
 
-// Convert pulse width in microseconds to 12-bit PCA9685 tick count (0..4095) for 50 Hz PWM
-// Period = 20,000 µs; Tick interval = 20,000 / 4096 ≈ 4.8828 µs
+// Convert pulse width in microseconds to 12-bit PCA9685 tick count (0..4095) for SERVO_FREQ PWM
+// Period = 1,000,000 / SERVO_FREQ µs (e.g. 10,000 µs at 100 Hz, 20,000 µs at 50 Hz)
+constexpr uint32_t SERVO_PERIOD_US = 1000000UL / SERVO_FREQ;
 inline uint16_t usToTicks(uint32_t us) {
-    uint32_t ticks = (us * 4096UL + 10000UL) / 20000UL;
+    uint32_t ticks = (us * 4096UL + (SERVO_PERIOD_US / 2)) / SERVO_PERIOD_US;
     return (uint16_t)fminf(4095.0f, (float)ticks);
 }
 
@@ -95,33 +97,53 @@ public:
         setPWM(channel, 0, off);
     }
 
+    // Per-servo trim in degrees, added to the final servo angle (matches root main.cpp)
+    float servoTrim[8] = {
+        0, 0,     // FL1 FL2
+        0, 0,     // RL1 RL2
+        0, 0,     // FR1 FR2
+        0, 0      // RR1 RR2
+    };
+
     /**
-     * Write all 8 joint angles (radians, delta from stand pose).
+     * Write single servo angle in absolute degrees (0..180, 90 = neutral mid).
+     * Matches writeServo() from root main.cpp exactly.
+     */
+    void writeAngle(uint8_t channel, float angleDeg) {
+        if (channel > 7 || !_connected) return;
+        angleDeg += servoTrim[channel];
+        if (angleDeg < 0.0f)   angleDeg = 0.0f;
+        if (angleDeg > 180.0f) angleDeg = 180.0f;
+        float us = (float)SERVO_MIN_US + (angleDeg * (float)(SERVO_MAX_US - SERVO_MIN_US)) / 180.0f;
+        uint32_t usInt = (uint32_t)(us + 0.5f);
+        setMicroseconds(SERVO_CHANNEL[channel], usInt);
+        _lastUs[channel] = usInt;
+    }
+
+    /**
+     * Write all 8 joint angles (absolute degrees 0..180).
      */
     void write(const JointTargets& targets) {
         for (int i = 0; i < 8; i++) {
-            uint32_t us = radToUs(targets.angle[i]);
-            setMicroseconds(SERVO_CHANNEL[i], us);
-            _lastUs[i] = us;
+            writeAngle(i, targets.angle[i]);
         }
     }
 
-    /** Move all servos to standing pose (mid position 1500 µs). */
+    /** Move all servos to neutral position (90 deg = mid position 1500 µs). */
     void standPose() {
         for (int i = 0; i < 8; i++) {
-            setMicroseconds(SERVO_CHANNEL[i], SERVO_MID_US);
-            _lastUs[i] = SERVO_MID_US;
+            writeAngle(i, 90.0f);
         }
     }
 
     /** Return last commanded µs for joint i (for diagnostics). */
-    uint32_t lastUs(int i) const { return _lastUs[i]; }
+    uint32_t lastUs(int i) const { return (i >= 0 && i < 8) ? _lastUs[i] : SERVO_MID_US; }
 
-    /** Return last commanded angle in degrees for joint i. */
+    /** Return last commanded angle in degrees (0..180 deg) for joint i. */
     float lastDeg(int i) const {
-        float us  = (float)_lastUs[i];
-        float rad = (us - SERVO_MID_US) * SERVO_MAX_RAD / (SERVO_MAX_US - SERVO_MID_US);
-        return rad * 180.0f / M_PI;
+        if (i < 0 || i > 7) return 90.0f;
+        float us = (float)_lastUs[i];
+        return (us - (float)SERVO_MIN_US) * 180.0f / (float)(SERVO_MAX_US - SERVO_MIN_US);
     }
 
     /** Check if PCA9685 responded during begin(). */

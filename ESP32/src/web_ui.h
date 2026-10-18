@@ -425,20 +425,20 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       </div>
     </div>
 
-    <!-- Joint Angle Table with ±70° Meters -->
+    <!-- Joint Angle Table with 0°..180° Meters (90° Middle) -->
     <table>
       <thead>
-        <tr><th>Joint Name</th><th>Link / Channel</th><th>Angle (deg)</th><th>±70° Range</th></tr>
+        <tr><th>Joint Name</th><th>Link / Channel</th><th>Angle (Offset)</th><th>0° to 180° (Mid: 90°)</th></tr>
       </thead>
       <tbody id="joint-rows">
-        <tr><td>left_front_1</td><td>link1 (Ch 0)</td><td id="v-0">+0.0°</td><td><div class="meter"><u></u><i id="m-0"></i></div></td></tr>
-        <tr><td>left_front_2</td><td>link2 (Ch 1)</td><td id="v-1">+0.0°</td><td><div class="meter"><u></u><i id="m-1"></i></div></td></tr>
-        <tr><td>left_back_1</td><td>link3 (Ch 2)</td><td id="v-2">+0.0°</td><td><div class="meter"><u></u><i id="m-2"></i></div></td></tr>
-        <tr><td>left_back_2</td><td>link4 (Ch 3)</td><td id="v-3">+0.0°</td><td><div class="meter"><u></u><i id="m-3"></i></div></td></tr>
-        <tr><td>right_front_1</td><td>link5 (Ch 4)</td><td id="v-4">+0.0°</td><td><div class="meter"><u></u><i id="m-4"></i></div></td></tr>
-        <tr><td>right_front_2</td><td>link6 (Ch 5)</td><td id="v-5">+0.0°</td><td><div class="meter"><u></u><i id="m-5"></i></div></td></tr>
-        <tr><td>right_back_1</td><td>link7 (Ch 6)</td><td id="v-6">+0.0°</td><td><div class="meter"><u></u><i id="m-6"></i></div></td></tr>
-        <tr><td>right_back_2</td><td>link8 (Ch 7)</td><td id="v-7">+0.0°</td><td><div class="meter"><u></u><i id="m-7"></i></div></td></tr>
+        <tr><td>left_front_1</td><td>link1 (Ch 0)</td><td id="v-0">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-0"></i></div></td></tr>
+        <tr><td>left_front_2</td><td>link2 (Ch 1)</td><td id="v-1">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-1"></i></div></td></tr>
+        <tr><td>left_back_1</td><td>link3 (Ch 2)</td><td id="v-2">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-2"></i></div></td></tr>
+        <tr><td>left_back_2</td><td>link4 (Ch 3)</td><td id="v-3">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-3"></i></div></td></tr>
+        <tr><td>right_front_1</td><td>link5 (Ch 4)</td><td id="v-4">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-4"></i></div></td></tr>
+        <tr><td>right_front_2</td><td>link6 (Ch 5)</td><td id="v-5">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-5"></i></div></td></tr>
+        <tr><td>right_back_1</td><td>link7 (Ch 6)</td><td id="v-6">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-6"></i></div></td></tr>
+        <tr><td>right_back_2</td><td>link8 (Ch 7)</td><td id="v-7">90.0° (+0.0°)</td><td><div class="meter"><u title="90° Mid"></u><i id="m-7"></i></div></td></tr>
       </tbody>
     </table>
   </div>
@@ -518,20 +518,20 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       </div>
       <div class="slider-group">
         <div class="slider-item">
-          <div class="slider-label"><span>Distance from Ground (mm)</span><span id="val_ground">54.4 mm</span></div>
-          <input type="range" id="p_ground" min="35.0" max="75.0" step="0.5" value="54.4" oninput="updateLabel('ground', this.value, ' mm')">
+          <div class="slider-label"><span>Distance from Ground (mm)</span><span id="val_ground">100.0 mm</span></div>
+          <input type="range" id="p_ground" min="50.0" max="150.0" step="1.0" value="100.0" oninput="updateLabel('ground', this.value, ' mm')">
         </div>
         <div class="slider-item">
-          <div class="slider-label"><span>Stride Length (mm)</span><span id="val_stride">60.0 mm</span></div>
-          <input type="range" id="p_stride" min="20.0" max="100.0" step="1.0" value="60.0" oninput="updateLabel('stride', this.value, ' mm')">
+          <div class="slider-label"><span>Stride Length (mm)</span><span id="val_stride">75.0 mm</span></div>
+          <input type="range" id="p_stride" min="50.0" max="150.0" step="1.0" value="75.0" oninput="updateLabel('stride', this.value, ' mm')">
         </div>
         <div class="slider-item">
-          <div class="slider-label"><span>Min Stride for Turn (Inner)</span><span id="val_turn_min">10.0 mm</span></div>
-          <input type="range" id="p_turn_min" min="5.0" max="50.0" step="1.0" value="10.0" oninput="updateLabel('turn_min', this.value, ' mm')">
+          <div class="slider-label"><span>Min Stride for Turn (Inner)</span><span id="val_turn_min">50.0 mm</span></div>
+          <input type="range" id="p_turn_min" min="50.0" max="150.0" step="1.0" value="50.0" oninput="updateLabel('turn_min', this.value, ' mm')">
         </div>
         <div class="slider-item">
           <div class="slider-label"><span>Max Stride for Turn (Outer)</span><span id="val_turn_max">100.0 mm</span></div>
-          <input type="range" id="p_turn_max" min="40.0" max="110.0" step="1.0" value="100.0" oninput="updateLabel('turn_max', this.value, ' mm')">
+          <input type="range" id="p_turn_max" min="50.0" max="150.0" step="1.0" value="100.0" oninput="updateLabel('turn_max', this.value, ' mm')">
         </div>
         <div class="slider-item">
           <div class="slider-label"><span>Kp (Proportional)</span><span id="val_kp">0.0256</span></div>
@@ -548,43 +548,58 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       </div>
     </div>
 
-    <!-- DIRECTIONAL D-PAD & KEYBOARD CONTROLLER -->
+    <!-- DIRECTIONAL D-PAD, JOYSTICK & KEYBOARD CONTROLLER -->
     <div class="card">
       <div class="card-header">
-        <span class="card-title">Directional Control (Max Stride)</span>
+        <span class="card-title">Motion Controller & Joystick</span>
         <span class="hex-pill" id="ctrlMode">IDLE</span>
       </div>
-      <div class="dpad-container">
-        <div class="dpad-layout">
-          <div></div>
-          <button id="btnFwd" class="dpad-key" onpointerdown="startMove('front')" onpointerup="stopMove()" onpointerleave="stopMove()">
-            <span style="font-size: 1.2rem;">▲</span>
-            <span>FRONT</span>
-          </button>
-          <div></div>
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-around; align-items: center; gap: 16px; padding: 8px 0;">
+        <!-- D-PAD & KEYBOARD -->
+        <div class="dpad-container" style="padding: 0;">
+          <div class="dpad-layout" style="margin: 0 auto 6px;">
+            <div></div>
+            <button id="btnFwd" class="dpad-key" onpointerdown="startMove('front')" onpointerup="stopMove()" onpointerleave="stopMove()">
+              <span style="font-size: 1.1rem;">▲</span>
+              <span>FWD</span>
+            </button>
+            <div></div>
 
-          <button id="btnLeft" class="dpad-key" onpointerdown="startMove('left')" onpointerup="stopMove()" onpointerleave="stopMove()">
-            <span style="font-size: 1.2rem;">◀</span>
-            <span>LEFT</span>
-          </button>
-          <button id="btnStop" class="dpad-key dpad-stop" onclick="stopRobot()">
-            <span style="font-size: 1.1rem;">■</span>
-            <span>STOP</span>
-          </button>
-          <button id="btnRight" class="dpad-key" onpointerdown="startMove('right')" onpointerup="stopMove()" onpointerleave="stopMove()">
-            <span style="font-size: 1.2rem;">▶</span>
-            <span>RIGHT</span>
-          </button>
+            <button id="btnLeft" class="dpad-key" onpointerdown="startMove('left')" onpointerup="stopMove()" onpointerleave="stopMove()">
+              <span style="font-size: 1.1rem;">◀</span>
+              <span>LEFT</span>
+            </button>
+            <button id="btnStop" class="dpad-key dpad-stop" onclick="stopRobot()">
+              <span style="font-size: 1.0rem;">■</span>
+              <span>STOP</span>
+            </button>
+            <button id="btnRight" class="dpad-key" onpointerdown="startMove('right')" onpointerup="stopMove()" onpointerleave="stopMove()">
+              <span style="font-size: 1.1rem;">▶</span>
+              <span>RIGHT</span>
+            </button>
 
-          <div></div>
-          <button id="btnBwd" class="dpad-key" onpointerdown="startMove('back')" onpointerup="stopMove()" onpointerleave="stopMove()">
-            <span style="font-size: 1.2rem;">▼</span>
-            <span>BACK</span>
-          </button>
-          <div></div>
+            <div></div>
+            <button id="btnBwd" class="dpad-key" onpointerdown="startMove('back')" onpointerup="stopMove()" onpointerleave="stopMove()">
+              <span style="font-size: 1.1rem;">▼</span>
+              <span>BWD</span>
+            </button>
+            <div></div>
+          </div>
+          <div class="key-hint" style="text-align: center; font-size: 0.72rem; color: var(--text-muted);">
+            Keys: <b>W / A / S / D</b> or <b>Arrows</b>
+          </div>
         </div>
-        <div class="key-hint" style="text-align: center; margin-top: 4px; font-size: 0.72rem; color: var(--text-muted);">
-          Turn: Left/Right moves one leg fwd & other leg back at <b>Max Stride</b> (or use <b>W/A/S/D</b>)
+
+        <!-- ANALOG VIRTUAL JOYSTICK -->
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center;">
+          <div id="joyZone" style="position: relative; width: 140px; height: 140px; border-radius: 50%; background: radial-gradient(circle, #1e293b 0%, #0f172a 100%); border: 2px solid var(--card-border); touch-action: none; user-select: none; box-shadow: inset 0 2px 8px rgba(0,0,0,0.6), 0 4px 12px rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; cursor: grab;">
+            <div style="position: absolute; width: 100%; height: 1px; background: rgba(255,255,255,0.08);"></div>
+            <div style="position: absolute; height: 100%; width: 1px; background: rgba(255,255,255,0.08);"></div>
+            <div style="position: absolute; width: 68px; height: 68px; border-radius: 50%; border: 1px dashed rgba(255,255,255,0.12);"></div>
+            <div id="joyKnob" style="position: absolute; width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(135deg, var(--accent-cyan) 0%, var(--accent-blue) 100%); box-shadow: 0 4px 14px rgba(56, 189, 248, 0.4); pointer-events: none; transition: transform 0.05s ease-out; transform: translate(0px, 0px);"></div>
+          </div>
+          <div style="margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; color: var(--accent-cyan);" id="joyValues">JOY: VX: 0.00 | VZ: 0.00</div>
+          <div style="font-size: 0.68rem; color: var(--text-muted); margin-top: 2px;">Drag or Touch to steer</div>
         </div>
       </div>
       <div class="btn-row">
@@ -598,8 +613,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <script>
-  // Robot Geometry Constants (from five-bar-leg-simulator & robot_monitor.html)
-  const GEOM = { bx: 12.2, l1: 44.62, l2: 64.0, ground: 54.4 };
+  // Robot Geometry Constants (from Lowrie 70/112mm kinematics)
+  const GEOM = { bx: 24.0, l1: 70.0, l2: 112.0, ground: 100.0 };
   const LEGS = ['FL', 'FR', 'RL', 'RR'];
   const LEG_JOINTS = {
     FL: [0, 1], // Motor 1, Motor 2
@@ -670,8 +685,12 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     c.beginPath(); c.moveTo(0, gy); c.lineTo(w, gy); c.stroke(); c.setLineDash([]);
 
     const jIdx = LEG_JOINTS[l];
-    const d1_rad = (anglesDeg[jIdx[0]] || 0) * Math.PI / 180;
-    const d2_rad = (anglesDeg[jIdx[1]] || 0) * Math.PI / 180;
+    const a1 = (anglesDeg[jIdx[0]] !== undefined) ? anglesDeg[jIdx[0]] : 90.0;
+    const a2 = (anglesDeg[jIdx[1]] !== undefined) ? anglesDeg[jIdx[1]] : 90.0;
+    const d1_deg = (a1 > 30 && a1 < 150) ? (a1 - 90.0) : a1;
+    const d2_deg = (a2 > 30 && a2 < 150) ? (a2 - 90.0) : a2;
+    const d1_rad = d1_deg * Math.PI / 180;
+    const d2_rad = d2_deg * Math.PI / 180;
 
     const p = fk(GEOM, standThetas, d1_rad, d2_rad);
     if (!p) return;
@@ -713,14 +732,19 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (d.angles) {
       for (let i = 0; i < 8; i++) {
         const v = d.angles[i];
+        const delta = v - 90.0;
+        const sign = delta >= 0 ? '+' : '';
         const txt = document.getElementById('v-' + i);
-        if (txt) txt.textContent = (v >= 0 ? '+' : '') + v.toFixed(1) + '°';
+        if (txt) {
+          txt.innerHTML = `${v.toFixed(1)}° <span style="font-size:0.75rem; color:var(--text-muted);">(${sign}${delta.toFixed(1)}°)</span>`;
+        }
         const m = document.getElementById('m-' + i);
         if (m) {
-          const f = Math.max(-1, Math.min(1, v / 70)) * 50;
+          // Meter 0 to 180 deg: middle (50%) is 90 deg (or 0 offset)
+          const f = Math.max(-1, Math.min(1, delta / 90.0)) * 50;
           m.style.left = (f >= 0 ? 50 : 50 + f) + '%';
-          m.style.width = Math.abs(f) + '%';
-          m.style.background = v >= 0 ? 'var(--accent-cyan)' : 'var(--accent-orange)';
+          m.style.width = Math.max(1, Math.abs(f)) + '%';
+          m.style.background = delta >= 0 ? 'var(--accent-cyan)' : 'var(--accent-orange)';
         }
       }
 
@@ -808,13 +832,64 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         connectWS();
       }, _wsReconnectMs);
     };
+
+    ws.onerror = (err) => {
+      console.warn("WebSocket error:", err);
+    };
+
     ws.onmessage = (evt) => {
-      try { renderTelemetry(JSON.parse(evt.data)); } catch(e) {}
+      try {
+        if (typeof evt.data === 'string') {
+          if (evt.data.startsWith('T,')) {
+            const parsed = parseCSVTelemetry(evt.data);
+            if (parsed) renderTelemetry(parsed);
+          } else {
+            renderTelemetry(JSON.parse(evt.data));
+          }
+        }
+      } catch(e) {
+        console.error("Telemetry parse error:", e);
+      }
+    };
+  }
+
+  function parseCSVTelemetry(str) {
+    const p = str.split(',');
+    if (p[0] !== 'T' || p.length < 21) return null;
+    const angles = [];
+    for (let i = 0; i < 8; i++) angles.push(parseFloat(p[1 + i]) || 0);
+    const irByte = parseInt(p[9]) || 0;
+    const irVals = [];
+    for (let i = 0; i < 8; i++) irVals.push((irByte >> (7 - i)) & 1);
+    const irHex = '0x' + irByte.toString(16).toUpperCase().padStart(2, '0');
+
+    const tof = [];
+    for (let i = 0; i < 3; i++) {
+      const mm = parseInt(p[10 + i]) || 0;
+      const hex = mm < 60000 ? '0x' + mm.toString(16).toUpperCase().padStart(4, '0') : '0xFFFF';
+      tof.push({ mm: mm, hex: hex });
+    }
+
+    const ax = parseInt(p[13]) || 0, ay = parseInt(p[14]) || 0, az = parseInt(p[15]) || 0;
+    const gx = parseInt(p[16]) || 0, gy = parseInt(p[17]) || 0, gz = parseInt(p[18]) || 0;
+    const toHex16 = (v) => ((v < 0 ? v + 65536 : v) & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
+    const imuHex = `AX:0x${toHex16(ax)} AY:0x${toHex16(ay)} AZ:0x${toHex16(az)}`;
+
+    const colorId = parseInt(p[19]) || 0;
+    const lineErr = parseFloat(p[20]) || 0;
+
+    return {
+      angles: angles,
+      ir: { hex: irHex, vals: irVals },
+      tof: tof,
+      imu: { ax: ax, ay: ay, az: az, gx: gx, gy: gy, gz: gz, hex: imuHex },
+      color: { id: colorId, hex: 'COLOR:0x0' + colorId },
+      line_err: lineErr
     };
   }
 
   // Active Direction Tracking
-  let currentAction = 'front'; // Default demo motion
+  let currentAction = 'stop'; // Idle stopped at startup
 
   function startMove(act) {
     currentAction = act;
@@ -847,6 +922,87 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ cmd: "stop" }));
     }
+  }
+
+  // Virtual Joystick Pointer Handlers
+  let joyActive = false;
+  let joyLastSend = 0;
+
+  function initJoystick() {
+    const joyZone = document.getElementById('joyZone');
+    const joyKnob = document.getElementById('joyKnob');
+    const joyValText = document.getElementById('joyValues');
+    if (!joyZone || !joyKnob) return;
+
+    function handleJoyMove(clientX, clientY) {
+      const rect = joyZone.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const maxRadius = (rect.width - 48) / 2;
+
+      let dx = clientX - centerX;
+      let dy = clientY - centerY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+
+      // Normalized coordinates: vx (+1 fwd, -1 bwd), vz (+1 right, -1 left)
+      const vx = parseFloat((-dy / maxRadius).toFixed(2));
+      const vz = parseFloat((dx / maxRadius).toFixed(2));
+
+      if (joyValText) {
+        joyValText.innerText = `JOY: VX: ${vx >= 0 ? '+' : ''}${vx.toFixed(2)} | VZ: ${vz >= 0 ? '+' : ''}${vz.toFixed(2)}`;
+      }
+      document.getElementById('ctrlMode').innerText = `JOY (${vx.toFixed(2)}, ${vz.toFixed(2)})`;
+
+      const now = Date.now();
+      if (now - joyLastSend >= 40) { // 25 Hz
+        joyLastSend = now;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ cmd: "joy", vx: vx, vz: vz }));
+        }
+      }
+    }
+
+    function handleJoyRelease() {
+      if (!joyActive) return;
+      joyActive = false;
+      joyKnob.style.transition = 'transform 0.15s ease-out';
+      joyKnob.style.transform = 'translate(0px, 0px)';
+      setTimeout(() => { joyKnob.style.transition = 'transform 0.05s ease-out'; }, 150);
+      if (joyValText) joyValText.innerText = 'JOY: VX: 0.00 | VZ: 0.00';
+      document.getElementById('ctrlMode').innerText = 'STOPPED';
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ cmd: "joy", vx: 0.0, vz: 0.0 }));
+      }
+    }
+
+    joyZone.addEventListener('pointerdown', e => {
+      joyActive = true;
+      joyZone.setPointerCapture(e.pointerId);
+      handleJoyMove(e.clientX, e.clientY);
+    });
+
+    joyZone.addEventListener('pointermove', e => {
+      if (!joyActive) return;
+      handleJoyMove(e.clientX, e.clientY);
+    });
+
+    joyZone.addEventListener('pointerup', e => {
+      joyZone.releasePointerCapture(e.pointerId);
+      handleJoyRelease();
+    });
+
+    joyZone.addEventListener('pointercancel', e => {
+      joyZone.releasePointerCapture(e.pointerId);
+      handleJoyRelease();
+    });
   }
 
   // Keyboard Navigation (WASD / Arrow Keys)
@@ -908,10 +1064,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
       renderTelemetry({
         angles: [
-          dL, -dL * 1.05,       // FL (Left)
-          invL, -invL * 1.05,   // RL (Left)
-          invR, -invR * 1.05,   // FR (Right)
-          dR, -dR * 1.05        // RR (Right)
+          90 + dL, 90 - dL * 1.05,       // FL (Left)
+          90 + invL, 90 - invL * 1.05,   // RL (Left)
+          90 + invR, 90 - invR * 1.05,   // FR (Right)
+          90 + dR, 90 - dR * 1.05        // RR (Right)
         ],
         stances: {
           FL: currentAction !== 'stop' && (sinT >= 0),
@@ -947,12 +1103,17 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }, 45);
   }
 
+  let _paramDebounce = null;
   function updateLabel(id, val, suffix) {
-    document.getElementById('val_' + id).innerText = val + suffix;
+    const el = document.getElementById('val_' + id);
+    if (el) el.innerText = val + suffix;
     if (id === 'ground') {
       GEOM.ground = parseFloat(val);
       standThetas = getStandThetas(GEOM.ground);
     }
+    // Live update parameters to robot over WebSocket
+    if (_paramDebounce) clearTimeout(_paramDebounce);
+    _paramDebounce = setTimeout(sendParams, 60);
   }
 
   function sendParams() {
@@ -995,7 +1156,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     ws.send(JSON.stringify({ cmd: "read_color" }));
   }
 
-  window.onload = connectWS;
+  window.onload = () => {
+    connectWS();
+    initJoystick();
+  };
 </script>
 </body>
 </html>
