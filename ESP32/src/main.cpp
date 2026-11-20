@@ -9,12 +9,14 @@
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include "soc/soc.h"
+#include "soc/rtc_cntl_reg.h"
 
 #include "config.h"
 #include "kinematics.h"
 #include "servo_ctrl.h"
 #include "sensors.h"
-#include "web_ui.h"
+#include "web_ui_gz.h"
 
 // -----------------------------------------------------------------------------
 //  Global Objects
@@ -31,7 +33,9 @@ void loadServoTrims() {
     for (int i = 0; i < 8; i++) {
         char k[8];
         snprintf(k, sizeof(k), "t%d", i);
-        servos.servoTrim[i] = prefs.getFloat(k, 0.0f);
+        float t = prefs.getFloat(k, 0.0f);
+        if (isnan(t)) t = 0.0f;
+        servos.servoTrim[i] = constrain(t, -15.0f, 15.0f);
     }
     prefs.end();
     Serial.printf("[TRIMS] Loaded: [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f]\n",
@@ -64,38 +68,85 @@ struct PIDState {
     bool  on_line      = false;
 } pid;
 
-// Runtime state
+// -----------------------------------------------------------------------------
+//  FreeRTOS Inter-Task Communication & Data Structures
+// -----------------------------------------------------------------------------
+
+// Runtime control mode
 enum class ControlMode { STOP, MANUAL_JOY, LINE_FOLLOW };
 ControlMode currentMode = ControlMode::MANUAL_JOY;
-JoyInput joyInput;
+JoyInput    joyInput;
 
-// Distance from the ground (mm) - controls the robot standing/walking body height
+// Robot distance/height controls
 float groundDistance = GROUND_DISTANCE_DEFAULT;
-
-// Leg lifting height (mm) - controls swing lift clearance off the ground
 float legLiftHeight  = LIFT_HEIGHT_DEFAULT;
+unsigned long lastCmdMs = 0;
 
-// Gait phase & timing
-unsigned long lastGaitMs = 0;
-unsigned long lastWsMs   = 0;
-unsigned long lastSnsMs  = 0;
-unsigned long lastCmdMs  = 0;  // Failsafe: timestamp of last meaningful command
+// Command Types for FreeRTOS Queue
+enum class CmdType {
+    JOY,
+    ACTION,
+    MODE,
+    PARAMS,
+    TRIMS,
+    GRAB,
+    RELEASE,
+    ABORT_GRAB,
+    STOP,
+    READ_COLOR,
+    AUTO_LEVEL,
+    RESET_TRIMS
+};
 
-// Deferred command flags (set in WS callback, consumed in loop())
-volatile bool  flag_standPose     = false;
-volatile bool  flag_rebuildLeg    = false;
-volatile bool  flag_readColor     = false;
-volatile bool  flag_broadcastNow  = false;
-volatile bool  flag_stopRobot     = false;
-volatile bool  flag_doGrab        = false;
-volatile bool  flag_doRelease     = false;
-volatile bool  flag_doAbortGrab   = false;
+// Forward declaration
+void autoLevelWithIMU();
+
+struct RobotCommand {
+    CmdType type;
+    float joy_vx;
+    float joy_vz;
+    char text[16];
+    struct {
+        float kp, ki, kd;
+        float stride, turn_min, turn_max, ground, lift;
+        int cycle_ms;
+        float speed;
+        bool has_kp, has_ki, has_kd, has_stride, has_turn_min, has_turn_max, has_ground, has_lift, has_cycle_ms, has_speed;
+    } params;
+    struct {
+        float values[8];
+        bool save;
+    } trims;
+};
+
+// Thread-safe FreeRTOS primitives
+static QueueHandle_t     g_cmdQueue  = NULL;
+static SemaphoreHandle_t g_wsMutex   = NULL;
+
+// Mailbox for thread-safe telemetry passing from Motion/Sensors -> Telemetry
+struct TelemetryMailbox {
+    SensorSnapshot snapshot;
+    float angles[8];
+    float grabDeg;
+    int   grabState;
+    float lineError;
+};
+
+static TelemetryMailbox g_telemMailbox;
+static portMUX_TYPE     g_telemMux = portMUX_INITIALIZER_UNLOCKED;
+
+// Task Handles
+static TaskHandle_t hMotionTask    = NULL;
+static TaskHandle_t hSensorTask    = NULL;
+static TaskHandle_t hTelemetryTask = NULL;
+
+volatile bool flag_readColor = false;
 
 JointTargets currentTargets;
 LegInfo      currentLegInfo[4];
 
 // -----------------------------------------------------------------------------
-//  Line Sensor Centroid Calculation (similar to line_sensor.py)
+//  Line Sensor Centroid Calculation (Yahboom 8-ch tracking)
 // -----------------------------------------------------------------------------
 void computeLineError() {
     const float* readings = sensors_get_ir_vals();
@@ -112,7 +163,6 @@ void computeLineError() {
 
     if (total_weight < 0.2f) {
         pid.on_line = false;
-        // Keep last error direction to seek back towards the line
     } else {
         pid.on_line = true;
         pid.error_mm = weighted_sum / total_weight;
@@ -120,79 +170,14 @@ void computeLineError() {
 }
 
 // -----------------------------------------------------------------------------
-//  WebSocket Broadcast (JSON Telemetry to Connected Clients)
+//  Command Processor (Runs strictly on Core 1 inside motionTask)
 // -----------------------------------------------------------------------------
-void broadcastTelemetry() {
-    if (ws.count() == 0) return;
-
-    // Check if at least one client has an unblocked send queue
-    bool canSendAny = false;
-    for (auto c : ws.getClients()) {
-        if (c && c->status() == WS_CONNECTED && c->canSend()) {
-            canSendAny = true;
-            break;
-        }
-    }
-    if (!canSendAny) return;
-
-    SensorSnapshot snap = sensors_snapshot();
-    char buf[540];
-    int len = snprintf(buf, sizeof(buf),
-        "{\"angles\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f],"
-        "\"grab\":{\"deg\":%.1f,\"state\":%d},"
-        "\"ir\":{\"hex\":\"0x%02X\",\"vals\":[%d,%d,%d,%d,%d,%d,%d,%d]},"
-        "\"tof\":[{\"mm\":%u,\"hex\":\"0x%04X\"},{\"mm\":%u,\"hex\":\"0x%04X\"},{\"mm\":%u,\"hex\":\"0x%04X\"}],"
-        "\"imu\":{\"ax\":%d,\"ay\":%d,\"az\":%d,\"gx\":%d,\"gy\":%d,\"gz\":%d,\"hex\":\"AX:0x%04X AY:0x%04X AZ:0x%04X\"},"
-        "\"color\":{\"id\":%u,\"hex\":\"COLOR:0x0%u\"},"
-        "\"line_err\":%.1f}",
-        servos.lastDeg(0), servos.lastDeg(1), servos.lastDeg(2), servos.lastDeg(3),
-        servos.lastDeg(4), servos.lastDeg(5), servos.lastDeg(6), servos.lastDeg(7),
-        servos.lastDeg(CH_GRAB), (int)gaitCtrl.grabState,
-        (unsigned int)snap.irMask,
-        (snap.irMask >> 7) & 1, (snap.irMask >> 6) & 1, (snap.irMask >> 5) & 1, (snap.irMask >> 4) & 1,
-        (snap.irMask >> 3) & 1, (snap.irMask >> 2) & 1, (snap.irMask >> 1) & 1, snap.irMask & 1,
-        (unsigned int)snap.tofMm[0], (unsigned int)(snap.tofMm[0] & 0xFFFF),
-        (unsigned int)snap.tofMm[1], (unsigned int)(snap.tofMm[1] & 0xFFFF),
-        (unsigned int)snap.tofMm[2], (unsigned int)(snap.tofMm[2] & 0xFFFF),
-        (int)snap.ax, (int)snap.ay, (int)snap.az,
-        (int)snap.gx, (int)snap.gy, (int)snap.gz,
-        (uint16_t)snap.ax, (uint16_t)snap.ay, (uint16_t)snap.az,
-        (unsigned int)snap.colorId, (unsigned int)snap.colorId,
-        pid.error_mm
-    );
-
-    if (len > 0 && len < (int)sizeof(buf)) {
-        for (auto c : ws.getClients()) {
-            if (c && c->status() == WS_CONNECTED && c->canSend()) {
-                c->text(buf, (size_t)len);
-            }
-        }
-    }
-}
-
-// -----------------------------------------------------------------------------
-//  WebSocket Event Handler
-//  IMPORTANT: This runs in the async_tcp task (different core/context from loop()).
-//  It must NOT call any I2C, FastLED, or hardware functions directly.
-//  Only set volatile flags and plain-old-data fields; loop() does the hardware work.
-// -----------------------------------------------------------------------------
-void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
-    AwsFrameInfo* info = (AwsFrameInfo*)arg;
-    if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
-        JsonDocument doc;
-        DeserializationError err = deserializeJson(doc, (const char*)data, len);
-        if (err) {
-            Serial.printf("[WS] JSON parse error: %s\n", err.c_str());
-            return;
-        }
-
-        const char* cmd = doc["cmd"] | "";
-
-        if (strcmp(cmd, "joy") == 0) {
-            joyInput.vx = doc["vx"] | 0.0f;
-            joyInput.vz = doc["vz"] | 0.0f;
-            joyInput.active = (fabsf(joyInput.vx) > 0.05f || fabsf(joyInput.vz) > 0.05f);
-
+void processCommand(const RobotCommand &cmd) {
+    switch (cmd.type) {
+        case CmdType::JOY:
+            joyInput.vx = cmd.joy_vx;
+            joyInput.vz = cmd.joy_vz;
+            joyInput.active = (fabsf(cmd.joy_vx) > 0.05f || fabsf(cmd.joy_vz) > 0.05f);
             if (joyInput.active) {
                 currentMode = ControlMode::MANUAL_JOY;
                 gaitCtrl.handleJoy(joyInput.vx, joyInput.vz);
@@ -200,94 +185,376 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
                 gaitCtrl.stop();
             }
             lastCmdMs = millis();
-        }
-        else if (strcmp(cmd, "params") == 0) {
-            if (!doc["kp"].isNull())       pid.kp = doc["kp"];
-            if (!doc["ki"].isNull())       pid.ki = doc["ki"];
-            if (!doc["kd"].isNull())       pid.kd = doc["kd"];
-            if (!doc["stride"].isNull())   gaitCtrl.stepLength = constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX);
-            if (!doc["turn_min"].isNull()) gaitCtrl.strideTurnMin = constrain((float)doc["turn_min"], TURN_STRIDE_MIN, TURN_STRIDE_MAX);
-            if (!doc["turn_max"].isNull()) gaitCtrl.strideTurnMax = constrain((float)doc["turn_max"], TURN_STRIDE_MIN, TURN_STRIDE_MAX);
-            if (!doc["ground"].isNull()) {
-                groundDistance = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
-                if (groundDistance != gaitCtrl.bodyHeightTarget) {
-                    gaitCtrl.setGroundDistance(groundDistance);
-                }
-            }
-            if (!doc["lift"].isNull()) {
-                legLiftHeight = constrain((float)doc["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX);
-                gaitCtrl.setStepHeight(legLiftHeight);
-            }
-            if (!doc["cycle_ms"].isNull()) {
-                gaitCtrl.cycleMs = constrain((int)doc["cycle_ms"], 250, 4000);
-            }
-            if (!doc["speed"].isNull()) {
-                float spd = (float)doc["speed"];
-                if (spd > 0.05f) {
-                    if (spd <= 10.0f) {
-                        pid.speed = spd * PID_SPEED_DEFAULT;
-                        gaitCtrl.cycleMs = constrain((int)(1200.0f / spd), 250, 4000);
-                    } else {
-                        gaitCtrl.cycleMs = constrain((int)spd, 250, 4000);
-                    }
-                }
-            }
-            Serial.printf("[PARAMS] Speed:%.1f Cycle:%dms Ground:%.1f Lift:%.1f Stride:%.1f TurnMin:%.1f TurnMax:%.1f Kp:%.4f Ki:%.4f Kd:%.4f\n",
-                          doc["speed"] | 1.0f, gaitCtrl.cycleMs,
-                          gaitCtrl.bodyHeightTarget, gaitCtrl.stepHeight,
-                          gaitCtrl.stepLength, gaitCtrl.strideTurnMin,
-                          gaitCtrl.strideTurnMax, pid.kp, pid.ki, pid.kd);
-        }
-        else if (strcmp(cmd, "mode") == 0) {
-            const char* m = doc["mode"] | "";
-            if (strcmp(m, "follow_line") == 0) {
-                currentMode = ControlMode::LINE_FOLLOW;
-                gaitCtrl.walkForward();
-            } else if (strcmp(m, "trot") == 0) {
-                gaitCtrl.setGait(GAIT_TROT);
-            } else if (strcmp(m, "creep") == 0 || strcmp(m, "walk") == 0) {
-                gaitCtrl.setGait(GAIT_CREEP);
-            }
-            lastCmdMs = millis();
-        }
-        else if (strcmp(cmd, "read_color") == 0) {
-            // Deferred: actual I2C/FastLED work happens in loop()
-            flag_readColor = true;
-        }
-        else if (strcmp(cmd, "action") == 0) {
-            const char* act = doc["action"] | "stop";
-            if (strcmp(act, "front") == 0 || strcmp(act, "fwd") == 0) {
+            break;
+
+        case CmdType::ACTION:
+            if (strcmp(cmd.text, "front") == 0 || strcmp(cmd.text, "fwd") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
                 gaitCtrl.walkForward();
-            } else if (strcmp(act, "back") == 0 || strcmp(act, "bwd") == 0) {
+            } else if (strcmp(cmd.text, "back") == 0 || strcmp(cmd.text, "bwd") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
                 gaitCtrl.walkBackward();
-            } else if (strcmp(act, "left") == 0) {
+            } else if (strcmp(cmd.text, "left") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
                 gaitCtrl.turnLeft();
-            } else if (strcmp(act, "right") == 0) {
+            } else if (strcmp(cmd.text, "right") == 0) {
                 currentMode = ControlMode::MANUAL_JOY;
                 gaitCtrl.turnRight();
             } else {
                 currentMode = ControlMode::STOP;
                 gaitCtrl.stop();
-                flag_standPose = true;  // deferred hardware call
+                gaitCtrl.standPose(currentTargets);
+                servos.write(currentTargets);
             }
             lastCmdMs = millis();
+            break;
+
+        case CmdType::MODE:
+            if (strcmp(cmd.text, "follow_line") == 0) {
+                currentMode = ControlMode::LINE_FOLLOW;
+                gaitCtrl.walkForward();
+            } else if (strcmp(cmd.text, "trot") == 0) {
+                gaitCtrl.setGait(GAIT_TROT);
+            } else if (strcmp(cmd.text, "creep") == 0 || strcmp(cmd.text, "walk") == 0) {
+                gaitCtrl.setGait(GAIT_CREEP);
+            }
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::PARAMS:
+            if (cmd.params.has_kp) pid.kp = cmd.params.kp;
+            if (cmd.params.has_ki) pid.ki = cmd.params.ki;
+            if (cmd.params.has_kd) pid.kd = cmd.params.kd;
+            if (cmd.params.has_stride) gaitCtrl.stepLength = cmd.params.stride;
+            if (cmd.params.has_turn_min) gaitCtrl.strideTurnMin = cmd.params.turn_min;
+            if (cmd.params.has_turn_max) gaitCtrl.strideTurnMax = cmd.params.turn_max;
+            if (cmd.params.has_ground) {
+                groundDistance = cmd.params.ground;
+                gaitCtrl.setGroundDistance(groundDistance);
+            }
+            if (cmd.params.has_lift) {
+                legLiftHeight = cmd.params.lift;
+                gaitCtrl.setStepHeight(legLiftHeight);
+            }
+            if (cmd.params.has_cycle_ms) gaitCtrl.cycleMs = cmd.params.cycle_ms;
+            if (cmd.params.has_speed) {
+                pid.speed = cmd.params.speed * PID_SPEED_DEFAULT;
+            }
+            break;
+
+        case CmdType::TRIMS:
+            for (int i = 0; i < 8; i++) {
+                servos.servoTrim[i] = cmd.trims.values[i];
+            }
+            if (cmd.trims.save) {
+                saveServoTrims();
+            }
+            servos.write(currentTargets);
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::GRAB:
+            if (!gaitCtrl.grabBusy()) {
+                if (gaitCtrl.robotAtRest()) {
+                    gaitCtrl.startGrab();
+                } else {
+                    currentMode = ControlMode::STOP;
+                    gaitCtrl.stop();
+                }
+            }
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::RELEASE:
+            if (!gaitCtrl.grabBusy()) {
+                if (gaitCtrl.robotAtRest()) {
+                    gaitCtrl.startRelease();
+                } else {
+                    currentMode = ControlMode::STOP;
+                    gaitCtrl.stop();
+                }
+            }
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::ABORT_GRAB:
+            gaitCtrl.abortGrab();
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::STOP:
+            currentMode = ControlMode::STOP;
+            if (gaitCtrl.grabBusy()) {
+                gaitCtrl.abortGrab();
+            } else {
+                gaitCtrl.stop();
+                gaitCtrl.standPose(currentTargets);
+                servos.write(currentTargets);
+            }
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::READ_COLOR:
+            flag_readColor = true;
+            break;
+
+        case CmdType::AUTO_LEVEL:
+            autoLevelWithIMU();
+            {
+                char trimBuf[160];
+                snprintf(trimBuf, sizeof(trimBuf),
+                    "{\"type\":\"trims\",\"trims\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]}",
+                    servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
+                    servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
+                );
+                if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                    ws.textAll(trimBuf);
+                    xSemaphoreGive(g_wsMutex);
+                }
+            }
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::RESET_TRIMS:
+            for (int i = 0; i < 8; i++) {
+                servos.servoTrim[i] = 0.0f;
+            }
+            gaitCtrl.standPose(currentTargets);
+            servos.write(currentTargets);
+            {
+                char trimBuf[160];
+                snprintf(trimBuf, sizeof(trimBuf),
+                    "{\"type\":\"trims\",\"trims\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}"
+                );
+                if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                    ws.textAll(trimBuf);
+                    xSemaphoreGive(g_wsMutex);
+                }
+            }
+            lastCmdMs = millis();
+            break;
+    }
+}
+
+// -----------------------------------------------------------------------------
+//  TASK 1: motionTask (Core 1, Priority 5)
+//  Real-Time 50 Hz Gait Kinematics & Direct Hardware Servo PWM Control
+// -----------------------------------------------------------------------------
+void motionTask(void* pvParameters) {
+    TickType_t xLastWakeTime = xTaskGetTickCount();
+    const TickType_t xFrequency = pdMS_TO_TICKS(TICK_MS); // 20 ms = 50 Hz matching servo PWM period
+
+    for (;;) {
+        vTaskDelayUntil(&xLastWakeTime, xFrequency);
+
+        // 1. Process all queued commands from Web UI & Serial
+        RobotCommand cmd;
+        while (xQueueReceive(g_cmdQueue, &cmd, 0) == pdTRUE) {
+            processCommand(cmd);
+        }
+
+        // 2. Interactive Serial console input ('w','b','s','a','d', etc.)
+        if (Serial.available()) {
+            gaitCtrl.handleSerial();
+        }
+
+        // 3. Closed-Loop Line Follow Steering
+        if (currentMode == ControlMode::LINE_FOLLOW) {
+            float err;
+            portENTER_CRITICAL(&g_telemMux);
+            err = g_telemMailbox.lineError;
+            portEXIT_CRITICAL(&g_telemMux);
+
+            float steering = pid.kp * err;
+            gaitCtrl.steerTarget  = fmaxf(-1.0f, fminf(1.0f, steering));
+            gaitCtrl.strideTarget = 1.0f;
+            gaitCtrl.liftTarget   = 1.0f;
+        } else if (currentMode == ControlMode::STOP) {
+            if (!gaitCtrl.grabBusy()) {
+                gaitCtrl.stop();
+            }
+        }
+
+        // 4. Failsafe: stop if in manual joystick mode and no command received for CMD_TIMEOUT_MS
+        if (currentMode == ControlMode::MANUAL_JOY && joyInput.active) {
+            if (millis() - lastCmdMs > CMD_TIMEOUT_MS) {
+                joyInput.active = false;
+                joyInput.vx = 0.0f;
+                joyInput.vz = 0.0f;
+                gaitCtrl.stop();
+            }
+        }
+
+        // 5. Update kinematics & drive hardware servos (LEDC PWM)
+        gaitCtrl.update(TICK_MS, currentTargets, currentLegInfo);
+        servos.write(currentTargets);
+
+        // 6. Update shared telemetry mailbox with latest joint angles
+        portENTER_CRITICAL(&g_telemMux);
+        for (int i = 0; i < 8; i++) {
+            g_telemMailbox.angles[i] = servos.lastDeg(i);
+        }
+        g_telemMailbox.grabDeg   = servos.lastDeg(CH_GRAB);
+        g_telemMailbox.grabState = (int)gaitCtrl.grabState;
+        portEXIT_CRITICAL(&g_telemMux);
+    }
+}
+
+// -----------------------------------------------------------------------------
+//  TASK 2: sensorTask (Core 1, Priority 3)
+//  Periodic 50 Hz Sensor Acquisition (I2C0 BMI160/ToF + I2C1 Yahboom Tracker)
+// -----------------------------------------------------------------------------
+void sensorTask(void* pvParameters) {
+    TickType_t xLastWakeTime = xTaskGetTickCount();
+    const TickType_t xFrequency = pdMS_TO_TICKS(20); // 20 ms = 50 Hz
+
+    for (;;) {
+        vTaskDelayUntil(&xLastWakeTime, xFrequency);
+
+        // 1. Read I2C sensors & compute line error
+        sensors_read();
+        computeLineError();
+
+        // 2. Handle on-demand color sensor read if requested
+        if (flag_readColor) {
+            flag_readColor = false;
+            uint8_t c = sensors_read_color();
+            Serial.printf("[COLOR] Reading: %u (0=Red, 1=Green, 2=Blue)\n", c);
+        }
+
+        // 3. Atomically update shared mailbox
+        SensorSnapshot s = sensors_snapshot();
+        portENTER_CRITICAL(&g_telemMux);
+        g_telemMailbox.snapshot  = s;
+        g_telemMailbox.lineError = pid.error_mm;
+        portEXIT_CRITICAL(&g_telemMux);
+    }
+}
+
+// -----------------------------------------------------------------------------
+//  Compact Binary Telemetry Packet (43 bytes, little-endian, zero heap overhead)
+// -----------------------------------------------------------------------------
+struct __attribute__((packed)) BinaryTelemetryPacket {
+    uint8_t  magic;         // 0xAA (1 byte)
+    uint8_t  type;          // 0x01 = telemetry (1 byte)
+    int16_t  angles[8];     // 0.1 deg precision (-1800..+1800) -> 16 bytes
+    int16_t  grabDeg;       // 0.1 deg precision                -> 2 bytes
+    uint8_t  grabState;     // 0..6                             -> 1 byte
+    uint8_t  irMask;        // 8-bit tracking sensor mask       -> 1 byte
+    uint16_t tofMm[3];      // 0..65535 mm                      -> 6 bytes
+    int16_t  ax, ay, az;    // mg (-2000..+2000)                -> 6 bytes
+    int16_t  gx, gy, gz;    // mdeg/s                           -> 6 bytes
+    uint8_t  colorId;       // 0=Red, 1=Green, 2=Blue           -> 1 byte
+    int16_t  line_err;      // 0.1 mm precision                 -> 2 bytes
+};
+
+// -----------------------------------------------------------------------------
+//  TASK 3: telemetryTask (Core 0, Priority 2)
+//  Asynchronous 10 Hz Compact Binary WebSocket Telemetry Broadcast (43 bytes)
+// -----------------------------------------------------------------------------
+void telemetryTask(void* pvParameters) {
+    TickType_t xLastWakeTime = xTaskGetTickCount();
+    const TickType_t xFrequency = pdMS_TO_TICKS(100); // 100 ms = 10 Hz
+
+    BinaryTelemetryPacket pkt;
+    memset(&pkt, 0, sizeof(pkt));
+    pkt.magic = 0xAA;
+    pkt.type  = 0x01;
+
+    for (;;) {
+        vTaskDelayUntil(&xLastWakeTime, xFrequency);
+
+        if (ws.count() == 0) continue;
+
+        TelemetryMailbox snap;
+        portENTER_CRITICAL(&g_telemMux);
+        snap = g_telemMailbox;
+        portEXIT_CRITICAL(&g_telemMux);
+
+        for (int i = 0; i < 8; i++) {
+            pkt.angles[i] = (int16_t)roundf(snap.angles[i] * 10.0f);
+        }
+        pkt.grabDeg   = (int16_t)roundf(snap.grabDeg * 10.0f);
+        pkt.grabState = (uint8_t)snap.grabState;
+        pkt.irMask    = snap.snapshot.irMask;
+        for (int i = 0; i < 3; i++) {
+            pkt.tofMm[i] = snap.snapshot.tofMm[i];
+        }
+        pkt.ax = snap.snapshot.ax;
+        pkt.ay = snap.snapshot.ay;
+        pkt.az = snap.snapshot.az;
+        pkt.gx = snap.snapshot.gx;
+        pkt.gy = snap.snapshot.gy;
+        pkt.gz = snap.snapshot.gz;
+        pkt.colorId = snap.snapshot.colorId;
+        pkt.line_err = (int16_t)roundf(snap.lineError * 10.0f);
+
+        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            ws.binaryAll((uint8_t*)&pkt, sizeof(pkt));
+            xSemaphoreGive(g_wsMutex);
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+//  WebSocket Event & Message Handlers (Core 0, async_tcp Task)
+// -----------------------------------------------------------------------------
+void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
+    AwsFrameInfo* info = (AwsFrameInfo*)arg;
+    if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
+        JsonDocument doc;
+        DeserializationError err = deserializeJson(doc, (const char*)data, len);
+        if (err) return;
+
+        const char* cmd = doc["cmd"] | "";
+
+        RobotCommand rcmd;
+        memset(&rcmd, 0, sizeof(rcmd));
+
+        if (strcmp(cmd, "joy") == 0) {
+            rcmd.type = CmdType::JOY;
+            rcmd.joy_vx = doc["vx"] | 0.0f;
+            rcmd.joy_vz = doc["vz"] | 0.0f;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
+        else if (strcmp(cmd, "params") == 0) {
+            rcmd.type = CmdType::PARAMS;
+            if (!doc["kp"].isNull())       { rcmd.params.kp = doc["kp"]; rcmd.params.has_kp = true; }
+            if (!doc["ki"].isNull())       { rcmd.params.ki = doc["ki"]; rcmd.params.has_ki = true; }
+            if (!doc["kd"].isNull())       { rcmd.params.kd = doc["kd"]; rcmd.params.has_kd = true; }
+            if (!doc["stride"].isNull())   { rcmd.params.stride = constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX); rcmd.params.has_stride = true; }
+            if (!doc["turn_min"].isNull()) { rcmd.params.turn_min = constrain((float)doc["turn_min"], TURN_STRIDE_MIN, TURN_STRIDE_MAX); rcmd.params.has_turn_min = true; }
+            if (!doc["turn_max"].isNull()) { rcmd.params.turn_max = constrain((float)doc["turn_max"], TURN_STRIDE_MIN, TURN_STRIDE_MAX); rcmd.params.has_turn_max = true; }
+            if (!doc["ground"].isNull())   { rcmd.params.ground = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX); rcmd.params.has_ground = true; }
+            if (!doc["lift"].isNull())     { rcmd.params.lift = constrain((float)doc["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX); rcmd.params.has_lift = true; }
+            if (!doc["cycle_ms"].isNull()) { rcmd.params.cycle_ms = constrain((int)doc["cycle_ms"], 250, 4000); rcmd.params.has_cycle_ms = true; }
+            if (!doc["speed"].isNull())    { rcmd.params.speed = (float)doc["speed"]; rcmd.params.has_speed = true; }
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
+        else if (strcmp(cmd, "mode") == 0) {
+            rcmd.type = CmdType::MODE;
+            strncpy(rcmd.text, doc["mode"] | "", sizeof(rcmd.text) - 1);
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
+        else if (strcmp(cmd, "read_color") == 0) {
+            rcmd.type = CmdType::READ_COLOR;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
+        else if (strcmp(cmd, "action") == 0) {
+            rcmd.type = CmdType::ACTION;
+            strncpy(rcmd.text, doc["action"] | "stop", sizeof(rcmd.text) - 1);
+            xQueueSend(g_cmdQueue, &rcmd, 0);
         }
         else if (strcmp(cmd, "trims") == 0) {
             JsonArray arr = doc["trims"].as<JsonArray>();
             if (!arr.isNull() && arr.size() >= 8) {
+                rcmd.type = CmdType::TRIMS;
                 for (int i = 0; i < 8; i++) {
-                    servos.servoTrim[i] = arr[i].as<float>();
+                    rcmd.trims.values[i] = arr[i].as<float>();
                 }
-                if (doc["save"] | false) {
-                    saveServoTrims();
-                }
-                // Immediately apply new trims to servos
-                servos.write(currentTargets);
+                rcmd.trims.save = doc["save"] | false;
+                xQueueSend(g_cmdQueue, &rcmd, 0);
             }
-            lastCmdMs = millis();
         }
         else if (strcmp(cmd, "get_trims") == 0) {
             char trimBuf[160];
@@ -296,31 +563,34 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
                 servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
                 servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
             );
-            ws.textAll(trimBuf);
+            if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                ws.textAll(trimBuf);
+                xSemaphoreGive(g_wsMutex);
+            }
         }
-        else if (strcmp(cmd, "grab") == 0 || (strcmp(cmd, "action") == 0 && strcmp(doc["action"] | "", "grab") == 0)) {
-            flag_doGrab = true;
-            lastCmdMs = millis();
+        else if (strcmp(cmd, "grab") == 0) {
+            rcmd.type = CmdType::GRAB;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
         }
-        else if (strcmp(cmd, "release") == 0 || (strcmp(cmd, "action") == 0 && strcmp(doc["action"] | "", "release") == 0)) {
-            flag_doRelease = true;
-            lastCmdMs = millis();
+        else if (strcmp(cmd, "release") == 0) {
+            rcmd.type = CmdType::RELEASE;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
         }
-        else if (strcmp(cmd, "abort_grab") == 0 || (strcmp(cmd, "action") == 0 && strcmp(doc["action"] | "", "abort_grab") == 0)) {
-            flag_doAbortGrab = true;
-            lastCmdMs = millis();
+        else if (strcmp(cmd, "abort_grab") == 0) {
+            rcmd.type = CmdType::ABORT_GRAB;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
         }
         else if (strcmp(cmd, "stop") == 0) {
-            currentMode = ControlMode::STOP;
-            flag_doGrab = false;
-            flag_doRelease = false;
-            if (gaitCtrl.grabBusy()) {
-                gaitCtrl.abortGrab();
-            } else {
-                gaitCtrl.stop();
-                flag_standPose = true;  // deferred hardware call
-            }
-            lastCmdMs = millis();
+            rcmd.type = CmdType::STOP;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
+        else if (strcmp(cmd, "auto_level") == 0) {
+            rcmd.type = CmdType::AUTO_LEVEL;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
+        else if (strcmp(cmd, "reset_trims") == 0) {
+            rcmd.type = CmdType::RESET_TRIMS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
         }
     }
 }
@@ -328,8 +598,9 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
 void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
                AwsEventType type, void* arg, uint8_t* data, size_t len) {
     if (type == WS_EVT_CONNECT) {
-        Serial.printf("[WS] Client #%u connected\n", client->id());
-        lastCmdMs = millis();  // reset failsafe timer on new connection
+        Serial.printf("[WS] Client #%u connected from %s (Heap: %u)\n",
+                      client->id(), client->remoteIP().toString().c_str(), ESP.getFreeHeap());
+        lastCmdMs = millis();
 
         // Send current trims to client upon connecting
         char trimBuf[160];
@@ -338,20 +609,143 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
             servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
             servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
         );
-        client->text(trimBuf);
+        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            client->text(trimBuf);
+            xSemaphoreGive(g_wsMutex);
+        }
     } else if (type == WS_EVT_DISCONNECT) {
         Serial.printf("[WS] Client #%u disconnected\n", client->id());
-        // Auto-stop on disconnect disabled for continuous walk mode
-        /*
-        if (ws.count() == 0) {
-            currentMode = ControlMode::STOP;
-            gaitCtrl.action = Action::STOP;
-            flag_standPose = true;
-        }
-        */
     } else if (type == WS_EVT_DATA) {
         handleWebSocketMessage(arg, data, len);
     }
+}
+
+// -----------------------------------------------------------------------------
+//  Auto-Leveling via Bosch BMI160 IMU (Applied to RAM trims, NVS untouched)
+// -----------------------------------------------------------------------------
+void autoLevelWithIMU() {
+    Serial.println("\n=======================================================");
+    Serial.println("  [AUTO-LEVEL] Checking IMU to level the robot body... ");
+    Serial.println("=======================================================");
+
+    // Sample IMU 35 times over ~350ms to get an accurate average
+    float sumPitch = 0.0f, sumRoll = 0.0f;
+    int samples = 0;
+
+    for (int i = 0; i < 35; i++) {
+        float p = 0.0f, r = 0.0f;
+        if (hSensorTask == NULL) {
+            sensors_read();
+            if (sensors_get_pitch_roll(p, r)) {
+                if (i >= 5) {
+                    sumPitch += p;
+                    sumRoll  += r;
+                    samples++;
+                }
+            }
+        } else {
+            portENTER_CRITICAL(&g_telemMux);
+            int16_t ax = g_telemMailbox.snapshot.ax;
+            int16_t ay = g_telemMailbox.snapshot.ay;
+            int16_t az = g_telemMailbox.snapshot.az;
+            portEXIT_CRITICAL(&g_telemMux);
+
+            float ax_g = (float)ax / 1000.0f;
+            float ay_g = (float)ay / 1000.0f;
+            float az_g = (float)az / 1000.0f;
+            float denom = sqrtf(ay_g * ay_g + az_g * az_g);
+            if (denom > 0.01f || fabsf(az_g) > 0.01f) {
+                p = atan2f(-ax_g, denom) * 180.0f / (float)M_PI;
+                r = atan2f(ay_g, az_g) * 180.0f / (float)M_PI;
+                if (i >= 5) {
+                    sumPitch += p;
+                    sumRoll  += r;
+                    samples++;
+                }
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    if (samples == 0) {
+        Serial.println("  [WARN] IMU not ready. Skipping auto-level.");
+        return;
+    }
+
+    float pitch = sumPitch / (float)samples;
+    float roll  = sumRoll  / (float)samples;
+    Serial.printf("  • Initial Body Tilt: Pitch = %+5.1f deg, Roll = %+5.1f deg\n", pitch, roll);
+
+    if (fabsf(pitch) < 0.5f && fabsf(roll) < 0.5f) {
+        Serial.println("  [OK] Robot is already flat (within +/-0.5 deg). No adjustment needed.");
+        return;
+    }
+
+    // Clamp extreme angles in case of false readings or steep incline
+    pitch = constrain(pitch, -15.0f, 15.0f);
+    roll  = constrain(roll,  -15.0f, 15.0f);
+
+    // Height offsets in mm:
+    // Pitch > 0 = nose up -> Front legs must lower, Rear legs extend
+    // Roll  > 0 = tilt right -> Right legs must extend, Left legs lower
+    float dz_pitch = 1.20f * pitch;
+    float dz_roll  = 0.95f * roll;
+
+    float dH_FL = constrain(-dz_pitch - dz_roll, -12.0f, 12.0f);
+    float dH_FR = constrain(-dz_pitch + dz_roll, -12.0f, 12.0f);
+    float dH_RL = constrain(+dz_pitch - dz_roll, -12.0f, 12.0f);
+    float dH_RR = constrain(+dz_pitch + dz_roll, -12.0f, 12.0f);
+
+    constexpr float DEG_PER_MM = 0.66f;
+
+    // Apply live trim deltas in RAM (NVS flash untouched)
+    // Front Left (Ch 0: Front Motor, Ch 1: Rear Motor)
+    servos.servoTrim[0] += dH_FL * DEG_PER_MM;
+    servos.servoTrim[1] -= dH_FL * DEG_PER_MM;
+
+    // Back Left  (Ch 2: Front Motor, Ch 3: Rear Motor)
+    servos.servoTrim[2] += dH_RL * DEG_PER_MM;
+    servos.servoTrim[3] -= dH_RL * DEG_PER_MM;
+
+    // Front Right (Ch 4: Front Motor, Ch 5: Rear Motor)
+    servos.servoTrim[4] -= dH_FR * DEG_PER_MM;
+    servos.servoTrim[5] += dH_FR * DEG_PER_MM;
+
+    // Back Right (Ch 6: Front Motor, Ch 7: Rear Motor)
+    servos.servoTrim[6] -= dH_RR * DEG_PER_MM;
+    servos.servoTrim[7] += dH_RR * DEG_PER_MM;
+
+    // Clamp trims to safe +/-15 deg
+    for (int i = 0; i < 8; i++) {
+        servos.servoTrim[i] = constrain(servos.servoTrim[i], -15.0f, 15.0f);
+    }
+
+    // Command newly leveled angles immediately
+    gaitCtrl.standPose(currentTargets);
+    servos.write(currentTargets);
+    delay(200);
+
+    // Quick verification
+    float finalPitch = 0.0f, finalRoll = 0.0f;
+    if (hSensorTask == NULL) {
+        sensors_read();
+        sensors_get_pitch_roll(finalPitch, finalRoll);
+    } else {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        portENTER_CRITICAL(&g_telemMux);
+        int16_t ax = g_telemMailbox.snapshot.ax;
+        int16_t ay = g_telemMailbox.snapshot.ay;
+        int16_t az = g_telemMailbox.snapshot.az;
+        portEXIT_CRITICAL(&g_telemMux);
+        float ax_g = (float)ax / 1000.0f;
+        float ay_g = (float)ay / 1000.0f;
+        float az_g = (float)az / 1000.0f;
+        finalPitch = atan2f(-ax_g, sqrtf(ay_g * ay_g + az_g * az_g)) * 180.0f / (float)M_PI;
+        finalRoll  = atan2f(ay_g, az_g) * 180.0f / (float)M_PI;
+    }
+    Serial.printf("  • Leveled Result  : Pitch = %+5.1f deg, Roll = %+5.1f deg\n", finalPitch, finalRoll);
+    Serial.println("  [OK] Applied live auto-level trims to RAM (NVS flash untouched).");
+    Serial.println("=======================================================\n");
 }
 
 // -----------------------------------------------------------------------------
@@ -364,8 +758,35 @@ void setup() {
     Serial.println("  EN2533 Zeven ESP32-S3 Quadruped Initializing");
     Serial.println("==============================================");
 
-    // 1. Initialize Servos (PCA9685 I2C Channels 0..7)
-    Serial.println("[INIT] Initializing PCA9685 8 servo channels...");
+    // Check previous reset reason
+    esp_reset_reason_t rstReason = esp_reset_reason();
+    Serial.printf("[SYSTEM] Boot reset code: %d\n", rstReason);
+    if (rstReason == ESP_RST_BROWNOUT) {
+        Serial.println("[ALERT] Previous reset was caused by BROWNOUT! (Servo current surge pulled down 5V/3.3V rail)");
+    } else if (rstReason == ESP_RST_PANIC) {
+        Serial.println("[ALERT] Previous reset was caused by SOFTWARE PANIC / EXCEPTION!");
+    }
+
+    // Disable the sensitive software brownout detector on ESP32-S3
+    WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
+
+    // Startup buzzer beeps on GPIO 38
+    pinMode(BUZZER_PIN, OUTPUT);
+    digitalWrite(BUZZER_PIN, HIGH);
+    delay(70);
+    digitalWrite(BUZZER_PIN, LOW);
+    delay(40);
+    digitalWrite(BUZZER_PIN, HIGH);
+    delay(70);
+    digitalWrite(BUZZER_PIN, LOW);
+
+    // 0. Initialize FreeRTOS Primitives early
+    g_wsMutex  = xSemaphoreCreateMutex();
+    g_cmdQueue = xQueueCreate(16, sizeof(RobotCommand));
+    memset(&g_telemMailbox, 0, sizeof(g_telemMailbox));
+
+    // 1. Initialize Direct ESP32-S3 PWM Servos
+    Serial.println("[INIT] Initializing Direct ESP32-S3 Hardware PWM Servos (LEDC & MCPWM)...");
     servos.begin();
     loadServoTrims();
 
@@ -373,7 +794,11 @@ void setup() {
     for (uint8_t ch = 0; ch < 8; ch++) {
         servos.writeAngle(ch, 90.0f);
     }
-    delay(500);
+    delay(400);
+
+    // 2. Initialize Sensors (Dual I2C, 3x ToF, BMI160, Color)
+    Serial.println("[INIT] Initializing sensors (Dual I2C + GPIO)...");
+    sensors_begin();
 
     // Stand up sequence (smoothly raises body from HIGHT_LOW to target ground distance)
     gaitCtrl.setGroundDistance(groundDistance);
@@ -386,11 +811,10 @@ void setup() {
     gaitCtrl.bodyHeightNow = groundDistance;
     delay(300);
 
-    // 2. Initialize Sensors (IR array, 3x ToF, IMU, Color)
-    Serial.println("[INIT] Initializing sensors (I2C + GPIO)...");
-    sensors_begin();
+    // 3. Auto-level the robot using BMI160 IMU (Adjusts trims in RAM directly, not saving to NVS)
+    autoLevelWithIMU();
 
-    // 3. Setup Wi-Fi
+    // 4. Setup Wi-Fi
     Serial.printf("[WIFI] Connecting to %s...\n", WIFI_SSID);
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -412,21 +836,20 @@ void setup() {
         Serial.printf("[WIFI] AP IP: %s\n", WiFi.softAPIP().toString().c_str());
     }
 
-    // 4. Setup Async Web Server
+    // 5. Setup Async Web Server
     ws.onEvent(onWsEvent);
     server.addHandler(&ws);
 
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
-        request->send_P(200, "text/html", INDEX_HTML);
+        AsyncWebServerResponse *response = request->beginResponse_P(200, "text/html", INDEX_HTML_GZ, INDEX_HTML_GZ_LEN);
+        response->addHeader("Content-Encoding", "gzip");
+        request->send(response);
     });
 
     server.begin();
     Serial.println("[HTTP] Web server started on port 80.");
 
-    lastGaitMs = millis();
-    lastWsMs   = millis();
-    lastSnsMs  = millis();
-    lastCmdMs  = millis();
+    lastCmdMs = millis();
 
     // Start robot standing in neutral ready pose – DO NOT move until commanded
     currentMode = ControlMode::STOP;
@@ -434,100 +857,41 @@ void setup() {
     gaitCtrl.stop();
     Serial.println("[ROBOT] Ready. Standing still, waiting for user commands from Web UI or Serial.");
     gaitCtrl.printStatus();
+
+    // 6. Launch Dedicated FreeRTOS Multi-Core Tasks
+    // motionTask: Core 1, Priority 5 (High Priority Real-Time Motion Control - 50 Hz)
+    xTaskCreatePinnedToCore(motionTask, "motionTask", 4096, NULL, 5, &hMotionTask, 1);
+
+    // sensorTask: Core 1, Priority 3 (Medium Priority I2C Sensor Acquisition - 50 Hz)
+    xTaskCreatePinnedToCore(sensorTask, "sensorTask", 4096, NULL, 3, &hSensorTask, 1);
+
+    // telemetryTask: Core 0, Priority 2 (Low Priority JSON Serialization & WebSocket Tx - 10 Hz)
+    xTaskCreatePinnedToCore(telemetryTask, "telemetryTask", 6144, NULL, 2, &hTelemetryTask, 0);
+
+    Serial.println("[SYSTEM] FreeRTOS Multi-Core Tasks Launched Successfully.");
 }
 
 // -----------------------------------------------------------------------------
-//  Main Loop
+//  Main Loop (Supervisor Task, Core 1, Priority 1)
 // -----------------------------------------------------------------------------
 void loop() {
-    ws.cleanupClients();
-
-    // Handle interactive Serial console commands ('w','b','s','a','d','+','-','t','c', etc.)
-    gaitCtrl.handleSerial();
-
-    unsigned long nowMs = millis();
-
-    // ── 1. Deferred Hardware Commands from WebSocket Callback ───────────────
-    if (flag_doGrab) {
-        if (!gaitCtrl.grabBusy()) {
-            if (gaitCtrl.robotAtRest()) {
-                flag_doGrab = false;
-                gaitCtrl.startGrab();
-            } else {
-                currentMode = ControlMode::STOP;
-                gaitCtrl.stop();
-            }
-        } else {
-            flag_doGrab = false;
-        }
-    }
-    if (flag_doRelease) {
-        if (!gaitCtrl.grabBusy()) {
-            if (gaitCtrl.robotAtRest()) {
-                flag_doRelease = false;
-                gaitCtrl.startRelease();
-            } else {
-                currentMode = ControlMode::STOP;
-                gaitCtrl.stop();
-            }
-        } else {
-            flag_doRelease = false;
-        }
-    }
-    if (flag_doAbortGrab) {
-        flag_doAbortGrab = false;
-        gaitCtrl.abortGrab();
-    }
-    if (flag_standPose) {
-        flag_standPose = false;
-        if (!gaitCtrl.grabBusy()) {
-            gaitCtrl.stop();
-            gaitCtrl.standPose(currentTargets);
-            servos.write(currentTargets);
-        }
-    }
-    if (flag_rebuildLeg) {
-        flag_rebuildLeg = false;
-        gaitCtrl.rebuildLeg();
-    }
-    if (flag_readColor) {
-        flag_readColor = false;
-        uint8_t c = sensors_read_color();
-        Serial.printf("[COLOR] Reading: %u (0=Red, 1=Green, 2=Blue)\n", c);
-        broadcastTelemetry();
+    // 1. Maintain WebSocket client table safely
+    if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+        ws.cleanupClients();
+        xSemaphoreGive(g_wsMutex);
     }
 
-    // ── 2. Sensor Read Loop (50 Hz / 20 ms) ──────────────────────────────────
-    if (nowMs - lastSnsMs >= 20) {
-        lastSnsMs = nowMs;
-        sensors_read();
-        computeLineError();
+    // 2. Periodic diagnostics / heartbeat (every 1 second)
+    static unsigned long lastHeartbeatMs = 0;
+    if (millis() - lastHeartbeatMs >= 1000) {
+        lastHeartbeatMs = millis();
+        Serial.printf("[HEARTBEAT] Core %d | Heap: %u | WS: %u | MotionStack: %u | SnsStack: %u | TelemStack: %u\n",
+                      xPortGetCoreID(), ESP.getFreeHeap(), ws.count(),
+                      hMotionTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hMotionTask) * 4) : 0,
+                      hSensorTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hSensorTask) * 4) : 0,
+                      hTelemetryTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hTelemetryTask) * 4) : 0);
     }
 
-    // ── 3. Servo & Motion Control Loop (50 Hz / 20 ms matching TICK_MS) ──────
-    if (nowMs - lastGaitMs >= TICK_MS) {
-        unsigned long dt = nowMs - lastGaitMs;
-        lastGaitMs = nowMs;
-        if (dt > 100) dt = 100;
-
-        if (currentMode == ControlMode::LINE_FOLLOW) {
-            float steering = pid.kp * pid.error_mm;
-            gaitCtrl.steerTarget  = fmaxf(-1.0f, fminf(1.0f, steering));
-            gaitCtrl.strideTarget = 1.0f;
-            gaitCtrl.liftTarget   = 1.0f;
-        } else if (currentMode == ControlMode::STOP) {
-            if (!gaitCtrl.grabBusy()) {
-                gaitCtrl.stop();
-            }
-        }
-
-        gaitCtrl.update(dt, currentTargets, currentLegInfo);
-        servos.write(currentTargets);
-    }
-
-    // ── 4. WebSocket Telemetry Push (10 Hz / 100 ms) ─────────────────────────
-    if (nowMs - lastWsMs >= WS_SEND_MS) {
-        lastWsMs = nowMs;
-        broadcastTelemetry();
-    }
+    // 3. Low priority delay yielding CPU to IDLE / loopTask
+    vTaskDelay(pdMS_TO_TICKS(20));
 }

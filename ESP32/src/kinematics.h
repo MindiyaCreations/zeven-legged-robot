@@ -126,7 +126,7 @@ constexpr float TURN_STEP_FACTOR =
     0.6f; // pivot turn uses this fraction of the step length
 
 constexpr uint32_t RAMP_MS =
-    250; // time to ramp step length / lift in or out (was 800ms)
+    500; // time to ramp step length / lift in or out (soft-start prevents current surges)
 
 // ---- Ball grab mechanism ----
 constexpr float GRAB_HOME_ANGLE = 75.0f; // deg, rest position of the grab servo
@@ -216,6 +216,8 @@ static inline float calcMotorAngle(float H, float S, uint8_t motorNum) {
   float cosC = H / L;
   if (cosC > 1.0f)
     cosC = 1.0f;
+  if (cosC < -1.0f)
+    cosC = -1.0f;
   float angleC = acosf(cosC) * (180.0f / (float)M_PI);
   if (S < 0.0f)
     angleC = -angleC;
@@ -610,10 +612,9 @@ public:
     float x[4], z[4];
     computeFeet(x, z);
 
-    // Maximum servo tracking speed: 800 deg/sec = 0.80 deg/ms (theoretical max
-    // for metal gear servos)
-    float maxStep = 0.80f * (float)dtMs;
-    float alpha = clampf_k((float)dtMs / 10.0f, 0.4f, 1.0f);
+    // Servo tracking speed: 400 deg/sec = 0.40 deg/ms (smooth ramp avoids brownout surges)
+    float maxStep = 0.40f * (float)dtMs;
+    float alpha = clampf_k((float)dtMs / 20.0f, 0.4f, 1.0f);
 
     for (uint8_t i = 0; i < 4; i++) {
       float raw1, raw2;

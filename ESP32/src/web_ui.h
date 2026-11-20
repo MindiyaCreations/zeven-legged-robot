@@ -815,11 +815,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button class="danger" onclick="stopRobot()">EMERGENCY STOP</button>
       </div>
 
-      <!-- BALL GRAB MECHANISM CONTROLS (PCA9685 CH 8) -->
+      <!-- BALL GRAB MECHANISM CONTROLS (GPIO 4) -->
       <div style="margin-top: 14px; padding: 12px 14px; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--card-border); border-radius: 12px; display: flex; flex-direction: column; gap: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan); display: flex; align-items: center; gap: 6px;">
-            <span>⚽</span> Ball Mechanism (PCA9685 Ch 8)
+            <span>⚽</span> Ball Mechanism (GPIO 4)
           </span>
           <span id="grabStatusBadge" class="hex-pill" style="background: rgba(56, 189, 248, 0.15); color: var(--accent-cyan); font-weight: 600;">IDLE (90°)</span>
         </div>
@@ -843,17 +843,18 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   </div>
 </div>
 
-<!-- SETTINGS PAGE: PCA9685 SERVO TRIMS CALIBRATION -->
+<!-- SETTINGS PAGE: SERVO TRIMS CALIBRATION -->
 <div id="page-settings" class="settings-page" style="display: none;">
   <div class="card" style="width: 100%;">
     <div class="card-header">
       <div>
-        <span class="card-title">⚙️ PCA9685 Servo Trim Calibration</span>
+        <span class="card-title">⚙️ Hardware Servo Trim Calibration</span>
         <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px;">
           Calibrate zero-point offsets in degrees (-30.0° to +30.0°) for each joint. Trims are applied live to mechanical neutral and can be permanently saved to ESP32 Flash (NVS).
         </div>
       </div>
       <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <button style="padding: 7px 14px; font-size: 0.78rem; background: rgba(56, 189, 248, 0.2); border: 1px solid var(--accent-cyan); color: var(--accent-cyan);" onclick="triggerAutoLevel()">⚖️ AUTO-LEVEL (IMU)</button>
         <button class="primary" style="padding: 7px 14px; font-size: 0.78rem;" onclick="saveTrimsToFlash()">💾 SAVE TO FLASH (NVS)</button>
         <button style="padding: 7px 14px; font-size: 0.78rem;" onclick="testStandPose()">⚡ STAND POSE TEST</button>
         <button class="danger" style="padding: 7px 14px; font-size: 0.78rem;" onclick="resetAllTrims()">↺ RESET ALL (0°)</button>
@@ -1134,6 +1135,16 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   function setTrim(ch, val) {
     updateTrimUI(ch, val);
     sendTrims(false);
+  }
+
+  function triggerAutoLevel() {
+    if (isDemoMode) {
+      showTrimToast('⚖️ Auto-leveling simulation: trims adjusted to 0°');
+      return;
+    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ cmd: "auto_level" }));
+    showTrimToast('⚖️ Reading IMU & auto-leveling robot body...');
   }
 
   function resetAllTrims() {
@@ -1421,6 +1432,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     const uri = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
     ws = new WebSocket(uri);
+    ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       _wsReconnectMs = 1000;  // reset back-off on successful connect
       if (_wsReconnectTimer) { clearTimeout(_wsReconnectTimer); _wsReconnectTimer = null; }
@@ -1451,7 +1463,50 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
     ws.onmessage = (evt) => {
       try {
-        if (typeof evt.data === 'string') {
+        if (evt.data instanceof ArrayBuffer) {
+          const dv = new DataView(evt.data);
+          if (dv.getUint8(0) === 0xAA && dv.getUint8(1) === 0x01) {
+            const angles = [];
+            for (let i = 0; i < 8; i++) {
+              angles.push(dv.getInt16(2 + i * 2, true) / 10.0);
+            }
+            const grabDeg = dv.getInt16(18, true) / 10.0;
+            const grabState = dv.getUint8(20);
+            const irMask = dv.getUint8(21);
+            const irHex = "0x" + irMask.toString(16).toUpperCase().padStart(2, '0');
+            const irVals = [];
+            for (let i = 0; i < 8; i++) {
+              irVals.push((irMask >> (7 - i)) & 1);
+            }
+            const tof = [];
+            for (let i = 0; i < 3; i++) {
+              const mm = dv.getUint16(22 + i * 2, true);
+              tof.push({ mm: mm, hex: "0x" + mm.toString(16).toUpperCase().padStart(4, '0') });
+            }
+            const ax = dv.getInt16(28, true);
+            const ay = dv.getInt16(30, true);
+            const az = dv.getInt16(32, true);
+            const gx = dv.getInt16(34, true);
+            const gy = dv.getInt16(36, true);
+            const gz = dv.getInt16(38, true);
+            const colorId = dv.getUint8(40);
+            const line_err = dv.getInt16(41, true) / 10.0;
+
+            renderTelemetry({
+              angles: angles,
+              grab: { deg: grabDeg, state: grabState },
+              ir: { hex: irHex, vals: irVals },
+              tof: tof,
+              imu: {
+                ax: ax, ay: ay, az: az,
+                gx: gx, gy: gy, gz: gz,
+                hex: `AX:0x${(ax & 0xFFFF).toString(16).toUpperCase().padStart(4, '0')} AY:0x${(ay & 0xFFFF).toString(16).toUpperCase().padStart(4, '0')} AZ:0x${(az & 0xFFFF).toString(16).toUpperCase().padStart(4, '0')}`
+              },
+              color: { id: colorId, hex: `COLOR:0x0${colorId}` },
+              line_err: line_err
+            });
+          }
+        } else if (typeof evt.data === 'string') {
           if (evt.data.startsWith('T,')) {
             const parsed = parseCSVTelemetry(evt.data);
             if (parsed) renderTelemetry(parsed);

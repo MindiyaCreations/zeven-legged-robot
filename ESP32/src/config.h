@@ -7,31 +7,36 @@
 //  Wi-Fi credentials  (change before flashing)
 // -----------------------------------------------------------------------------
 #define WIFI_SSID "YOUR_WIFI_SSID"
-#define WIFI_PASSWORD "Alpha3rav0"
+#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 #define WEB_PORT 80
 
 // -----------------------------------------------------------------------------
-//  Servo motor PWM  (PCA9685 I2C 16-channel 12-bit PWM Driver, 50 Hz)
-//  Joint  →  PCA9685 Channel (Channels 0–7)
+//  Servo motor PWM (ESP32-S3 Direct GPIO / PCA9685, 50 Hz)
+//  Channel Index matches Kinematics Channel enum:
+//    0=CH_FL1, 1=CH_FL2, 2=CH_RL1, 3=CH_RL2,
+//    4=CH_FR1, 5=CH_FR2, 6=CH_RR1, 7=CH_RR2, 8=CH_GRAB
 // -----------------------------------------------------------------------------
-//   left_front_1  → PCA9685 Ch 0   (FL Motor 1 / link1)
-//   left_front_2  → PCA9685 Ch 1   (FL Motor 2 / link2)
-//   left_back_1   → PCA9685 Ch 2   (RL Motor 1 / link3)
-//   left_back_2   → PCA9685 Ch 3   (RL Motor 2 / link4)
-//   right_front_1 → PCA9685 Ch 4   (FR Motor 1 / link5)
-//   right_front_2 → PCA9685 Ch 5   (FR Motor 2 / link6)
-//   right_back_1  → PCA9685 Ch 6   (RR Motor 1 / link7)
-//   right_back_2  → PCA9685 Ch 7   (RR Motor 2 / link8)
-constexpr uint8_t PCA9685_ADDR = 0x40; // Default I2C address
+//   Channel 0: left_front_1  (FL Motor 1 / Front) -> GPIO 6
+//   Channel 1: left_front_2  (FL Motor 2 / Rear)  -> GPIO 5
+//   Channel 2: left_back_1   (RL Motor 1 / Front) -> GPIO 7
+//   Channel 3: left_back_2   (RL Motor 2 / Rear)  -> GPIO 17
+//   Channel 4: right_front_1 (FR Motor 1 / Front) -> GPIO 2
+//   Channel 5: right_front_2 (FR Motor 2 / Rear)  -> GPIO 1
+//   Channel 6: right_back_1  (RR Motor 1 / Front) -> GPIO 48
+//   Channel 7: right_back_2  (RR Motor 2 / Rear)  -> GPIO 47
+//   Channel 8: Ball Grab / Gripper Mechanism       -> GPIO 4
+//   Channel 9: Extra Auxiliary Servo               -> GPIO 41
+constexpr uint8_t PCA9685_ADDR = 0x40; // Default I2C address (legacy)
 constexpr uint8_t SERVO_CHANNEL[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-constexpr uint8_t SERVO_PIN[8] = {0, 1, 2, 3,
-                                  4, 5, 6, 7}; // Alias for compatibility
-constexpr uint8_t GRAB_SERVO_CHANNEL = 8;     // PCA9685 Channel 8 for Ball Grab Mechanism
+constexpr uint8_t SERVO_PIN[8] = {6, 5, 7, 17, 2, 1, 48, 47}; // ESP32-S3 GPIO mapping (Verified physically)
+constexpr uint8_t GRAB_SERVO_PIN = 4;                          // Gripper GPIO
+constexpr uint8_t EXTRA_SERVO_PIN = 41;                        // Extra Aux GPIO
+constexpr uint8_t GRAB_SERVO_CHANNEL = 8;     // Channel 8 for Ball Grab Mechanism
 
 constexpr uint32_t SERVO_FREQ =
     50; // Hz (50 Hz PWM standard for PCA9685 / RC servos)
 constexpr uint32_t TICK_MS =
-    10; // ms (100 Hz loop rate for silky smooth micro-stepping)
+    20; // ms (50 Hz rate matching 50 Hz servo PWM period and sensor refresh)
 constexpr uint32_t SERVO_MIN_US = 500;   // µs  ← full CCW
 constexpr uint32_t SERVO_MID_US = 1500;  // µs  ← centre / neutral (90 deg)
 constexpr uint32_t SERVO_MAX_US = 2500;  // µs  ← full CW
@@ -47,35 +52,58 @@ constexpr bool INVERT_RIGHT_MOTORS =
 // 4=right_front_1 5=right_front_2 6=right_back_1 7=right_back_2
 
 // -----------------------------------------------------------------------------
-//  I2C Sensors & Bus Configuration
+//  Buzzer Pin
 // -----------------------------------------------------------------------------
-// I2C bus (shared: 8-ch IR Tracker + 3× VL53L0X ToF + MPU-6050 IMU + TCS34725
-// colour) FIX: GPIO19/20 are USB D-/D+ on ESP32-S3. GPIO22 does not exist on
-// S3.
-constexpr uint8_t I2C_SDA = 8;
-constexpr uint8_t I2C_SCL = 18; // FIX: was 19 (USB D- on S3). Use GPIO8.
+constexpr uint8_t BUZZER_PIN = 38;
 
-// 8-channel IR line sensor (I2C)
-constexpr uint8_t IR_I2C_ADDR = 0x12; // I2C slave address
-constexpr uint8_t IR_REG_ADDR = 0x30; // Register address returning bitmask byte
+// -----------------------------------------------------------------------------
+//  I2C Buses & Peripherals Configuration
+// -----------------------------------------------------------------------------
+// I2C0 Bus: Bosch BMI160 IMU + 3x VL53L0X ToF Distance Sensors
+constexpr uint8_t I2C0_SDA = 8;
+constexpr uint8_t I2C0_SCL = 18;
+constexpr uint8_t I2C_SDA  = I2C0_SDA; // Legacy alias
+constexpr uint8_t I2C_SCL  = I2C0_SCL; // Legacy alias
 
-// VL53L0X XSHUT pins (to assign unique addresses)
-// FIX: was {20, 21, 22}. GPIO20=USB D+ on S3; GPIO22 doesn't exist on S3.
-constexpr uint8_t TOF_XSHUT[3] = {5, 6, 9};         // safe GPIO1-range pins
-constexpr uint8_t TOF_ADDR[3] = {0x29, 0x30, 0x31}; // after remapping
+// Bosch BMI160 6-Axis IMU
+constexpr uint8_t BMI160_ADDR = 0x68;
+constexpr uint8_t IMU_ADDR    = BMI160_ADDR; // Legacy alias
 
-// MPU-6050
-constexpr uint8_t IMU_ADDR = 0x68;
+// 3× VL53L0X ToF Distance Sensors (on I2C0)
+//   • Front ToF: No XSHUT (always on at default 0x29) -> Remapped to 0x32
+//   • Left ToF:  XSHUT = GPIO 14                      -> Remapped to 0x31
+//   • Right ToF: XSHUT = GPIO 13                      -> Remapped to 0x30
+constexpr uint8_t TOF_FRONT_ADDR = 0x32;
+constexpr uint8_t PIN_TOFL_XSHUT = 14;
+constexpr uint8_t TOFL_ADDR      = 0x31;
+constexpr uint8_t PIN_TOFR_XSHUT = 13;
+constexpr uint8_t TOFR_ADDR      = 0x30;
 
-// WS2812B + LDR Color Sensor
-constexpr uint8_t COLOR_SENSOR1_LED_PIN = 15; // GPIO pin for WS2812B Data In
-constexpr uint8_t WS2812_STATUS_PIN =
-    48; // GPIO pin 48 for WS2812B status / indicator LED
-// FIX: LDR_PIN was 11 (ADC2, conflicts with Wi-Fi). Use ADC1 pin instead.
-constexpr uint8_t LDR_PIN = 16;            // GPIO4 = ADC1_CH3, Wi-Fi safe
-constexpr uint32_t COLOR_HEX_R = 0xFF0000; // Red lighting hex
-constexpr uint32_t COLOR_HEX_G = 0x00FF00; // Green lighting hex
-constexpr uint32_t COLOR_HEX_B = 0x0000FF; // Blue lighting hex
+// Legacy 3-element ToF arrays (index 0=Front, 1=Left, 2=Right)
+constexpr uint8_t TOF_XSHUT[3]   = {255, PIN_TOFL_XSHUT, PIN_TOFR_XSHUT}; // 255 = No XSHUT
+constexpr uint8_t TOF_ADDR[3]    = {TOF_FRONT_ADDR, TOFL_ADDR, TOFR_ADDR};
+
+// I2C1 Bus: Yahboom 8-Channel Line Tracking Sensor
+constexpr uint8_t I2C1_SDA = 16;
+constexpr uint8_t I2C1_SCL = 15;
+constexpr uint8_t YAHBOOM_I2C_ADDR = 0x12;
+constexpr uint8_t YAHBOOM_REG_ADDR = 0x30;
+constexpr uint8_t IR_I2C_ADDR      = YAHBOOM_I2C_ADDR; // Legacy alias
+constexpr uint8_t IR_REG_ADDR      = YAHBOOM_REG_ADDR; // Legacy alias
+
+// Dual Reflective Color Sensors (WS2812B + LDR)
+constexpr uint8_t PIN_COL1_LDR    = 9;  // Col1 LDR Analog (ADC1_CH8)
+constexpr uint8_t PIN_COL1_WS2812 = 11; // Col1 WS2812B Data In
+constexpr uint8_t PIN_COL2_LDR    = 10; // Col2 LDR Analog (ADC1_CH9)
+constexpr uint8_t PIN_COL2_WS2812 = 12; // Col2 WS2812B Data In
+
+// Legacy Color Sensor aliases
+constexpr uint8_t COLOR_SENSOR1_LED_PIN = PIN_COL1_WS2812;
+constexpr uint8_t WS2812_STATUS_PIN     = PIN_COL2_WS2812;
+constexpr uint8_t LDR_PIN               = PIN_COL1_LDR;
+constexpr uint32_t COLOR_HEX_R          = 0xFF0000; // Red lighting hex
+constexpr uint32_t COLOR_HEX_G          = 0x00FF00; // Green lighting hex
+constexpr uint32_t COLOR_HEX_B          = 0x0000FF; // Blue lighting hex
 
 // -----------------------------------------------------------------------------
 //  Robot geometry (mm)  – must match five-bar-leg-simulator.html
@@ -118,7 +146,7 @@ constexpr float MAX_DELTA_PHASE =
 // -----------------------------------------------------------------------------
 //  Control loop timing
 // -----------------------------------------------------------------------------
-constexpr uint32_t GAIT_LOOP_US = 10000; // 100 Hz gait & servo loop (10 ms)
+constexpr uint32_t GAIT_LOOP_US = 20000; // 50 Hz gait & servo loop (20 ms)
 constexpr uint32_t WS_SEND_MS =
     100; // WebSocket push rate (10 Hz - prevents TCP queue saturation)
 
