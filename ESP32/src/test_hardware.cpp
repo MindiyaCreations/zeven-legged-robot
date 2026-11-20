@@ -46,8 +46,8 @@ constexpr uint8_t I2C0_SDA_PIN        = 8;
 constexpr uint8_t I2C0_SCL_PIN        = 18;
 
 // 3x VL53L0X ToF Distance Sensors (on I2C0)
-constexpr uint8_t PIN_TOFR_XSHUT      = 13;   // ToF Right XSHUT
-constexpr uint8_t PIN_TOFL_XSHUT      = 14;   // ToF Left XSHUT
+constexpr uint8_t PIN_TOFR_XSHUT      = 14;  // ToF Right XSHUT
+constexpr uint8_t PIN_TOFL_XSHUT      = 13;  // ToF Left XSHUT
 constexpr uint8_t TOFR_I2C_ADDR       = 0x30; // Remapped address for TOF Right
 constexpr uint8_t TOFL_I2C_ADDR       = 0x31; // Remapped address for TOF Left
 constexpr uint8_t TOF_FRONT_ADDR      = 0x32; // Remapped address for TOF Front (No XSHUT)
@@ -64,7 +64,7 @@ constexpr uint8_t PIN_COL1_WS2812     = 11;   // NeoPixel Data
 
 // Color Sensor 2
 constexpr uint8_t PIN_COL2_LDR        = 10;   // ADC1_CH9
-constexpr uint8_t PIN_COL2_WS2812     = 12;   // NeoPixel Data
+constexpr uint8_t PIN_COL2_WS2812     = 3;    // NeoPixel Data (Moved from GPIO 12)
 
 // -----------------------------------------------------------------------------
 //  SERVO MOTOR HARDWARE ASSIGNMENT (Matches kinematics.h Channel order)
@@ -572,10 +572,10 @@ uint16_t getToFRangeMm(Adafruit_VL53L0X &sensor, bool isOk) {
     if (!isOk) return 0xFFFF;
     if (sensor.isRangeComplete()) {
         uint16_t d = sensor.readRangeResult();
-        return (d < 8190) ? d : 0xFFFF;
+        return (d >= 10 && d < 8190) ? d : 0xFFFF;
     }
     uint16_t d = sensor.readRange();
-    return (d < 8190) ? d : 0xFFFF;
+    return (d >= 10 && d < 8190) ? d : 0xFFFF;
 }
 
 void printToFReading() {

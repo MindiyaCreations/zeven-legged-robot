@@ -71,12 +71,12 @@ constexpr uint8_t IMU_ADDR    = BMI160_ADDR; // Legacy alias
 
 // 3× VL53L0X ToF Distance Sensors (on I2C0)
 //   • Front ToF: No XSHUT (always on at default 0x29) -> Remapped to 0x32
-//   • Left ToF:  XSHUT = GPIO 14                      -> Remapped to 0x31
-//   • Right ToF: XSHUT = GPIO 13                      -> Remapped to 0x30
+//   • Left ToF:  XSHUT = GPIO 13                      -> Remapped to 0x31
+//   • Right ToF: XSHUT = GPIO 14                      -> Remapped to 0x30
 constexpr uint8_t TOF_FRONT_ADDR = 0x32;
-constexpr uint8_t PIN_TOFL_XSHUT = 14;
+constexpr uint8_t PIN_TOFL_XSHUT = 13;
 constexpr uint8_t TOFL_ADDR      = 0x31;
-constexpr uint8_t PIN_TOFR_XSHUT = 13;
+constexpr uint8_t PIN_TOFR_XSHUT = 14;
 constexpr uint8_t TOFR_ADDR      = 0x30;
 
 // Legacy 3-element ToF arrays (index 0=Front, 1=Left, 2=Right)
@@ -95,7 +95,7 @@ constexpr uint8_t IR_REG_ADDR      = YAHBOOM_REG_ADDR; // Legacy alias
 constexpr uint8_t PIN_COL1_LDR    = 9;  // Col1 LDR Analog (ADC1_CH8)
 constexpr uint8_t PIN_COL1_WS2812 = 11; // Col1 WS2812B Data In
 constexpr uint8_t PIN_COL2_LDR    = 10; // Col2 LDR Analog (ADC1_CH9)
-constexpr uint8_t PIN_COL2_WS2812 = 12; // Col2 WS2812B Data In
+constexpr uint8_t PIN_COL2_WS2812 = 3;  // Col2 WS2812B Data In (Moved from GPIO 12)
 
 // Legacy Color Sensor aliases
 constexpr uint8_t COLOR_SENSOR1_LED_PIN = PIN_COL1_WS2812;

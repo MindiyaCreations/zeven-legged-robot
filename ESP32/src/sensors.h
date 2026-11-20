@@ -153,26 +153,26 @@ inline bool sensors_begin() {
         Serial.println("[WARN] ToF #0 (Front) not responding at default 0x29!");
     }
 
-    // Step B: Wake Left ToF (GPIO 14 HIGH), remap to 0x31
+    // Step B: Wake Left ToF, remap to 0x31
     digitalWrite(PIN_TOFL_XSHUT, HIGH);
     delay(15);
     tofOk[1] = tofSensor[1].begin(TOFL_ADDR, false, &Wire);
     if (tofOk[1]) {
         tofSensor[1].startRangeContinuous(33);
-        Serial.printf("[OK] ToF #1 (Left, GPIO 14) remapped to 0x%02X\n", TOFL_ADDR);
+        Serial.printf("[OK] ToF #1 (Left, GPIO %d) remapped to 0x%02X\n", PIN_TOFL_XSHUT, TOFL_ADDR);
     } else {
-        Serial.println("[WARN] ToF #1 (Left, GPIO 14) not found!");
+        Serial.printf("[WARN] ToF #1 (Left, GPIO %d) not found!\n", PIN_TOFL_XSHUT);
     }
 
-    // Step C: Wake Right ToF (GPIO 13 HIGH), remap to 0x30
+    // Step C: Wake Right ToF, remap to 0x30
     digitalWrite(PIN_TOFR_XSHUT, HIGH);
     delay(15);
     tofOk[2] = tofSensor[2].begin(TOFR_ADDR, false, &Wire);
     if (tofOk[2]) {
         tofSensor[2].startRangeContinuous(33);
-        Serial.printf("[OK] ToF #2 (Right, GPIO 13) remapped to 0x%02X\n", TOFR_ADDR);
+        Serial.printf("[OK] ToF #2 (Right, GPIO %d) remapped to 0x%02X\n", PIN_TOFR_XSHUT, TOFR_ADDR);
     } else {
-        Serial.println("[WARN] ToF #2 (Right, GPIO 13) not found!");
+        Serial.printf("[WARN] ToF #2 (Right, GPIO %d) not found!\n", PIN_TOFR_XSHUT);
     }
 
     // 5. Initialize Dual Reflective Color Sensors
@@ -182,9 +182,7 @@ inline bool sensors_begin() {
 
     FastLED.addLeds<WS2812B, PIN_COL1_WS2812, GRB>(ledsCol1, 1);
     FastLED.addLeds<WS2812B, PIN_COL2_WS2812, GRB>(ledsCol2, 1);
-    ledsCol1[0] = CRGB::Black;
-    ledsCol2[0] = CRGB::Black;
-    FastLED.show();
+    FastLED.clear(true);
 
     Serial.println("[OK] Sensors initialized successfully.");
     return true;
@@ -213,7 +211,8 @@ inline void sensors_read() {
         if (!tofOk[i]) { tofMm[i] = 0xFFFF; continue; }
         if (tofSensor[i].isRangeComplete()) {
             uint16_t range = tofSensor[i].readRangeResult();
-            tofMm[i] = (range < 8190) ? range : 0xFFFF;
+            // Reading < 10 mm indicates out-of-range (distance > max detection range)
+            tofMm[i] = (range >= 10 && range < 8190) ? range : 0xFFFF;
         }
     }
 
@@ -247,12 +246,16 @@ inline void sensors_read() {
 inline uint8_t sensors_read_color() {
     using namespace _sns;
 
-    const CRGB colors[3] = {CRGB::Red, CRGB::Green, CRGB::Blue};
+    const uint8_t rgb[3][3] = {
+        {255, 0, 0},   // Red
+        {0, 255, 0},   // Green
+        {0, 0, 255}    // Blue
+    };
     float colorAvg[3] = {0.0f, 0.0f, 0.0f};
 
     for (int c = 0; c < 3; c++) {
-        ledsCol1[0] = colors[c];
-        ledsCol2[0] = colors[c];
+        ledsCol1[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
+        ledsCol2[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
         FastLED.show();
         delay(40); // Optical settling
 
@@ -280,9 +283,9 @@ inline uint8_t sensors_read_color() {
     colorMeasured = true;
 
     // Indicate detected color on Col2 LED for 700ms
-    CRGB showColor = (detectedColor == 0) ? CRGB::Red :
-                     (detectedColor == 1) ? CRGB::Green : CRGB::Blue;
-    ledsCol2[0] = showColor;
+    if (detectedColor == 0)      ledsCol2[0] = CRGB::Red;
+    else if (detectedColor == 1) ledsCol2[0] = CRGB::Green;
+    else                         ledsCol2[0] = CRGB::Blue;
     FastLED.show();
     delay(700);
     ledsCol2[0] = CRGB::Black;

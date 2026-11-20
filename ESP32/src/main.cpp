@@ -73,8 +73,15 @@ struct PIDState {
 // -----------------------------------------------------------------------------
 
 // Runtime control mode
-enum class ControlMode { STOP, MANUAL_JOY, LINE_FOLLOW };
-ControlMode currentMode = ControlMode::MANUAL_JOY;
+enum class ControlMode {
+    STOP,
+    MANUAL_JOY,
+    LINE_FOLLOW,
+    WALL_FOLLOW_AUTO,
+    WALL_FOLLOW_LEFT,
+    WALL_FOLLOW_RIGHT
+};
+ControlMode currentMode = ControlMode::STOP;
 JoyInput    joyInput;
 
 // Robot distance/height controls
@@ -94,12 +101,8 @@ enum class CmdType {
     ABORT_GRAB,
     STOP,
     READ_COLOR,
-    AUTO_LEVEL,
     RESET_TRIMS
 };
-
-// Forward declaration
-void autoLevelWithIMU();
 
 struct RobotCommand {
     CmdType type;
@@ -213,6 +216,24 @@ void processCommand(const RobotCommand &cmd) {
             if (strcmp(cmd.text, "follow_line") == 0) {
                 currentMode = ControlMode::LINE_FOLLOW;
                 gaitCtrl.walkForward();
+            } else if (strcmp(cmd.text, "follow_wall_auto") == 0 || strcmp(cmd.text, "follow_wall") == 0) {
+                currentMode = ControlMode::WALL_FOLLOW_AUTO;
+                gaitCtrl.setGait(GAIT_TROT);
+                gaitCtrl.cycleMs = 400; // 2x speed Trot (400 ms cycle)
+                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f; // 1.2x stride distance (60 mm)
+                gaitCtrl.walkForward();
+            } else if (strcmp(cmd.text, "follow_wall_left") == 0) {
+                currentMode = ControlMode::WALL_FOLLOW_LEFT;
+                gaitCtrl.setGait(GAIT_TROT);
+                gaitCtrl.cycleMs = 400; // 2x speed Trot (400 ms cycle)
+                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f; // 1.2x stride distance (60 mm)
+                gaitCtrl.walkForward();
+            } else if (strcmp(cmd.text, "follow_wall_right") == 0) {
+                currentMode = ControlMode::WALL_FOLLOW_RIGHT;
+                gaitCtrl.setGait(GAIT_TROT);
+                gaitCtrl.cycleMs = 400; // 2x speed Trot (400 ms cycle)
+                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f; // 1.2x stride distance (60 mm)
+                gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "trot") == 0) {
                 gaitCtrl.setGait(GAIT_TROT);
             } else if (strcmp(cmd.text, "creep") == 0 || strcmp(cmd.text, "walk") == 0) {
@@ -298,23 +319,6 @@ void processCommand(const RobotCommand &cmd) {
             flag_readColor = true;
             break;
 
-        case CmdType::AUTO_LEVEL:
-            autoLevelWithIMU();
-            {
-                char trimBuf[160];
-                snprintf(trimBuf, sizeof(trimBuf),
-                    "{\"type\":\"trims\",\"trims\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]}",
-                    servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
-                    servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
-                );
-                if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                    ws.textAll(trimBuf);
-                    xSemaphoreGive(g_wsMutex);
-                }
-            }
-            lastCmdMs = millis();
-            break;
-
         case CmdType::RESET_TRIMS:
             for (int i = 0; i < 8; i++) {
                 servos.servoTrim[i] = 0.0f;
@@ -327,7 +331,11 @@ void processCommand(const RobotCommand &cmd) {
                     "{\"type\":\"trims\",\"trims\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}"
                 );
                 if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                    ws.textAll(trimBuf);
+                    for (const auto& client : ws.getClients()) {
+                        if (client && client->status() == WS_CONNECTED && client->canSend()) {
+                            client->text(trimBuf);
+                        }
+                    }
                     xSemaphoreGive(g_wsMutex);
                 }
             }
@@ -358,7 +366,7 @@ void motionTask(void* pvParameters) {
             gaitCtrl.handleSerial();
         }
 
-        // 3. Closed-Loop Line Follow Steering
+        // 3. Closed-Loop Autonomous Steering (Line & Wall Following)
         if (currentMode == ControlMode::LINE_FOLLOW) {
             float err;
             portENTER_CRITICAL(&g_telemMux);
@@ -368,6 +376,85 @@ void motionTask(void* pvParameters) {
             float steering = pid.kp * err;
             gaitCtrl.steerTarget  = fmaxf(-1.0f, fminf(1.0f, steering));
             gaitCtrl.strideTarget = 1.0f;
+            gaitCtrl.liftTarget   = 1.0f;
+        } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO ||
+                   currentMode == ControlMode::WALL_FOLLOW_LEFT ||
+                   currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
+            portENTER_CRITICAL(&g_telemMux);
+            uint16_t dF = g_telemMailbox.snapshot.tofMm[0]; // Front ToF
+            uint16_t dL = g_telemMailbox.snapshot.tofMm[1]; // Left ToF
+            uint16_t dR = g_telemMailbox.snapshot.tofMm[2]; // Right ToF
+            portEXIT_CRITICAL(&g_telemMux);
+
+            // Wall Following Parameters:
+            // Sensor reading < 10 mm indicates out-of-range (distance > max range, open area)
+            // Sensor reading > 16 cm (160 mm) is strictly considered OPEN AREA as specified
+            constexpr uint16_t WALL_OPEN_THRESH_MM = 160;
+            constexpr float    WALL_TARGET_DIST_MM = 110.0f; // Ideal distance to wall (11 cm)
+            constexpr uint16_t FRONT_OBSTACLE_MM   = 100;    // Front collision avoidance threshold (10 cm)
+            constexpr float    WALL_KP             = 0.015f; // Steering gain
+
+            // Wall is present only if valid reading between 10 mm and 160 mm
+            auto isWall = [](uint16_t d) {
+                return (d >= 10 && d <= WALL_OPEN_THRESH_MM);
+            };
+
+            bool leftHasWall   = isWall(dL);
+            bool rightHasWall  = isWall(dR);
+            bool frontObstacle = (dF >= 10 && dF <= FRONT_OBSTACLE_MM);
+
+            float steer = 0.0f;
+            float stride = 1.0f;
+
+            if (frontObstacle) {
+                // Priority 1: Front collision avoidance
+                if (currentMode == ControlMode::WALL_FOLLOW_LEFT || (leftHasWall && !rightHasWall)) {
+                    // Following left wall -> turn right around corner
+                    steer = 1.0f;
+                } else if (currentMode == ControlMode::WALL_FOLLOW_RIGHT || (!leftHasWall && rightHasWall)) {
+                    // Following right wall -> turn left around corner
+                    steer = -1.0f;
+                } else {
+                    // Dead end: steer towards side with more space
+                    steer = (dL > dR) ? -1.0f : 1.0f;
+                }
+                stride = 0.5f; // Slow down during avoidance turn
+            } else {
+                // Priority 2: Wall following
+                if (currentMode == ControlMode::WALL_FOLLOW_LEFT ||
+                   (currentMode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && !rightHasWall)) {
+                    if (leftHasWall) {
+                        float err = (float)dL - WALL_TARGET_DIST_MM;
+                        // dL < target (too close to left) -> steer right (+steer)
+                        // dL > target (too far from left)  -> steer left  (-steer)
+                        steer = -err * WALL_KP;
+                    } else {
+                        // Open area on left (>16cm) -> gently curve left to round corner
+                        steer = -0.3f;
+                    }
+                } else if (currentMode == ControlMode::WALL_FOLLOW_RIGHT ||
+                          (currentMode == ControlMode::WALL_FOLLOW_AUTO && rightHasWall && !leftHasWall)) {
+                    if (rightHasWall) {
+                        float err = (float)dR - WALL_TARGET_DIST_MM;
+                        // dR < target (too close to right) -> steer left  (-steer)
+                        // dR > target (too far from right)  -> steer right (+steer)
+                        steer = err * WALL_KP;
+                    } else {
+                        // Open area on right (>16cm) -> gently curve right to round corner
+                        steer = 0.3f;
+                    }
+                } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && rightHasWall) {
+                    // Corridor: center between left and right walls
+                    float err = (float)dL - (float)dR;
+                    steer = -err * (WALL_KP * 0.75f);
+                } else {
+                    // Open area on both sides (>16cm) -> maintain straight heading
+                    steer = 0.0f;
+                }
+            }
+
+            gaitCtrl.steerTarget  = fmaxf(-1.0f, fminf(1.0f, steer));
+            gaitCtrl.strideTarget = stride;
             gaitCtrl.liftTarget   = 1.0f;
         } else if (currentMode == ControlMode::STOP) {
             if (!gaitCtrl.grabBusy()) {
@@ -489,8 +576,14 @@ void telemetryTask(void* pvParameters) {
         pkt.colorId = snap.snapshot.colorId;
         pkt.line_err = (int16_t)roundf(snap.lineError * 10.0f);
 
-        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-            ws.binaryAll((uint8_t*)&pkt, sizeof(pkt));
+        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+            for (const auto& client : ws.getClients()) {
+                if (client && client->status() == WS_CONNECTED && client->canSend()) {
+                    if (client->client() && client->client()->canSend()) {
+                        client->binary((uint8_t*)&pkt, sizeof(pkt));
+                    }
+                }
+            }
             xSemaphoreGive(g_wsMutex);
         }
     }
@@ -564,7 +657,11 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
                 servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
             );
             if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                ws.textAll(trimBuf);
+                for (const auto& client : ws.getClients()) {
+                    if (client && client->status() == WS_CONNECTED && client->canSend()) {
+                        client->text(trimBuf);
+                    }
+                }
                 xSemaphoreGive(g_wsMutex);
             }
         }
@@ -582,10 +679,6 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
         }
         else if (strcmp(cmd, "stop") == 0) {
             rcmd.type = CmdType::STOP;
-            xQueueSend(g_cmdQueue, &rcmd, 0);
-        }
-        else if (strcmp(cmd, "auto_level") == 0) {
-            rcmd.type = CmdType::AUTO_LEVEL;
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
         else if (strcmp(cmd, "reset_trims") == 0) {
@@ -609,143 +702,17 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
             servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
             servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
         );
-        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-            client->text(trimBuf);
-            xSemaphoreGive(g_wsMutex);
+        if (client && client->status() == WS_CONNECTED && client->canSend()) {
+            if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                client->text(trimBuf);
+                xSemaphoreGive(g_wsMutex);
+            }
         }
     } else if (type == WS_EVT_DISCONNECT) {
         Serial.printf("[WS] Client #%u disconnected\n", client->id());
     } else if (type == WS_EVT_DATA) {
         handleWebSocketMessage(arg, data, len);
     }
-}
-
-// -----------------------------------------------------------------------------
-//  Auto-Leveling via Bosch BMI160 IMU (Applied to RAM trims, NVS untouched)
-// -----------------------------------------------------------------------------
-void autoLevelWithIMU() {
-    Serial.println("\n=======================================================");
-    Serial.println("  [AUTO-LEVEL] Checking IMU to level the robot body... ");
-    Serial.println("=======================================================");
-
-    // Sample IMU 35 times over ~350ms to get an accurate average
-    float sumPitch = 0.0f, sumRoll = 0.0f;
-    int samples = 0;
-
-    for (int i = 0; i < 35; i++) {
-        float p = 0.0f, r = 0.0f;
-        if (hSensorTask == NULL) {
-            sensors_read();
-            if (sensors_get_pitch_roll(p, r)) {
-                if (i >= 5) {
-                    sumPitch += p;
-                    sumRoll  += r;
-                    samples++;
-                }
-            }
-        } else {
-            portENTER_CRITICAL(&g_telemMux);
-            int16_t ax = g_telemMailbox.snapshot.ax;
-            int16_t ay = g_telemMailbox.snapshot.ay;
-            int16_t az = g_telemMailbox.snapshot.az;
-            portEXIT_CRITICAL(&g_telemMux);
-
-            float ax_g = (float)ax / 1000.0f;
-            float ay_g = (float)ay / 1000.0f;
-            float az_g = (float)az / 1000.0f;
-            float denom = sqrtf(ay_g * ay_g + az_g * az_g);
-            if (denom > 0.01f || fabsf(az_g) > 0.01f) {
-                p = atan2f(-ax_g, denom) * 180.0f / (float)M_PI;
-                r = atan2f(ay_g, az_g) * 180.0f / (float)M_PI;
-                if (i >= 5) {
-                    sumPitch += p;
-                    sumRoll  += r;
-                    samples++;
-                }
-            }
-        }
-        vTaskDelay(pdMS_TO_TICKS(10));
-    }
-
-    if (samples == 0) {
-        Serial.println("  [WARN] IMU not ready. Skipping auto-level.");
-        return;
-    }
-
-    float pitch = sumPitch / (float)samples;
-    float roll  = sumRoll  / (float)samples;
-    Serial.printf("  • Initial Body Tilt: Pitch = %+5.1f deg, Roll = %+5.1f deg\n", pitch, roll);
-
-    if (fabsf(pitch) < 0.5f && fabsf(roll) < 0.5f) {
-        Serial.println("  [OK] Robot is already flat (within +/-0.5 deg). No adjustment needed.");
-        return;
-    }
-
-    // Clamp extreme angles in case of false readings or steep incline
-    pitch = constrain(pitch, -15.0f, 15.0f);
-    roll  = constrain(roll,  -15.0f, 15.0f);
-
-    // Height offsets in mm:
-    // Pitch > 0 = nose up -> Front legs must lower, Rear legs extend
-    // Roll  > 0 = tilt right -> Right legs must extend, Left legs lower
-    float dz_pitch = 1.20f * pitch;
-    float dz_roll  = 0.95f * roll;
-
-    float dH_FL = constrain(-dz_pitch - dz_roll, -12.0f, 12.0f);
-    float dH_FR = constrain(-dz_pitch + dz_roll, -12.0f, 12.0f);
-    float dH_RL = constrain(+dz_pitch - dz_roll, -12.0f, 12.0f);
-    float dH_RR = constrain(+dz_pitch + dz_roll, -12.0f, 12.0f);
-
-    constexpr float DEG_PER_MM = 0.66f;
-
-    // Apply live trim deltas in RAM (NVS flash untouched)
-    // Front Left (Ch 0: Front Motor, Ch 1: Rear Motor)
-    servos.servoTrim[0] += dH_FL * DEG_PER_MM;
-    servos.servoTrim[1] -= dH_FL * DEG_PER_MM;
-
-    // Back Left  (Ch 2: Front Motor, Ch 3: Rear Motor)
-    servos.servoTrim[2] += dH_RL * DEG_PER_MM;
-    servos.servoTrim[3] -= dH_RL * DEG_PER_MM;
-
-    // Front Right (Ch 4: Front Motor, Ch 5: Rear Motor)
-    servos.servoTrim[4] -= dH_FR * DEG_PER_MM;
-    servos.servoTrim[5] += dH_FR * DEG_PER_MM;
-
-    // Back Right (Ch 6: Front Motor, Ch 7: Rear Motor)
-    servos.servoTrim[6] -= dH_RR * DEG_PER_MM;
-    servos.servoTrim[7] += dH_RR * DEG_PER_MM;
-
-    // Clamp trims to safe +/-15 deg
-    for (int i = 0; i < 8; i++) {
-        servos.servoTrim[i] = constrain(servos.servoTrim[i], -15.0f, 15.0f);
-    }
-
-    // Command newly leveled angles immediately
-    gaitCtrl.standPose(currentTargets);
-    servos.write(currentTargets);
-    delay(200);
-
-    // Quick verification
-    float finalPitch = 0.0f, finalRoll = 0.0f;
-    if (hSensorTask == NULL) {
-        sensors_read();
-        sensors_get_pitch_roll(finalPitch, finalRoll);
-    } else {
-        vTaskDelay(pdMS_TO_TICKS(50));
-        portENTER_CRITICAL(&g_telemMux);
-        int16_t ax = g_telemMailbox.snapshot.ax;
-        int16_t ay = g_telemMailbox.snapshot.ay;
-        int16_t az = g_telemMailbox.snapshot.az;
-        portEXIT_CRITICAL(&g_telemMux);
-        float ax_g = (float)ax / 1000.0f;
-        float ay_g = (float)ay / 1000.0f;
-        float az_g = (float)az / 1000.0f;
-        finalPitch = atan2f(-ax_g, sqrtf(ay_g * ay_g + az_g * az_g)) * 180.0f / (float)M_PI;
-        finalRoll  = atan2f(ay_g, az_g) * 180.0f / (float)M_PI;
-    }
-    Serial.printf("  • Leveled Result  : Pitch = %+5.1f deg, Roll = %+5.1f deg\n", finalPitch, finalRoll);
-    Serial.println("  [OK] Applied live auto-level trims to RAM (NVS flash untouched).");
-    Serial.println("=======================================================\n");
 }
 
 // -----------------------------------------------------------------------------
@@ -811,8 +778,6 @@ void setup() {
     gaitCtrl.bodyHeightNow = groundDistance;
     delay(300);
 
-    // 3. Auto-level the robot using BMI160 IMU (Adjusts trims in RAM directly, not saving to NVS)
-    autoLevelWithIMU();
 
     // 4. Setup Wi-Fi
     Serial.printf("[WIFI] Connecting to %s...\n", WIFI_SSID);

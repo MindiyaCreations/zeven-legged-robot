@@ -120,7 +120,7 @@ To eliminate latency and address contention, two independent hardware I2C engine
 
 ### 3. Dual Optical Color Sensors
 - **Sensor 1 (Left/Front):** LDR on `GPIO 9` (`ADC1_CH8`), WS2812B LED Data on `GPIO 11`.
-- **Sensor 2 (Right/Status):** LDR on `GPIO 10` (`ADC1_CH9`), WS2812B LED Data on `GPIO 12`.
+- **Sensor 2 (Right/Status):** LDR on `GPIO 10` (`ADC1_CH9`), WS2812B LED Data on `GPIO 3` *(Reassigned from GPIO 12 for reliable signal integrity)*.
 - Active sequential RGB illumination with ambient baseline subtraction.
 
 ### 4. Audio Feedback
@@ -172,6 +172,7 @@ To maintain minimum CPU overhead and sub-millisecond network packets, telemetry 
 - **Live 3D Telemetry & Visualizer:** Real-time visual feedback of all 8 joint angles and gripper.
 - **Hardware Servo Trim Calibration:** Individual servo trims ($\pm 15^\circ$) saved permanently to NVS flash (`Preferences`).
 - **One-Click Auto-Leveling:** Uses live BMI160 pitch/roll data to adjust neutral trims.
+- **Autonomous Wall Following:** Integrated 3-ToF sensor logic (Auto/Left/Right) with corridor centering, dynamic corner negotiation, and real-time open-area classification (>16 cm open area, <10 mm out-of-range clamping).
 - **Interactive PID & Gait Tuning:** Real-time adjustment of $K_p$, $K_i$, $K_d$, stride length, and ground clearance.
 
 ---
@@ -181,23 +182,41 @@ To maintain minimum CPU overhead and sub-millisecond network packets, telemetry 
 Firmware is built with **PlatformIO**.
 
 ### 1. Main Robot Firmware
+Full FreeRTOS dual-core pipeline, Web UI dashboard, line tracking, wall following, and binary telemetry:
 ```bash
 # Navigate to the ESP32 project directory
 cd ESP32
 
-# Build the main firmware
-pio run -e esp32-s3
-
-# Flash firmware and monitor output
+# Build and flash main firmware
 pio run -e esp32-s3 -t upload -t monitor
 ```
 
-### 2. Standalone Hardware Diagnostics Suite
-A dedicated hardware testing environment is included to isolate and verify individual components (servos, IMU, ToF sensors, buzzer, and color sensors):
-```bash
-# Build and flash the standalone test suite
-pio run -e hardware_test -t upload -t monitor
-```
+### 2. Standalone Dedicated Test Environments
+Specialized lightweight environments for quick testing without Wi-Fi/Web UI overhead:
+
+- **Pure Forward Motion Test (`test_forward`):**
+  Continuous forward locomotion using 2x speed Trot gait (400 ms cycle), 1.2x stride (60 mm), and interactive keyboard tuning:
+  ```bash
+  pio run -e test_forward -t upload -t monitor
+  ```
+
+- **Autonomous Wall Following Test (`test_wall_following`):**
+  Direct 50 Hz closed-loop wall following with 3x VL53L0X ToF sensors and front obstacle avoidance:
+  ```bash
+  pio run -e test_wall_following -t upload -t monitor
+  ```
+
+- **Color Sensor LED Diagnostic (`test_color_led`):**
+  Verifies WS2812B LEDs on GPIO 11 and GPIO 3:
+  ```bash
+  pio run -e test_color_led -t upload -t monitor
+  ```
+
+- **Full Hardware Diagnostic Suite (`hardware_test`):**
+  Full component-by-component diagnostic (servos, IMU, ToFs, buzzer, ADCs):
+  ```bash
+  pio run -e hardware_test -t upload -t monitor
+  ```
 
 ---
 

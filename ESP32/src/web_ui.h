@@ -662,11 +662,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         </div>
       </div>
 
-      <!-- 3x ToF Sensors -->
+      <!-- 3x ToF Sensors (Wall Following & Proximity) -->
       <div class="sensor-subgroup">
         <div class="subgroup-title">
-          <span>3x VL53L0X TOF (DISTANCE)</span>
-          <span class="hex-pill" id="tofHexSummary">HEX: 0x00C8</span>
+          <span>3x VL53L0X TOF (WALL FOLLOWING)</span>
+          <span class="hex-pill" id="wallZoneStatus" style="color: var(--accent-cyan); font-weight: 700;">OPEN AREA (>16cm)</span>
         </div>
         <div class="tof-grid">
           <div class="metric-box">
@@ -675,11 +675,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           </div>
           <div class="metric-box">
             <div class="metric-val" id="tof1">350 mm</div>
-            <div class="metric-lbl">LEFT (<span id="tof1Hex">0x015E</span>)</div>
+            <div class="metric-lbl">LEFT: <span id="tof1Status" style="font-weight:700; color:#34d399;">OPEN (>16cm)</span></div>
           </div>
           <div class="metric-box">
             <div class="metric-val" id="tof2">342 mm</div>
-            <div class="metric-lbl">RIGHT (<span id="tof2Hex">0x0156</span>)</div>
+            <div class="metric-lbl">RIGHT: <span id="tof2Status" style="font-weight:700; color:#34d399;">OPEN (>16cm)</span></div>
           </div>
         </div>
       </div>
@@ -814,6 +814,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button onclick="setMode('walk')">WALK GAIT</button>
         <button class="danger" onclick="stopRobot()">EMERGENCY STOP</button>
       </div>
+      <div class="btn-row" style="margin-top: 6px;">
+        <button id="btnWallAuto" style="flex: 1.4; font-weight: 700; background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%); border: 1px solid rgba(56, 189, 248, 0.4); box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);" onclick="setMode('follow_wall_auto')">🧱 WALL FOLLOW (AUTO)</button>
+        <button id="btnWallLeft" style="flex: 1; background: #1e293b; border: 1px solid #38bdf8;" onclick="setMode('follow_wall_left')">🧱 WALL (LEFT)</button>
+        <button id="btnWallRight" style="flex: 1; background: #1e293b; border: 1px solid #38bdf8;" onclick="setMode('follow_wall_right')">🧱 WALL (RIGHT)</button>
+      </div>
 
       <!-- BALL GRAB MECHANISM CONTROLS (GPIO 4) -->
       <div style="margin-top: 14px; padding: 12px 14px; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--card-border); border-radius: 12px; display: flex; flex-direction: column; gap: 10px;">
@@ -854,7 +859,6 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         </div>
       </div>
       <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-        <button style="padding: 7px 14px; font-size: 0.78rem; background: rgba(56, 189, 248, 0.2); border: 1px solid var(--accent-cyan); color: var(--accent-cyan);" onclick="triggerAutoLevel()">⚖️ AUTO-LEVEL (IMU)</button>
         <button class="primary" style="padding: 7px 14px; font-size: 0.78rem;" onclick="saveTrimsToFlash()">💾 SAVE TO FLASH (NVS)</button>
         <button style="padding: 7px 14px; font-size: 0.78rem;" onclick="testStandPose()">⚡ STAND POSE TEST</button>
         <button class="danger" style="padding: 7px 14px; font-size: 0.78rem;" onclick="resetAllTrims()">↺ RESET ALL (0°)</button>
@@ -1137,16 +1141,6 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     sendTrims(false);
   }
 
-  function triggerAutoLevel() {
-    if (isDemoMode) {
-      showTrimToast('⚖️ Auto-leveling simulation: trims adjusted to 0°');
-      return;
-    }
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ cmd: "auto_level" }));
-    showTrimToast('⚖️ Reading IMU & auto-leveling robot body...');
-  }
-
   function resetAllTrims() {
     for (let i = 0; i < 8; i++) {
       updateTrimUI(i, 0.0);
@@ -1357,13 +1351,54 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
 
     if (d.tof) {
+      const THRESH_OPEN_MM = 160; // > 16 cm is considered open area
       for (let i = 0; i < 3; i++) {
         const mmEl = document.getElementById('tof' + i);
         const hexEl = document.getElementById('tof' + i + 'Hex');
-        if (mmEl) mmEl.innerText = (d.tof[i].mm < 60000 ? d.tof[i].mm + ' mm' : 'OUT');
+        const val = d.tof[i].mm;
+        // Readings < 10 mm indicate out-of-range (> max distance, open space)
+        if (mmEl) mmEl.innerText = (val >= 10 && val < 60000 ? val + ' mm' : '> 1.2 m (OPEN)');
         if (hexEl) hexEl.innerText = d.tof[i].hex;
       }
-      document.getElementById('tofHexSummary').innerText = 'F: ' + d.tof[0].hex;
+
+      const dF = d.tof[0].mm;
+      const dL = d.tof[1].mm;
+      const dR = d.tof[2].mm;
+      // Below 10 mm means out-of-range -> open space (> 16 cm)
+      const leftOpen = (dL < 10 || dL > THRESH_OPEN_MM || dL >= 60000);
+      const rightOpen = (dR < 10 || dR > THRESH_OPEN_MM || dR >= 60000);
+      const frontBlocked = (dF >= 10 && dF <= 140);
+
+      const elLStatus = document.getElementById('tof1Status');
+      if (elLStatus) {
+        elLStatus.innerText = leftOpen ? 'OPEN (>16cm)' : 'WALL (' + dL + 'mm)';
+        elLStatus.style.color = leftOpen ? '#34d399' : '#38bdf8';
+      }
+      const elRStatus = document.getElementById('tof2Status');
+      if (elRStatus) {
+        elRStatus.innerText = rightOpen ? 'OPEN (>16cm)' : 'WALL (' + dR + 'mm)';
+        elRStatus.style.color = rightOpen ? '#34d399' : '#38bdf8';
+      }
+
+      const wallBadge = document.getElementById('wallZoneStatus');
+      if (wallBadge) {
+        if (frontBlocked) {
+          wallBadge.innerText = 'FRONT BLOCKED (' + dF + 'mm)';
+          wallBadge.style.color = '#f87171';
+        } else if (!leftOpen && !rightOpen) {
+          wallBadge.innerText = 'CORRIDOR (BOTH WALLS)';
+          wallBadge.style.color = '#f59e0b';
+        } else if (!leftOpen) {
+          wallBadge.innerText = 'LEFT WALL DETECTED';
+          wallBadge.style.color = '#38bdf8';
+        } else if (!rightOpen) {
+          wallBadge.innerText = 'RIGHT WALL DETECTED';
+          wallBadge.style.color = '#38bdf8';
+        } else {
+          wallBadge.innerText = 'OPEN AREA (>16cm)';
+          wallBadge.style.color = '#34d399';
+        }
+      }
     }
 
     if (d.imu) {
@@ -1916,6 +1951,14 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   function setMode(mode) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ cmd: "mode", mode: mode }));
+    const ctrlEl = document.getElementById('ctrlMode');
+    if (ctrlEl) {
+      if (mode === 'follow_wall_auto') ctrlEl.innerText = 'WALL FOLLOW (AUTO)';
+      else if (mode === 'follow_wall_left') ctrlEl.innerText = 'WALL (LEFT)';
+      else if (mode === 'follow_wall_right') ctrlEl.innerText = 'WALL (RIGHT)';
+      else if (mode === 'follow_line') ctrlEl.innerText = 'LINE FOLLOW (PID)';
+      else ctrlEl.innerText = mode.toUpperCase();
+    }
   }
 
   function stopRobot() {

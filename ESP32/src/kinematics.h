@@ -50,6 +50,10 @@ struct LegInfo {
   bool stance = false;
   float d1_deg = 0; // servo 1 angle delta from 90 (deg)
   float d2_deg = 0; // servo 2 angle delta from 90 (deg)
+
+  LegInfo() = default;
+  LegInfo(float x, float y, bool s, float d1, float d2)
+      : x_mm(x), y_mm(y), stance(s), d1_deg(d1), d2_deg(d2) {}
 };
 
 // Joystick input
