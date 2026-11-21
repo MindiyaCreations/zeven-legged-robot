@@ -89,7 +89,7 @@ enum class CmdType {
 
 struct RobotCommand {
   CmdType type;
-  char text[16];
+  char text[32];
   struct {
     float kp, ki, kd;
     float stride, ground, lift;
@@ -485,19 +485,26 @@ void processCommand(const RobotCommand &cmd) {
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.walkForward();
     } else if (strcmp(cmd.text, "follow_wall_auto") == 0 ||
-               strcmp(cmd.text, "follow_wall") == 0) {
+               strcmp(cmd.text, "follow_wall") == 0 ||
+               strcmp(cmd.text, "wall_auto") == 0 ||
+               strcmp(cmd.text, "wall") == 0) {
+      g_maneuver.stop();
       currentMode = ControlMode::WALL_FOLLOW_AUTO;
       resetWallFollowState();
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.stepLength = g_settings.gait.stride;
       gaitCtrl.walkForward();
-    } else if (strcmp(cmd.text, "follow_wall_left") == 0) {
+    } else if (strcmp(cmd.text, "follow_wall_left") == 0 ||
+               strcmp(cmd.text, "wall_left") == 0) {
+      g_maneuver.stop();
       currentMode = ControlMode::WALL_FOLLOW_LEFT;
       resetWallFollowState();
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.stepLength = g_settings.gait.stride;
       gaitCtrl.walkForward();
-    } else if (strcmp(cmd.text, "follow_wall_right") == 0) {
+    } else if (strcmp(cmd.text, "follow_wall_right") == 0 ||
+               strcmp(cmd.text, "wall_right") == 0) {
+      g_maneuver.stop();
       currentMode = ControlMode::WALL_FOLLOW_RIGHT;
       resetWallFollowState();
       gaitCtrl.setGait(GAIT_TROT);
@@ -703,8 +710,9 @@ void executeWallFollow(ControlMode mode) {
   // (valid strictly in [WALL_FOLLOW_MIN, WALL_FOLLOW_MAX], else 0xFFFF)
   bool leftHasWall = (dL_wall != 0xFFFF);
   bool rightHasWall = (dR_wall != 0xFFFF);
-  bool frontObstacle = (dF_raw >= 10 && dF_raw <= WALL_FRONT_OBSTACLE_MM) ||
-                       (dF_lpf >= 10 && dF_lpf <= WALL_FRONT_OBSTACLE_MM);
+  bool frontObstacle = sensors.tof.front_ok &&
+                       ((dF_raw >= 10 && dF_raw <= WALL_FRONT_OBSTACLE_MM) ||
+                        (dF_lpf >= 10 && dF_lpf <= WALL_FRONT_OBSTACLE_MM));
 
   float steer = 0.0f;
   float stride = 1.0f;
@@ -794,6 +802,7 @@ void executeWallFollow(ControlMode mode) {
   gaitCtrl.strideTarget = stride;
   gaitCtrl.turnTarget = 0.0f;
   gaitCtrl.liftTarget = 1.0f;
+  gaitCtrl.stepLength = g_settings.gait.stride;
 }
 
 // -----------------------------------------------------------------------------
@@ -1118,13 +1127,13 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
     } else if (strcmp(cmd, "set_tof_cal") == 0) {
       if (!doc["front_offset"].isNull())
         g_settings.tof.front_offset_mm = constrain((int16_t)doc["front_offset"],
-                                                   (int16_t)-300, (int16_t)300);
+                                                   (int16_t)-500, (int16_t)100);
       if (!doc["left_offset"].isNull())
         g_settings.tof.left_offset_mm =
-            constrain((int16_t)doc["left_offset"], (int16_t)-300, (int16_t)300);
+            constrain((int16_t)doc["left_offset"], (int16_t)-500, (int16_t)100);
       if (!doc["right_offset"].isNull())
         g_settings.tof.right_offset_mm = constrain((int16_t)doc["right_offset"],
-                                                   (int16_t)-300, (int16_t)300);
+                                                   (int16_t)-500, (int16_t)100);
       if (!doc["lpf_alpha"].isNull())
         g_settings.tof.lpf_alpha =
             constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
@@ -1278,13 +1287,13 @@ void setupRestApi() {
           JsonObject t = doc["tof"];
           if (!t["front_offset"].isNull())
             g_settings.tof.front_offset_mm = constrain(
-                (int16_t)t["front_offset"], (int16_t)-300, (int16_t)300);
+                (int16_t)t["front_offset"], (int16_t)-500, (int16_t)100);
           if (!t["left_offset"].isNull())
             g_settings.tof.left_offset_mm = constrain(
-                (int16_t)t["left_offset"], (int16_t)-300, (int16_t)300);
+                (int16_t)t["left_offset"], (int16_t)-500, (int16_t)100);
           if (!t["right_offset"].isNull())
             g_settings.tof.right_offset_mm = constrain(
-                (int16_t)t["right_offset"], (int16_t)-300, (int16_t)300);
+                (int16_t)t["right_offset"], (int16_t)-500, (int16_t)100);
           if (!t["lpf_alpha"].isNull())
             g_settings.tof.lpf_alpha =
                 constrain((float)t["lpf_alpha"], 0.01f, 1.0f);
@@ -1456,13 +1465,13 @@ void setupRestApi() {
         }
         if (!doc["front_offset"].isNull())
           g_settings.tof.front_offset_mm = constrain(
-              (int16_t)doc["front_offset"], (int16_t)-300, (int16_t)300);
+              (int16_t)doc["front_offset"], (int16_t)-500, (int16_t)100);
         if (!doc["left_offset"].isNull())
           g_settings.tof.left_offset_mm = constrain(
-              (int16_t)doc["left_offset"], (int16_t)-300, (int16_t)300);
+              (int16_t)doc["left_offset"], (int16_t)-500, (int16_t)100);
         if (!doc["right_offset"].isNull())
           g_settings.tof.right_offset_mm = constrain(
-              (int16_t)doc["right_offset"], (int16_t)-300, (int16_t)300);
+              (int16_t)doc["right_offset"], (int16_t)-500, (int16_t)100);
         if (!doc["lpf_alpha"].isNull())
           g_settings.tof.lpf_alpha =
               constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
