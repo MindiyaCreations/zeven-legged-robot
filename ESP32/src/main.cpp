@@ -28,30 +28,12 @@ ServoController   servos;
 GaitController    gaitCtrl;
 Preferences       prefs;
 
-void loadServoTrims() {
-    prefs.begin("trims", true);
-    for (int i = 0; i < 8; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "t%d", i);
-        float t = prefs.getFloat(k, 0.0f);
-        if (isnan(t)) t = 0.0f;
-        servos.servoTrim[i] = constrain(t, -15.0f, 15.0f);
-    }
-    prefs.end();
-    Serial.printf("[TRIMS] Loaded: [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f]\n",
-                  servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
-                  servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]);
+inline void loadServoTrims() {
+    g_settings.loadTrims();
 }
 
-void saveServoTrims() {
-    prefs.begin("trims", false);
-    for (int i = 0; i < 8; i++) {
-        char k[8];
-        snprintf(k, sizeof(k), "t%d", i);
-        prefs.putFloat(k, servos.servoTrim[i]);
-    }
-    prefs.end();
-    Serial.println("[TRIMS] Saved to NVS flash successfully.");
+inline void saveServoTrims() {
+    g_settings.saveTrims();
 }
 
 // PID Line-Following Controller State

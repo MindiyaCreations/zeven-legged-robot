@@ -76,8 +76,8 @@ static inline void _initSoftPwm() {
 
 class ServoController {
 public:
-    // Per-servo angular trim offsets in degrees (-15.0° .. +15.0°)
-    float servoTrim[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    // Reference to centralized NVS trims in g_settings (single source of truth)
+    float (&servoTrim)[8] = g_settings.servo_trim;
 
     /**
      * Initialize hardware PWM channels on the ESP32-S3.
@@ -123,37 +123,17 @@ public:
     }
 
     /**
-     * Load servo trims from NVS Flash (namespace: "trims").
+     * Load servo trims from NVS Flash (delegates to centralized RobotSettings).
      */
     void loadTrims() {
-        Preferences prefs;
-        prefs.begin("trims", true);
-        for (int i = 0; i < 8; i++) {
-            char key[8];
-            snprintf(key, sizeof(key), "t%d", i);
-            float t = prefs.getFloat(key, 0.0f);
-            if (isnan(t)) t = 0.0f;
-            servoTrim[i] = constrain(t, -15.0f, 15.0f);
-        }
-        prefs.end();
-        Serial.printf("[TRIMS] Loaded: [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f]\n",
-                      servoTrim[0], servoTrim[1], servoTrim[2], servoTrim[3],
-                      servoTrim[4], servoTrim[5], servoTrim[6], servoTrim[7]);
+        g_settings.loadTrims();
     }
 
     /**
-     * Save current servo trims permanently to NVS Flash.
+     * Save current servo trims permanently to NVS Flash (delegates to centralized RobotSettings).
      */
     void saveTrims() {
-        Preferences prefs;
-        prefs.begin("trims", false);
-        for (int i = 0; i < 8; i++) {
-            char key[8];
-            snprintf(key, sizeof(key), "t%d", i);
-            prefs.putFloat(key, servoTrim[i]);
-        }
-        prefs.end();
-        Serial.println("[TRIMS] Saved to NVS flash successfully.");
+        g_settings.saveTrims();
     }
 
     /**
