@@ -111,8 +111,6 @@ public:
         _lastUs[CH_GRAB] = SERVO_MID_US;
         _lastUs[9]       = SERVO_MID_US;
 
-        _connected = true;
-
         // Load persisted calibration trims from NVS
         loadTrims();
 
@@ -218,9 +216,6 @@ public:
         return (us - (float)SERVO_MIN_US) * 180.0f / (float)(SERVO_MAX_US - SERVO_MIN_US);
     }
 
-    bool isConnected() const { return _connected; }
-
 private:
-    bool _connected = false;
     uint32_t _lastUs[10] = {1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500};
 };
