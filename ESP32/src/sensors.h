@@ -260,6 +260,12 @@ public:
         int valid_cnt = 0;
 
         for (uint16_t i = 0; i < samples; i++) {
+            // Blink indicator LED blue during calibration
+            if ((i % 50) == 0) {
+                _ledIndicator[0] = ((i / 50) % 2 == 0) ? CRGB::Blue : CRGB::Black;
+                FastLED.show();
+            }
+
             Wire.beginTransmission(_bmi160_addr);
             Wire.write(BMI160_REG_DATA_0);
             if (Wire.endTransmission() == 0 && Wire.requestFrom(_bmi160_addr, (uint8_t)12) == 12) {
@@ -296,6 +302,10 @@ public:
 
         kalmanYaw.reset(0.0f);
         imu.yaw_deg = 0.0f;
+
+        // Turn indicator off / solid green when done
+        _ledIndicator[0] = CRGB::Black;
+        FastLED.show();
 
         // Audio confirmation beep on buzzer (GPIO 38)
         digitalWrite(BUZZER_PIN, HIGH);
@@ -336,6 +346,7 @@ public:
 
         FastLED.addLeds<WS2812B, PIN_COL1_WS2812, GRB>(_ledCol1, 1);
         FastLED.addLeds<WS2812B, PIN_COL2_WS2812, GRB>(_ledCol2, 1);
+        FastLED.addLeds<WS2812B, PIN_INDICATOR_WS2812, GRB>(_ledIndicator, 1);
         FastLED.clear(true);
 
         Serial.println("[OK] Sensor Manager initialized successfully.");
@@ -346,6 +357,12 @@ public:
         updateLine();
         updateToF();
         updateIMU();
+    }
+
+    // Indicator WS2812B LED (GPIO 42)
+    void setIndicator(CRGB color) {
+        _ledIndicator[0] = color;
+        FastLED.show();
     }
 
     void updateLine() { readLineTracker(); }
@@ -505,6 +522,7 @@ public:
 private:
     CRGB _ledCol1[1];
     CRGB _ledCol2[1];
+    CRGB _ledIndicator[1];
     Adafruit_VL53L0X _tofSensors[3];
     uint8_t _bmi160_addr = BMI160_ADDR;
     int32_t _tofLpf[3]  = {-1, -1, -1}; // Continuous fixed-point LPF state across full range

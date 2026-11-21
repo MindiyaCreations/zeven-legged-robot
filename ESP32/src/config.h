@@ -87,9 +87,18 @@ constexpr float TURN_STRIDE_MAX         = 150.0f;
 // =============================================================================
 //  5. Dual I2C Bus & Sensor Pinout
 // =============================================================================
-// ----------------- I2C Bus 0 (IMU & 3x Distance ToF) -----------------
+// ----------------- I2C Bus 0 (IMU & 3x Distance ToF & OLED) -----------------
 constexpr uint8_t I2C0_SDA = 8;
 constexpr uint8_t I2C0_SCL = 18;
+
+// I2C OLED Display (SSD1306 128x64 / 128x32 on I2C0)
+constexpr uint8_t OLED_I2C_ADDR = 0x3C;
+constexpr uint8_t OLED_WIDTH    = 128;
+constexpr uint8_t OLED_HEIGHT   = 64;
+
+// Physical Buttons (Active LOW with internal pull-up)
+constexpr uint8_t PIN_BUTTON0 = 39; // Button 0: Start / Stop toggle
+constexpr uint8_t PIN_BUTTON1 = 40; // Button 1: Mode toggle / Auxiliary
 
 // Bosch BMI160 6-Axis IMU
 constexpr uint8_t BMI160_ADDR = 0x68;
@@ -109,13 +118,16 @@ constexpr uint8_t YAHBOOM_I2C_ADDR = 0x12;
 constexpr uint8_t YAHBOOM_REG_ADDR = 0x30;
 
 // =============================================================================
-//  6. Optical Color Sensors & Buzzer
+//  6. Optical Color Sensors, Indicator LED & Buzzer
 // =============================================================================
 // Dual Reflective Color Units (LDR + WS2812B)
 constexpr uint8_t PIN_COL1_LDR    = 9;   // Sensor 1 LDR (ADC1_CH8)
 constexpr uint8_t PIN_COL1_WS2812 = 11;  // Sensor 1 WS2812B Data In
 constexpr uint8_t PIN_COL2_LDR    = 10;  // Sensor 2 LDR (ADC1_CH9)
 constexpr uint8_t PIN_COL2_WS2812 = 3;   // Sensor 2 WS2812B Data In
+
+// System Status Indicator WS2812B (RGB LED on GPIO 42)
+constexpr uint8_t PIN_INDICATOR_WS2812 = 42;
 
 // Active Buzzer
 constexpr uint8_t BUZZER_PIN      = 38;

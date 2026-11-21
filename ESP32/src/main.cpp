@@ -19,6 +19,14 @@
 #include "servo_ctrl.h"
 #include "settings.h"
 #include "web_ui_gz.h"
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+// -----------------------------------------------------------------------------
+//  OLED Display on I2C0 & Physical Buttons
+// -----------------------------------------------------------------------------
+Adafruit_SSD1306 oled(OLED_WIDTH, OLED_HEIGHT, &Wire, -1);
+bool g_oledOk = false;
 
 // -----------------------------------------------------------------------------
 //  Global Network & Server Objects
@@ -810,6 +818,113 @@ void executeWallFollow(ControlMode mode) {
 // -----------------------------------------------------------------------------
 //  Subsystem Update Handlers (Single-Loop Cooperative Execution)
 // -----------------------------------------------------------------------------
+
+// Helper to convert current control mode to display string
+const char* getModeDisplayStr(ControlMode mode) {
+  switch (mode) {
+    case ControlMode::STOP:             return "STOPPED";
+    case ControlMode::MANUAL:           return "MANUAL";
+    case ControlMode::LINE_FOLLOW:      return "LINE PID";
+    case ControlMode::LINE_FOLLOW_90:   return "LINE 90";
+    case ControlMode::WALL_FOLLOW_AUTO: return "WALL AUTO";
+    case ControlMode::WALL_FOLLOW_LEFT: return "WALL LEFT";
+    case ControlMode::WALL_FOLLOW_RIGHT:return "WALL RIGHT";
+    default:                            return "UNKNOWN";
+  }
+}
+
+// Update OLED Display (10 Hz cooperative refresh)
+void updateOLED() {
+  if (!g_oledOk) return;
+
+  oled.clearDisplay();
+  oled.setTextColor(SSD1306_WHITE);
+
+  // Line 1: WiFi status in 1 character + IP / Network Header
+  // 'S' = Station connected, 'A' = SoftAP active, 'D' = Disconnected
+  char wifiChar = (WiFi.status() == WL_CONNECTED) ? 'S' : ((WiFi.getMode() & WIFI_AP) ? 'A' : 'D');
+  oled.setTextSize(1);
+  oled.setCursor(0, 0);
+  oled.printf("[%c] %s", wifiChar, (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString().c_str() : "Zeven_AP");
+
+  // Line 2: Running Mode Display (large, prominent)
+  oled.setTextSize(2);
+  oled.setCursor(0, 16);
+  oled.print(getModeDisplayStr(currentMode));
+
+  // Line 3: Key Telemetry Summary (Yaw & Battery/Height/ToF)
+  oled.setTextSize(1);
+  oled.setCursor(0, 38);
+  oled.printf("Yaw:%+5.1f  B:%dmm", sensors.getYaw(), (int)groundDistance);
+
+  // Line 4: ToF or Line Error
+  oled.setCursor(0, 50);
+  if (currentMode == ControlMode::WALL_FOLLOW_AUTO || currentMode == ControlMode::WALL_FOLLOW_LEFT || currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
+    oled.printf("W:%s E:%+.1f", (g_wallSource == 4 ? "IMU" : (g_wallSource == 1 ? "L" : (g_wallSource == 2 ? "R" : "D"))), (float)g_wallErr / 10.0f);
+  } else if (currentMode == ControlMode::LINE_FOLLOW || currentMode == ControlMode::LINE_FOLLOW_90) {
+    oled.printf("Line Err: %+.1fmm", sensors.line.error_mm);
+  } else {
+    oled.printf("Btn0:Start/Stop");
+  }
+
+  oled.display();
+}
+
+// Physical Button Handlers (Button 0 on GPIO 39, Button 1 on GPIO 40)
+void updateButtons() {
+  static bool btn0Last = HIGH;
+  static bool btn1Last = HIGH;
+  static uint32_t btn0PressMs = 0;
+  static uint32_t btn1PressMs = 0;
+  uint32_t now = millis();
+
+  bool btn0Now = digitalRead(PIN_BUTTON0);
+  bool btn1Now = digitalRead(PIN_BUTTON1);
+
+  // Button 0 (GPIO 39): START / STOP Toggle
+  if (btn0Last == HIGH && btn0Now == LOW && (now - btn0PressMs > 250)) {
+    btn0PressMs = now;
+    RobotCommand rcmd;
+    memset(&rcmd, 0, sizeof(rcmd));
+
+    if (currentMode == ControlMode::STOP) {
+      // Start moving forward in trot gait (or line follow if ready)
+      rcmd.type = CmdType::ACTION;
+      strncpy(rcmd.text, "fwd", sizeof(rcmd.text) - 1);
+      Serial.println(F("[BUTTON 0] Pressed -> START ROBOT (FWD)"));
+    } else {
+      // Emergency halt
+      rcmd.type = CmdType::STOP;
+      Serial.println(F("[BUTTON 0] Pressed -> STOP ROBOT"));
+    }
+    xQueueSend(g_cmdQueue, &rcmd, 0);
+  }
+  btn0Last = btn0Now;
+
+  // Button 1 (GPIO 40): Mode Toggle or auxiliary action
+  if (btn1Last == HIGH && btn1Now == LOW && (now - btn1PressMs > 250)) {
+    btn1PressMs = now;
+    RobotCommand rcmd;
+    memset(&rcmd, 0, sizeof(rcmd));
+    rcmd.type = CmdType::MODE;
+
+    if (currentMode == ControlMode::STOP || currentMode == ControlMode::MANUAL) {
+      strncpy(rcmd.text, "follow_line", sizeof(rcmd.text) - 1);
+      Serial.println(F("[BUTTON 1] Pressed -> Toggle to LINE FOLLOW"));
+    } else if (currentMode == ControlMode::LINE_FOLLOW) {
+      strncpy(rcmd.text, "follow_line_90", sizeof(rcmd.text) - 1);
+      Serial.println(F("[BUTTON 1] Pressed -> Toggle to LINE FOLLOW 90"));
+    } else if (currentMode == ControlMode::LINE_FOLLOW_90) {
+      strncpy(rcmd.text, "follow_wall_auto", sizeof(rcmd.text) - 1);
+      Serial.println(F("[BUTTON 1] Pressed -> Toggle to WALL FOLLOW AUTO"));
+    } else {
+      rcmd.type = CmdType::STOP;
+      Serial.println(F("[BUTTON 1] Pressed -> Revert to STOP"));
+    }
+    xQueueSend(g_cmdQueue, &rcmd, 0);
+  }
+  btn1Last = btn1Now;
+}
 
 // 1. 500 Hz IMU Acquisition & Kalman Yaw Heading Integration
 inline void updateIMU() { sensors.updateIMU(); }
@@ -1938,9 +2053,28 @@ void setup() {
   }
   delay(400);
 
-  // 3. Initialize Sensors (Dual I2C, 3x ToF, BMI160, Color)
+  // Initialize Physical Buttons (GPIO 39 & GPIO 40)
+  pinMode(PIN_BUTTON0, INPUT_PULLUP);
+  pinMode(PIN_BUTTON1, INPUT_PULLUP);
+
+  // 3. Initialize Sensors (Dual I2C, 3x ToF, BMI160, Color, Indicator LED)
   Serial.println("[INIT] Initializing sensors (Dual I2C + GPIO)...");
   sensors_begin();
+
+  // Initialize I2C0 OLED Display
+  if (oled.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
+    g_oledOk = true;
+    oled.clearDisplay();
+    oled.setTextSize(1);
+    oled.setTextColor(SSD1306_WHITE);
+    oled.setCursor(0, 0);
+    oled.println("EN2533 Zeven Quad");
+    oled.println("Booting...");
+    oled.display();
+    Serial.println("[OK] I2C0 SSD1306 OLED initialized at 0x3C.");
+  } else {
+    Serial.println("[WARN] OLED not detected at 0x3C.");
+  }
 
   // Stand up sequence
   gaitCtrl.setGroundDistance(groundDistance);
@@ -2028,6 +2162,7 @@ void setup() {
 // -----------------------------------------------------------------------------
 void loop() {
   uint32_t nowUs = micros();
+  uint32_t nowMs = millis();
 
   // 1. IMU Acquisition & Kalman Filter (500 Hz -> every 2,000 µs)
   static uint32_t lastImuUs = 0;
@@ -2056,11 +2191,18 @@ void loop() {
   if ((uint32_t)(nowUs - lastTelemUs) >= TELEMETRY_US) {
     lastTelemUs = nowUs;
     updateTelemetry();
+    updateOLED(); // Refresh OLED display at 10 Hz
+  }
+
+  // 4b. Physical Push Buttons (Button 0 on GPIO 39, Button 1 on GPIO 40)
+  static uint32_t lastBtnMs = 0;
+  if (nowMs - lastBtnMs >= 20) { // Poll buttons every 20ms
+    lastBtnMs = nowMs;
+    updateButtons();
   }
 
   // 5. Periodic WebSocket Housekeeping (every 50 ms)
   static uint32_t lastWsCleanupMs = 0;
-  uint32_t nowMs = millis();
   if (nowMs - lastWsCleanupMs >= 50) {
     lastWsCleanupMs = nowMs;
     if (xSemaphoreTake(g_wsMutex, 0) == pdTRUE) {
