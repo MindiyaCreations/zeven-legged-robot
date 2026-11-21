@@ -137,7 +137,8 @@ constexpr float DEFAULT_JUNCTION_FORWARD_MM = 35.0f; // Constant forward distanc
 constexpr float IMU_TURN_LEFT_90_DEG        = 90.0f; // Turn Left angle from IMU (deg)
 constexpr float IMU_TURN_RIGHT_90_DEG       = 90.0f; // Turn Right angle from IMU (deg)
 constexpr float IMU_TURN_LINE_PRE_DEG       = 60.0f; // Pre-turn angle before line acquisition (deg)
-constexpr float IMU_UTURN_DEG               = 120.0f;// U-Turn angle from IMU (deg)
+constexpr float IMU_UTURN_DEG               = 180.0f;// Standalone U-Turn angle from IMU (deg)
+constexpr float IMU_UTURN_LINE_PRE_DEG      = 120.0f;// U-Turn line pre-turn angle before line acquisition (deg)
 
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_WALL_KP       = 0.0150f;

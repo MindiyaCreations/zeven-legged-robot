@@ -790,7 +790,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button style="flex: 1; padding: 4px; font-size: 0.70rem;" onclick="triggerTurn('right')">↱ 90° RIGHT</button>
         <button style="flex: 1.1; padding: 4px; font-size: 0.70rem;" onclick="triggerTurn('left_line')">⮢ LEFT LINE</button>
         <button style="flex: 1.1; padding: 4px; font-size: 0.70rem;" onclick="triggerTurn('right_line')">⮣ RIGHT LINE</button>
-        <button style="flex: 1; padding: 4px; font-size: 0.70rem; background: #6366f1; color: white;" onclick="triggerTurn('uturn')">↺ 120° U-TURN</button>
+        <button style="flex: 1.1; padding: 4px; font-size: 0.70rem; background: #6366f1; color: white;" onclick="triggerTurn('uturn')">↺ 180° U-TURN</button>
+        <button style="flex: 1.1; padding: 4px; font-size: 0.70rem; background: #7c3aed; color: white;" onclick="triggerTurn('uturn_line')">↺ 120° U-LINE</button>
       </div>
 
       <!-- Speed Presets -->

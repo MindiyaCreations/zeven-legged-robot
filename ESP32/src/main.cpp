@@ -223,7 +223,8 @@ enum class ManeuverType : uint8_t {
     TURN_RIGHT_90,   // 2. Standalone 90° turn right (Left pos, Right neg stride)
     TURN_LEFT_LINE,  // 3. Move forward NVS mm -> Turn left 60° -> Lock line with center sensors
     TURN_RIGHT_LINE, // 4. Move forward NVS mm -> Turn right 60° -> Lock line with center sensors
-    UTURN_120        // 5. U-turn: rotate 120° from IMU
+    UTURN_180,       // 5. Standalone U-turn: rotate 180° from IMU
+    UTURN_LINE       // 6. U-turn line: rotate 120° from IMU -> Lock line with center sensors
 };
 
 enum class ManeuverSubState : uint8_t {
@@ -296,15 +297,26 @@ struct ManeuverController {
                 Serial.printf("[MANEUVER] Turn Right Line: moving forward %.1f mm from NVS...\n", forwardMmGoal);
                 break;
 
-            case ManeuverType::UTURN_120:
-                // U-turn: rotate 120° from IMU
+            case ManeuverType::UTURN_180:
+                // Standalone U-turn: rotate 180° from IMU
                 state = ManeuverSubState::IMU_TURN;
-                targetAngleDeg = IMU_UTURN_DEG; // 120.0 deg
+                targetAngleDeg = IMU_UTURN_DEG; // 180.0 deg
                 turnDirection = -1.0f;
                 gaitCtrl.strideTarget = 0.0f;
                 gaitCtrl.turnTarget   = -1.0f;
                 gaitCtrl.liftTarget   = 1.0f;
-                Serial.println(F("[MANEUVER] Starting U-Turn 120° (IMU Kalman-guided)..."));
+                Serial.println(F("[MANEUVER] Starting Standalone U-Turn 180° (IMU Kalman-guided)..."));
+                break;
+
+            case ManeuverType::UTURN_LINE:
+                // U-turn Line: rotate 120° from IMU then optical line lock
+                state = ManeuverSubState::IMU_TURN;
+                targetAngleDeg = IMU_UTURN_LINE_PRE_DEG; // 120.0 deg
+                turnDirection = -1.0f;
+                gaitCtrl.strideTarget = 0.0f;
+                gaitCtrl.turnTarget   = -1.0f;
+                gaitCtrl.liftTarget   = 1.0f;
+                Serial.println(F("[MANEUVER] Starting U-Turn Line: 120° from IMU then optical line lock..."));
                 break;
 
             default:
@@ -345,11 +357,11 @@ struct ManeuverController {
                 gaitCtrl.turnTarget   = turnDirection;
                 gaitCtrl.liftTarget   = 1.0f;
 
-                if (deltaYaw >= targetAngleDeg || (now - stateStartMs) >= 6000) {
-                    if (type == ManeuverType::TURN_LEFT_LINE || type == ManeuverType::TURN_RIGHT_LINE) {
+                if (deltaYaw >= targetAngleDeg || (now - stateStartMs) >= 8000) {
+                    if (type == ManeuverType::TURN_LEFT_LINE || type == ManeuverType::TURN_RIGHT_LINE || type == ManeuverType::UTURN_LINE) {
                         state = ManeuverSubState::LINE_SEEK;
                         stateStartMs = now;
-                        Serial.println(F("[MANEUVER] 60° reached. Turning until center sensor on line..."));
+                        Serial.printf("[MANEUVER] Pre-turn %.1f° reached. Turning until center sensor on line...\n", targetAngleDeg);
                     } else {
                         Serial.printf("[MANEUVER] Turn completed! Reached %.1f deg (target: %.1f deg)\n",
                                       deltaYaw, targetAngleDeg);
@@ -424,9 +436,12 @@ void processCommand(const RobotCommand &cmd) {
             } else if (strcmp(cmd.text, "right") == 0) {
                 currentMode = ControlMode::MANUAL;
                 gaitCtrl.turnRight();
+            } else if (strcmp(cmd.text, "uturn_line") == 0) {
+                // Autonomous U-turn line: 120° IMU turn then optical line lock
+                g_maneuver.start(ManeuverType::UTURN_LINE, ControlMode::STOP);
             } else if (strcmp(cmd.text, "uturn") == 0) {
-                // Autonomous 120° U-turn from IMU
-                g_maneuver.start(ManeuverType::UTURN_120, ControlMode::STOP);
+                // Autonomous 180° U-turn from IMU
+                g_maneuver.start(ManeuverType::UTURN_180, ControlMode::STOP);
             } else {
                 g_maneuver.stop();
                 currentMode = ControlMode::STOP;
@@ -438,7 +453,7 @@ void processCommand(const RobotCommand &cmd) {
             break;
 
         case CmdType::U_TURN:
-            g_maneuver.start(ManeuverType::UTURN_120, ControlMode::STOP);
+            g_maneuver.start(ManeuverType::UTURN_180, ControlMode::STOP);
             lastCmdMs = millis();
             break;
 
@@ -1395,13 +1410,22 @@ void setupRestApi() {
         request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"TURN_RIGHT_LINE\"}");
     });
 
-    // 14g. POST /api/turn/uturn - Autonomous 120° U-Turn (IMU Kalman)
+    // 14g. POST /api/turn/uturn - Autonomous 180° U-Turn (IMU Kalman)
     server.on("/api/turn/uturn", HTTP_POST, [](AsyncWebServerRequest *request){
         RobotCommand rcmd;
         rcmd.type = CmdType::ACTION;
         strncpy(rcmd.text, "uturn", sizeof(rcmd.text) - 1);
         xQueueSend(g_cmdQueue, &rcmd, 0);
-        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"UTURN_120\"}");
+        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"UTURN_180\"}");
+    });
+
+    // 14h. POST /api/turn/uturn_line - Autonomous U-Turn Line (120° IMU + optical line lock)
+    server.on("/api/turn/uturn_line", HTTP_POST, [](AsyncWebServerRequest *request){
+        RobotCommand rcmd;
+        rcmd.type = CmdType::ACTION;
+        strncpy(rcmd.text, "uturn_line", sizeof(rcmd.text) - 1);
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"UTURN_LINE\"}");
     });
 
     // 15. POST /api/gripper - Gripper triggers

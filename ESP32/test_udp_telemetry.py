@@ -60,7 +60,6 @@ def trigger_turn(robot_ip, turn_type):
         print(f"[REST] Turn triggered: {resp.read().decode('utf-8')}")
     except Exception as e:
         print(f"[REST] Failed to trigger turn: {e}")
-        print(f"[REST] Failed to fetch settings: {e}")
 
 def set_line_follow_mode(robot_ip, enable_90=False):
     """Trigger line follow mode with or without 90 deg turn detection via REST."""
