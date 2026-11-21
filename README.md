@@ -15,11 +15,13 @@ The robot features an **eight-actuator 5-bar linkage leg mechanism**, direct ESP
 ## 📑 Table of Contents
 
 - [System Architecture](#system-architecture)
-- [Kinematics & Gait Generation](#kinematics--gait-generation)
+- [Kinematics & Autonomous Maneuvers](#kinematics--autonomous-maneuvers)
 - [Hardware & Pin Mapping](#hardware--pin-mapping)
 - [Dual I2C & Sensor Subsystems](#dual-i2c--sensor-subsystems)
 - [FreeRTOS Multi-Core Firmware Design](#freertos-multi-core-firmware-design)
-- [Binary Telemetry & Web Dashboard](#binary-telemetry--web-dashboard)
+- [Raw Binary UDP & WebSocket Telemetry](#raw-binary-udp--websocket-telemetry)
+- [HTTP/REST API & Calibration Parameters](#httprest-api--calibration-parameters)
+- [Web Dashboard Interface](#web-dashboard-interface)
 - [Building & Flashing](#building--flashing)
 - [Simulation & Kinematic Analysis](#simulation--kinematic-analysis)
 
@@ -32,52 +34,74 @@ The robot features an **eight-actuator 5-bar linkage leg mechanism**, direct ESP
                                   |         ESP32-S3 Dual-Core MCU        |
                                   +---------------------------------------+
                                          /                         \
-                             Core 1 (Real-Time Control)        Core 0 (Networking & UI)
+                             Core 1 (Real-Time Control)        Core 0 (Networking & Telemetry)
                                      /         \                           |
                 +-------------------+   +--------------------+     +-------------------+
                 |   motionTask      |   |    sensorTask      |     |   telemetryTask   |
-                | (50 Hz Kinematics)|   | (50 Hz I2C & ADCs) |     | (10 Hz WebSocket) |
+                | (50 Hz Kinematics)|   | (50 Hz I2C & ADCs) |     | (10 Hz UDP/WS)    |
                 +-------------------+   +--------------------+     +-------------------+
                          |                       |                         |
-               10x Direct LEDC PWM       Dual I2C + ADCs           Gzipped Web Dashboard
-                         |                       |                 Binary Protocol Frame
+               10x Direct LEDC PWM       Dual I2C + ADCs           Pure Binary UDP (:8888)
+                         |                       |                 WebSocket & REST Server
        +-----------------+----------------+      |                         |
        | 8x Leg Servos (5-Bar Linkages)   |      |                         v
-       | 1x Gripper Servo (Ball Pick/Drop)|      |               Browser UI (Phone/PC)
+       | 1x Gripper Servo (Ball Pick/Drop)|      |               Web Dashboard / Python Client
        | 1x Auxiliary Servo               |      |
        +----------------------------------+      |
                                                  v
                       +--------------------------------------+
-                      | I2C0: Bosch BMI160 IMU + 3x VL53L0X   |
-                      | I2C1: Yahboom 8-Ch Line Tracker      |
-                      | ADCs: Dual WS2812B + LDR Color Unit  |
-                      | GPIO: Active Buzzer (Pin 38)         |
+                      | I2C0: Bosch BMI160 IMU + 3x VL53L0X  |
+                      | I2C1: Yahboom 8-Ch Line Tracker     |
+                      | ADCs: Dual WS2812B + LDR Color Unit |
+                      | GPIO: Active Buzzer (Pin 38)        |
                       +--------------------------------------+
 ```
 
 ---
 
-## 🦿 Kinematics & Gait Generation
+## 🦿 Kinematics & Autonomous Maneuvers
 
 Each of Zeven's four legs utilizes a **symmetrical 5-bar planar linkage** driven by two high-torque metal-gear servos positioned coaxially along the motor base:
 
 - **Motor Base Separation ($B_x$):** $12.2\text{ mm}$ ($D$ at $x = -6.1$, $A$ at $x = +6.1$, $y = 0$)
-- **Proximal Links ($L_1$):** $44.62\text{ mm}$
-- **Distal Links ($L_2$):** $64.00\text{ mm}$
-- **Nominal Ground Clearance ($C_y$):** $-54.4\text{ mm}$
-- **Dynamic Stride Length:** Adjustable $20\text{ mm}$ to $100\text{ mm}$
-- **Swing Clearance:** $20\text{ mm}$ sinusoidal lift apex
+- **Proximal Links ($L_1$):** $70.0\text{ mm}$
+- **Distal Links ($L_2$):** $112.0\text{ mm}$
+- **Nominal Ground Clearance ($C_y$):** $100.0\text{ mm}$
+- **Dynamic Stride Length:** Adjustable $50\text{ mm}$ to $150\text{ mm}$ (Default: $75\text{ mm}$)
+- **Swing Clearance:** $30\text{ mm}$ sinusoidal lift apex
 
-### Inverse Kinematics (IK)
-Given Cartesian foot coordinates $(x, z)$ relative to the hip center:
-$$\text{Motor Angle } \theta = \alpha \pm \beta$$
-Where $\alpha$ resolves the distance to the foot point and $\beta$ accounts for the link triangle closure, configured in an **Elbow-Out** geometry. Clamping is enforced on the cosine domain $[-1.0, 1.0]$ to guard against singularities.
+### Symmetrical Kinematics & Precision Autonomous Turning
 
-### Supported Gaits
-- **Trot Gait:** Diagonal pairs (FL+RR, FR+RL) alternate in stance/swing ($\Delta \phi = 0.5$).
-- **Pace Gait:** Lateral pairs (FL+RL, FR+RR) step synchronously.
-- **Wave / Crawl Walk:** Four-beat sequential gait with $\Delta \phi = 0.25$ phase distribution for stability.
-- **Ramping & Slew Protection:** $500\text{ ms}$ soft-start ramp with max angular velocity of $400^\circ/\text{s}$ ($0.40^\circ/\text{ms}$) to prevent power rail voltage dips.
+Zeven executes in-place spot pivot turns by counter-stroking lateral leg pairs:
+$$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\text{isLeftLeg} ? +1.0 : -1.0)$$
+
+1. **Turn Left (Standalone $90^\circ$):**
+   - **Kinematics:** Right legs have positive forward stride, left legs have negative backward stride (`turnTarget = -1.0f`, `strideTarget = 0.0f`).
+   - **Control:** Rotates until continuous Kalman-filtered IMU yaw angle $\Delta \psi \ge 90.0^\circ$.
+2. **Turn Right (Standalone $90^\circ$):**
+   - **Kinematics:** Left legs have positive forward stride, right legs have negative backward stride (`turnTarget = +1.0f`, `strideTarget = 0.0f`).
+   - **Control:** Rotates until continuous Kalman-filtered IMU yaw angle $\Delta \psi \ge 90.0^\circ$.
+3. **Turn Left Line:**
+   - **Phase 1:** Walks forward a constant calibrated distance from NVS (`g_settings.line.junction_forward_mm`, default $35.0\text{ mm}$).
+   - **Phase 2:** Spot turns left for $60.0^\circ$ measured by the IMU Kalman filter.
+   - **Phase 3:** Continues turning until center sensors $S_4$ or $S_5$ (`irMask & 0x18 != 0`) lock onto the line, then seamlessly resumes forward tracking.
+4. **Turn Right Line:**
+   - **Phase 1:** Walks forward constant distance from NVS ($35.0\text{ mm}$).
+   - **Phase 2:** Spot turns right for $60.0^\circ$ measured by the IMU Kalman filter.
+   - **Phase 3:** Continues turning until center sensors $S_4$ or $S_5$ lock onto the line.
+5. **Standalone U-Turn ($180^\circ$):**
+   - In-place pivot turn until continuous Kalman IMU yaw angle $\Delta \psi \ge 180.0^\circ$.
+6. **U-Turn Line ($120^\circ$ + Line Lock):**
+   - **Phase 1:** In-place pivot turn for $120.0^\circ$ measured by the IMU Kalman filter.
+   - **Phase 2:** Continues turning until center optical tracking sensors ($S_4/S_5$) detect the line.
+
+### Line Following Modes
+- **Smooth Line Following (`follow_line`):** Continuous PID steering for smooth courses without junction triggering.
+- **Line Following with $90^\circ$ Turn Handling (`follow_line_90`):** Automatically detects $90^\circ$ left/right turns and T-junctions, executing **Turn Left Line** or **Turn Right Line** before returning to line tracking.
+
+### Ball Gripper & Pitch-Tilt Release
+- Centralized NVS angles for Home ($75^\circ$), Grab ($20^\circ$), and Release ($140^\circ$).
+- **Pitch-Tilt Release:** Upon release, the front leg height drops by $25\text{ mm}$ while the rear leg height lifts by $25\text{ mm}$, smoothly lowering the ball directly onto the drop zone before leveling back to neutral.
 
 ---
 
@@ -148,32 +172,76 @@ The firmware runs on a multi-threaded FreeRTOS pipeline spanning both Xtensa LX7
 
 ---
 
-## 🌐 Binary Telemetry & Web Dashboard
+## 🌐 Raw Binary UDP & WebSocket Telemetry
 
-The ESP32-S3 hosts a self-contained single-page control dashboard embedded into flash storage as Gzip-compressed bytecode (`web_ui_gz.h`).
+To eliminate JSON serialization bottlenecks and minimize latency, Zeven streams **pure raw binary packets** (not serialized strings) over **UDP Port 8888** and over **WebSocket (`/ws`)**.
 
-### Binary Telemetry Frame (`ArrayBuffer`)
-To maintain minimum CPU overhead and sub-millisecond network packets, telemetry is pushed using a 43-byte binary frame:
+### Packed Binary Telemetry Frame (`BinaryTelemetryPacket`, 63 Bytes)
+The struct is transmitted directly from ESP32-S3 memory using `__attribute__((packed))` little-endian layout:
 
-| Byte Offset | Type | Field | Description |
-|:---:|:---:|:---|:---|
-| `0..1` | `uint8[2]` | `Header` | Magic sync bytes `0xAA 0x01` |
-| `2..17` | `int16[8]` | `Angles` | Joint angles $\times 10$ ($0.1^\circ$ precision) |
-| `18..19` | `int16` | `GrabDeg` | Gripper angle $\times 10$ |
-| `20` | `uint8` | `GrabState` | Gripper state machine flag |
-| `21` | `uint8` | `IRMask` | 8-bit Yahboom line sensor bitmask |
-| `22..27` | `uint16[3]`| `ToF` | Front, Left, and Right distances in mm |
-| `28..39` | `int16[6]` | `IMU` | 3-axis Accel ($mg$) & 3-axis Gyro ($m^\circ/\text{s}$) |
-| `40` | `uint8` | `ColorId` | Detected Color (0=Red, 1=Green, 2=Blue) |
-| `41..42` | `int16` | `LineErr` | Line tracking error $\times 10$ ($0.1\text{ mm}$) |
+| Byte Offset | Type | Field | Scaling / Precision | Description |
+|:---:|:---:|:---|:---|:---|
+| `0` | `uint8` | `magic` | `0xAA` | Frame sync byte |
+| `1` | `uint8` | `type` | `0x01` | Packet type: Real-time Telemetry |
+| `2..17` | `int16[8]` | `angles[8]` | $0.1^\circ$ (val / 10.0) | Current joint angles for FL, RL, FR, RR |
+| `18..19` | `int16` | `grabDeg` | $0.1^\circ$ (val / 10.0) | Current Gripper servo angle |
+| `20` | `uint8` | `grabState` | `0..6` | Gripper state machine ID |
+| `21` | `uint8` | `irMask` | Bitmask | Yahboom 8-ch tracking sensors ($S_1..S_8$) |
+| `22..23` | `int16` | `line_err` | $0.1\text{ mm}$ (val / 10.0) | Lateral centroid line error ($-35..+35\text{ mm}$) |
+| `24` | `uint8` | `junction` | `0..4` | Junction classification (`T`, `LEFT`, `RIGHT`, `LOST`) |
+| `25..30` | `uint16[3]` | `tofRawMm[3]` | $1\text{ mm}$ | Uncorrected Front, Left, Right distances |
+| `31..36` | `uint16[3]` | `tofLpfMm[3]` | $1\text{ mm}$ | NVS offset-corrected + LPF filtered distances |
+| `37..42` | `int16[3]` | `ax, ay, az` | $1\text{ mg}$ | Accelerometer forces ($1000 = 1g$) |
+| `43..48` | `int16[3]` | `gx, gy, gz` | $1\text{ m}^\circ/\text{s}$ | Gyroscope angular rates |
+| `49..50` | `int16` | `pitch_deg` | $1^\circ$ | Estimated body pitch angle ($-180..+180^\circ$) |
+| `51..52` | `int16` | `roll_deg` | $1^\circ$ | Estimated body roll angle ($-180..+180^\circ$) |
+| `53..54` | `int16` | `yaw_deg` | $0.1^\circ$ (val / 10.0) | Continuous Kalman-filtered yaw heading |
+| `55` | `uint8` | `colorId` | `0..2` | Optical color classification ($0=\text{Red}, 1=\text{Green}, 2=\text{Blue}$) |
+| `56..61` | `uint16[3]` | `colorRgb[3]` | Raw ADC | Reflected optical intensities ($R, G, B$) |
+| `62` | `uint8` | `ctrlMode` | `0..6` | Active control mode enum |
 
-### Key Dashboard Features
-- **Virtual Dual-Axis Joystick:** Direct speed and steering control.
-- **Live 3D Telemetry & Visualizer:** Real-time visual feedback of all 8 joint angles and gripper.
-- **Hardware Servo Trim Calibration:** Individual servo trims ($\pm 15^\circ$) saved permanently to NVS flash (`Preferences`).
-- **One-Click Auto-Leveling:** Uses live BMI160 pitch/roll data to adjust neutral trims.
-- **Autonomous Wall Following:** Integrated 3-ToF sensor logic (Auto/Left/Right) with corridor centering, dynamic corner negotiation, and real-time open-area classification (>16 cm open area, <10 mm out-of-range clamping).
-- **Interactive PID & Gait Tuning:** Real-time adjustment of $K_p$, $K_i$, $K_d$, stride length, and ground clearance.
+A companion Python receiver script is provided at `ESP32/test_udp_telemetry.py`:
+```bash
+python ESP32/test_udp_telemetry.py 192.168.4.1 8888
+```
+
+---
+
+## 🔌 HTTP/REST API & Calibration Parameters
+
+While high-speed telemetry is broadcast over raw binary UDP, all robot calibration parameters, tuning thresholds, and autonomous maneuvers are managed via a full **HTTP/REST API** and synchronized over **WebSocket**:
+
+| Endpoint | Method | Payload / Response | Description |
+|:---|:---:|:---|:---|
+| `/api/settings` | `GET` | JSON (All settings) | Fetches complete NVS calibration snapshot |
+| `/api/settings` | `POST` | `{"gait":{...}, "line":{...}, ...}` | Atomically updates & saves all settings |
+| `/api/settings/gait` | `POST` | `{"ground":100, "lift":30, "stride":75}` | Calibrates ground height, lift apex, and stride |
+| `/api/settings/line` | `POST` | `{"kp":..., "ki":..., "kd":..., "junction_forward_mm":35}` | Tunes line PID & forward junction distance |
+| `/api/settings/wall` | `POST` | `{"kp":..., "ki":..., "kd":..., "speed":...}` | Tunes wall following PID |
+| `/api/settings/tof` | `POST` | `{"front_offset":0, "left_offset":0, ...}` | Calibrates ToF physical mounting offsets & LPF |
+| `/api/settings/gripper` | `POST` | `{"home":75, "grab":20, "release":140}` | Configures ball gripper mechanism angles |
+| `/api/settings/trims` | `POST` | `{"trims":[...], "save":true}` | Calibrates 8-channel servo zero offsets |
+| `/api/settings/save` | `POST` | None | Commits all runtime configurations to NVS Flash |
+| `/api/settings/reload` | `POST` | None | Reloads settings from NVS Flash |
+| `/api/settings/reset` | `POST` | None | Resets all settings to factory defaults |
+| `/api/turn/left` | `POST` | None | Standalone $90^\circ$ Left Turn (IMU Kalman) |
+| `/api/turn/right` | `POST` | None | Standalone $90^\circ$ Right Turn (IMU Kalman) |
+| `/api/turn/left_line` | `POST` | None | Turn Left Line ($d_{\text{NVS}} \rightarrow 60^\circ \rightarrow$ center line) |
+| `/api/turn/right_line` | `POST` | None | Turn Right Line ($d_{\text{NVS}} \rightarrow 60^\circ \rightarrow$ center line) |
+| `/api/turn/uturn` | `POST` | None | Standalone $180^\circ$ U-Turn (IMU Kalman) |
+| `/api/turn/uturn_line` | `POST` | None | U-Turn Line ($120^\circ \text{ IMU} \rightarrow$ center line) |
+| `/api/line_follow` | `POST` | `{"enable_90": true/false}` | Toggles line follow with/without $90^\circ$ turns |
+| `/api/sensors` | `GET` | JSON snapshot | Queries instantaneous sensor readings & Kalman yaw |
+
+---
+
+## 💻 Web Dashboard Interface
+
+The embedded dashboard is compressed with Gzip (`web_ui_gz.h`) and served from flash storage:
+
+- **Complete Sensor Telemetry Center:** Real-time 8-channel IR bar with centroid needle, 3-channel ToF distance meters (raw + filtered), BMI160 attitude with Kalman yaw heading, active RGB optical preview, and gripper status.
+- **Directional D-Pad & Precision Turn Console:** Manual stepping controls, standalone $90^\circ$ turns, line turns, $180^\circ$ U-turn, and $120^\circ$ U-turn line triggers.
+- **Interactive NVS Calibration Hub:** Live sliders for gait kinematics, line PID, wall PID, ToF offsets, gripper angles, and servo angular trims ($\pm 15^\circ$) with instant visual feedback and Flash persistence.
 
 ---
 
