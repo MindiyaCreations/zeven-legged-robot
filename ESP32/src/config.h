@@ -12,6 +12,7 @@
 #define WIFI_SSID "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 #define WEB_PORT      80
+constexpr uint16_t TELEMETRY_UDP_PORT = 8888; // Port for high-speed UDP telemetry streaming
 
 // =============================================================================
 //  2. System Timing & Core Allocation (Interrupt-Driven Executive)

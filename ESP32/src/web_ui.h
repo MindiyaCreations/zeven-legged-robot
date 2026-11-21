@@ -544,7 +544,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <header>
   <div class="title-group">
     <h1>ZEVEN S3 QUADRUPED</h1>
-    <span style="font-size: 0.78rem; color: var(--text-muted);" class="mono">Telemetry & Calibration</span>
+    <span style="font-size: 0.78rem; color: var(--accent-cyan);" class="mono">UDP: :8888 | REST /api/settings | WS /ws</span>
   </div>
 
   <nav class="nav-tabs">
@@ -1202,82 +1202,88 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (el) el.innerText = val + suffix;
   }
 
+  function sendApiOrWs(endpoint, payload, saveMsg) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    } else {
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(e => console.warn('REST error:', e));
+    }
+    if (saveMsg) showTrimToast(saveMsg);
+  }
+
   function applyGaitCal(save = false) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({
+    const payload = {
       cmd: "set_gait",
       ground: parseFloat(document.getElementById('p_ground').value),
       lift: parseFloat(document.getElementById('p_lift').value),
       stride: parseFloat(document.getElementById('p_stride').value),
       save: save
-    }));
-    if (save) showTrimToast('💾 Gait parameters saved to NVS!');
+    };
+    sendApiOrWs('/api/settings/gait', payload, save ? '💾 Gait saved via REST/WS' : 'Gait applied');
   }
 
   function applyLineCal(save = false) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({
+    const payload = {
       cmd: "set_line_pid",
       kp: parseFloat(document.getElementById('p_line_kp').value),
       ki: parseFloat(document.getElementById('p_line_ki').value),
       kd: parseFloat(document.getElementById('p_line_kd').value),
       max_steer: parseFloat(document.getElementById('p_line_steer').value),
       save: save
-    }));
-    if (save) showTrimToast('💾 Line PID parameters saved to NVS!');
+    };
+    sendApiOrWs('/api/settings/line', payload, save ? '💾 Line PID saved via REST/WS' : 'Line PID applied');
   }
 
   function applyWallCal(save = false) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({
+    const payload = {
       cmd: "set_wall_pid",
       kp: parseFloat(document.getElementById('p_wall_kp').value),
       ki: parseFloat(document.getElementById('p_wall_ki').value),
       kd: parseFloat(document.getElementById('p_wall_kd').value),
       save: save
-    }));
-    if (save) showTrimToast('💾 Wall PID parameters saved to NVS!');
+    };
+    sendApiOrWs('/api/settings/wall', payload, save ? '💾 Wall PID saved via REST/WS' : 'Wall PID applied');
   }
 
   function applyTofCal(save = false) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({
+    const payload = {
       cmd: "set_tof_cal",
       front_offset: parseInt(document.getElementById('p_tof_front').value),
       left_offset: parseInt(document.getElementById('p_tof_left').value),
       right_offset: parseInt(document.getElementById('p_tof_right').value),
       lpf_alpha: parseFloat(document.getElementById('p_tof_alpha').value),
       save: save
-    }));
-    if (save) showTrimToast('💾 ToF Offsets & LPF Alpha saved to NVS!');
+    };
+    sendApiOrWs('/api/settings/tof', payload, save ? '💾 ToF Offsets saved via REST/WS' : 'ToF Offsets applied');
   }
 
   function applyGripperCal(save = false) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({
+    const payload = {
       cmd: "set_gripper_cal",
       home: parseFloat(document.getElementById('p_grip_home').value),
       grab: parseFloat(document.getElementById('p_grip_grab').value),
       release: parseFloat(document.getElementById('p_grip_rel').value),
       save: save
-    }));
-    if (save) showTrimToast('💾 Gripper angles saved to NVS!');
+    };
+    sendApiOrWs('/api/settings/gripper', payload, save ? '💾 Gripper angles saved via REST/WS' : 'Gripper applied');
   }
 
   function saveAllSettings() {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ cmd: "save_all" }));
-    showTrimToast('💾 ALL settings permanently saved to ESP32 Flash (NVS)!');
+    sendApiOrWs('/api/settings/save', { cmd: "save_all" }, '💾 ALL settings saved to Flash (REST/WS)!');
   }
 
   function reloadAllSettings() {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ cmd: "reload_all" }));
-    showTrimToast('↺ Reloaded all constants from Flash!');
+    sendApiOrWs('/api/settings/reload', { cmd: "reload_all" }, '↺ Reloaded settings from Flash (REST/WS)');
   }
 
   function factoryResetSettings() {
     if (!confirm("Are you sure you want to reset all parameters to factory defaults?")) return;
+    sendApiOrWs('/api/settings/reset', { cmd: "factory_reset" }, '⚠ Reset to factory defaults');
+  }
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ cmd: "factory_reset" }));
     showTrimToast('⚠ Settings reset to factory defaults!');

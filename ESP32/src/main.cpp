@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
@@ -20,10 +21,16 @@
 #include "web_ui_gz.h"
 
 // -----------------------------------------------------------------------------
-//  Global Objects
+//  Global Network & Server Objects
 // -----------------------------------------------------------------------------
 AsyncWebServer    server(WEB_PORT);
 AsyncWebSocket    ws("/ws");
+WiFiUDP           udpTelemetry;
+
+// UDP Telemetry Target Configuration
+IPAddress         g_targetUdpIp(255, 255, 255, 255);
+uint16_t          g_targetUdpPort = TELEMETRY_UDP_PORT;
+bool              g_hasSpecificUdpTarget = false;
 
 ServoController   servos;
 GaitController    gaitCtrl;
@@ -47,13 +54,13 @@ struct PIDState {
 // -----------------------------------------------------------------------------
 
 // Runtime control mode
-enum class ControlMode {
-    STOP,
-    MANUAL,
-    LINE_FOLLOW,
-    WALL_FOLLOW_AUTO,
-    WALL_FOLLOW_LEFT,
-    WALL_FOLLOW_RIGHT
+enum class ControlMode : uint8_t {
+    STOP              = 0,
+    MANUAL            = 1,
+    LINE_FOLLOW       = 2,
+    WALL_FOLLOW_AUTO  = 3,
+    WALL_FOLLOW_LEFT  = 4,
+    WALL_FOLLOW_RIGHT = 5
 };
 ControlMode currentMode = ControlMode::STOP;
 
@@ -137,9 +144,9 @@ void applyAllSettings() {
     gaitCtrl.stepLength = g_settings.gait.stride;
 }
 
-void sendAllSettings(AsyncWebSocketClient* client = nullptr) {
+String serializeSettingsJson() {
     JsonDocument doc;
-    doc["type"] = "settings";
+    doc["status"] = "ok";
 
     JsonObject gait = doc["gait"].to<JsonObject>();
     gait["ground"]   = g_settings.gait.ground_height;
@@ -178,9 +185,19 @@ void sendAllSettings(AsyncWebSocketClient* client = nullptr) {
         trims.add(g_settings.servo_trim[i]);
     }
 
+    JsonObject udp = doc["udp"].to<JsonObject>();
+    udp["port"]        = TELEMETRY_UDP_PORT;
+    udp["target_ip"]   = g_targetUdpIp.toString();
+    udp["target_port"] = g_targetUdpPort;
+    udp["is_unicast"]  = g_hasSpecificUdpTarget;
+
     String out;
     serializeJson(doc, out);
+    return out;
+}
 
+void sendAllSettingsWs(AsyncWebSocketClient* client = nullptr) {
+    String out = serializeSettingsJson();
     if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
         if (client && client->status() == WS_CONNECTED && client->canSend()) {
             client->text(out);
@@ -343,7 +360,7 @@ void processCommand(const RobotCommand &cmd) {
             g_settings.saveTrims();
             gaitCtrl.standPose(currentTargets);
             servos.write(currentTargets);
-            sendAllSettings();
+            sendAllSettingsWs();
             lastCmdMs = millis();
             break;
 
@@ -523,11 +540,11 @@ struct __attribute__((packed)) BinaryTelemetryPacket {
 
 // -----------------------------------------------------------------------------
 //  TASK 3: telemetryTask (Core 0, Priority 2)
-//  Asynchronous 10 Hz Compact Binary WebSocket Telemetry Broadcast (61 bytes)
+//  Streams 10 Hz Telemetry over UDP + Broadcasts to WebSocket Clients
 // -----------------------------------------------------------------------------
 void telemetryTask(void* pvParameters) {
     TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(100); // 100 ms = 10 Hz
+    const TickType_t xFrequency = pdMS_TO_TICKS(TELEMETRY_MS); // 100 ms = 10 Hz
 
     BinaryTelemetryPacket pkt;
     memset(&pkt, 0, sizeof(pkt));
@@ -537,8 +554,22 @@ void telemetryTask(void* pvParameters) {
     for (;;) {
         vTaskDelayUntil(&xLastWakeTime, xFrequency);
 
-        if (ws.count() == 0) continue;
+        // 1. Check for incoming UDP registration/ping packets
+        int packetSize = udpTelemetry.parsePacket();
+        if (packetSize > 0) {
+            char rxBuf[32];
+            int len = udpTelemetry.read(rxBuf, sizeof(rxBuf) - 1);
+            if (len > 0) {
+                rxBuf[len] = '\0';
+                g_targetUdpIp = udpTelemetry.remoteIP();
+                g_targetUdpPort = udpTelemetry.remotePort();
+                g_hasSpecificUdpTarget = true;
+                Serial.printf("[UDP] Telemetry client auto-registered from %s:%u (payload: %s)\n",
+                              g_targetUdpIp.toString().c_str(), g_targetUdpPort, rxBuf);
+            }
+        }
 
+        // 2. Fetch snapshot from mailbox
         TelemetryMailbox snap;
         portENTER_CRITICAL(&g_telemMux);
         snap = g_telemMailbox;
@@ -578,19 +609,31 @@ void telemetryTask(void* pvParameters) {
 
         pkt.ctrlMode    = (uint8_t)currentMode;
 
-        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-            for (const auto& client : ws.getClients()) {
-                if (client && client->status() == WS_CONNECTED && client->canSend()) {
-                    client->binary((uint8_t*)&pkt, sizeof(pkt));
+        // 3. Send over UDP (Broadcast or registered unicast IP)
+        IPAddress destIp = g_hasSpecificUdpTarget
+            ? g_targetUdpIp
+            : (WiFi.status() == WL_CONNECTED ? WiFi.broadcastIP() : IPAddress(192, 168, 4, 255));
+
+        udpTelemetry.beginPacket(destIp, g_targetUdpPort);
+        udpTelemetry.write((const uint8_t*)&pkt, sizeof(pkt));
+        udpTelemetry.endPacket();
+
+        // 4. Also push to connected WebSocket clients (for Web UI browser dashboard)
+        if (ws.count() > 0) {
+            if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
+                for (const auto& client : ws.getClients()) {
+                    if (client && client->status() == WS_CONNECTED && client->canSend()) {
+                        client->binary((uint8_t*)&pkt, sizeof(pkt));
+                    }
                 }
+                xSemaphoreGive(g_wsMutex);
             }
-            xSemaphoreGive(g_wsMutex);
         }
     }
 }
 
 // -----------------------------------------------------------------------------
-//  WebSocket Event & Message Handlers (Core 0, async_tcp Task)
+//  WebSocket Command Handler
 // -----------------------------------------------------------------------------
 void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
     AwsFrameInfo* info = (AwsFrameInfo*)arg;
@@ -631,23 +674,23 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
         else if (strcmp(cmd, "get_settings") == 0) {
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "save_all") == 0) {
             g_settings.saveAll();
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "reload_all") == 0) {
             g_settings.loadAll();
             rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "factory_reset") == 0) {
             g_settings.resetToFactory();
             rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "set_gait") == 0) {
             if (!doc["ground"].isNull()) g_settings.gait.ground_height = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
@@ -656,7 +699,7 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             if (doc["save"] | false) g_settings.saveGait();
             rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "set_line_pid") == 0) {
             if (!doc["kp"].isNull())        g_settings.line.kp        = doc["kp"];
@@ -666,7 +709,7 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             if (doc["save"] | false) g_settings.saveLine();
             rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "set_wall_pid") == 0) {
             if (!doc["kp"].isNull())        g_settings.wall.kp        = doc["kp"];
@@ -676,7 +719,7 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             if (doc["save"] | false) g_settings.saveWall();
             rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "set_tof_cal") == 0) {
             if (!doc["front_offset"].isNull()) g_settings.tof.front_offset_mm = constrain((int16_t)doc["front_offset"], (int16_t)-300, (int16_t)300);
@@ -684,14 +727,14 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             if (!doc["right_offset"].isNull()) g_settings.tof.right_offset_mm = constrain((int16_t)doc["right_offset"], (int16_t)-300, (int16_t)300);
             if (!doc["lpf_alpha"].isNull())    g_settings.tof.lpf_alpha       = constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
             if (doc["save"] | false) g_settings.saveToF();
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "set_gripper_cal") == 0) {
             if (!doc["home"].isNull())    g_settings.gripper.home_angle    = constrain((float)doc["home"], 0.0f, 180.0f);
             if (!doc["grab"].isNull())    g_settings.gripper.grab_angle    = constrain((float)doc["grab"], 0.0f, 180.0f);
             if (!doc["release"].isNull()) g_settings.gripper.release_angle = constrain((float)doc["release"], 0.0f, 180.0f);
             if (doc["save"] | false) g_settings.saveGripper();
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "trims") == 0) {
             JsonArray arr = doc["trims"].as<JsonArray>();
@@ -705,7 +748,7 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             }
         }
         else if (strcmp(cmd, "get_trims") == 0) {
-            sendAllSettings();
+            sendAllSettingsWs();
         }
         else if (strcmp(cmd, "grab") == 0) {
             rcmd.type = CmdType::GRAB;
@@ -740,12 +783,349 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
         Serial.printf("[WS] Client #%u connected from %s (Heap: %u)\n",
                       client->id(), client->remoteIP().toString().c_str(), ESP.getFreeHeap());
         lastCmdMs = millis();
-        sendAllSettings(client);
+        sendAllSettingsWs(client);
     } else if (type == WS_EVT_DISCONNECT) {
         Serial.printf("[WS] Client #%u disconnected\n", client->id());
     } else if (type == WS_EVT_DATA) {
         handleWebSocketMessage(arg, data, len);
     }
+}
+
+// -----------------------------------------------------------------------------
+//  HTTP / REST API Setup
+// -----------------------------------------------------------------------------
+void setupRestApi() {
+    // 1. GET /api/settings - Retrieve all calibration constants
+    server.on("/api/settings", HTTP_GET, [](AsyncWebServerRequest *request){
+        request->send(200, "application/json", serializeSettingsJson());
+    });
+
+    // 2. POST /api/settings - Update and save all settings
+    server.on("/api/settings", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            DeserializationError err = deserializeJson(doc, data, len);
+            if (err) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+
+            if (doc["gait"].is<JsonObject>()) {
+                JsonObject g = doc["gait"];
+                if (!g["ground"].isNull()) g_settings.gait.ground_height = constrain((float)g["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
+                if (!g["lift"].isNull())   g_settings.gait.lift_height   = constrain((float)g["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX);
+                if (!g["stride"].isNull()) g_settings.gait.stride        = constrain((float)g["stride"], STRIDE_MIN, STRIDE_MAX);
+            }
+            if (doc["line"].is<JsonObject>()) {
+                JsonObject l = doc["line"];
+                if (!l["kp"].isNull())        g_settings.line.kp        = l["kp"];
+                if (!l["ki"].isNull())        g_settings.line.ki        = l["ki"];
+                if (!l["kd"].isNull())        g_settings.line.kd        = l["kd"];
+                if (!l["max_steer"].isNull()) g_settings.line.max_steer = l["max_steer"];
+                if (!l["speed"].isNull())     g_settings.line.speed     = l["speed"];
+            }
+            if (doc["wall"].is<JsonObject>()) {
+                JsonObject w = doc["wall"];
+                if (!w["kp"].isNull())        g_settings.wall.kp        = w["kp"];
+                if (!w["ki"].isNull())        g_settings.wall.ki        = w["ki"];
+                if (!w["kd"].isNull())        g_settings.wall.kd        = w["kd"];
+                if (!w["max_steer"].isNull()) g_settings.wall.max_steer = w["max_steer"];
+                if (!w["speed"].isNull())     g_settings.wall.speed     = w["speed"];
+            }
+            if (doc["tof"].is<JsonObject>()) {
+                JsonObject t = doc["tof"];
+                if (!t["front_offset"].isNull()) g_settings.tof.front_offset_mm = constrain((int16_t)t["front_offset"], (int16_t)-300, (int16_t)300);
+                if (!t["left_offset"].isNull())  g_settings.tof.left_offset_mm  = constrain((int16_t)t["left_offset"], (int16_t)-300, (int16_t)300);
+                if (!t["right_offset"].isNull()) g_settings.tof.right_offset_mm = constrain((int16_t)t["right_offset"], (int16_t)-300, (int16_t)300);
+                if (!t["lpf_alpha"].isNull())    g_settings.tof.lpf_alpha       = constrain((float)t["lpf_alpha"], 0.01f, 1.0f);
+            }
+            if (doc["gripper"].is<JsonObject>()) {
+                JsonObject gr = doc["gripper"];
+                if (!gr["home"].isNull())    g_settings.gripper.home_angle    = constrain((float)gr["home"], 0.0f, 180.0f);
+                if (!gr["grab"].isNull())    g_settings.gripper.grab_angle    = constrain((float)gr["grab"], 0.0f, 180.0f);
+                if (!gr["release"].isNull()) g_settings.gripper.release_angle = constrain((float)gr["release"], 0.0f, 180.0f);
+            }
+            if (doc["trims"].is<JsonArray>()) {
+                JsonArray arr = doc["trims"];
+                for (int i = 0; i < 8 && i < (int)arr.size(); i++) {
+                    g_settings.servo_trim[i] = arr[i].as<float>();
+                    servos.servoTrim[i] = g_settings.servo_trim[i];
+                }
+            }
+
+            bool save = doc["save"] | true;
+            if (save) g_settings.saveAll();
+
+            RobotCommand rcmd;
+            rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+
+            sendAllSettingsWs();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Settings updated successfully\"}");
+        });
+
+    // 3. POST /api/settings/gait - Calibrate Gait Kinematics
+    server.on("/api/settings/gait", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            if (!doc["ground"].isNull()) g_settings.gait.ground_height = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
+            if (!doc["lift"].isNull())   g_settings.gait.lift_height   = constrain((float)doc["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX);
+            if (!doc["stride"].isNull()) g_settings.gait.stride        = constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX);
+            if (doc["save"] | true) g_settings.saveGait();
+
+            RobotCommand rcmd; rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettingsWs();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Gait settings saved\"}");
+        });
+
+    // 4. POST /api/settings/line - Calibrate Line Following PID
+    server.on("/api/settings/line", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            if (!doc["kp"].isNull())        g_settings.line.kp        = doc["kp"];
+            if (!doc["ki"].isNull())        g_settings.line.ki        = doc["ki"];
+            if (!doc["kd"].isNull())        g_settings.line.kd        = doc["kd"];
+            if (!doc["max_steer"].isNull()) g_settings.line.max_steer = doc["max_steer"];
+            if (!doc["speed"].isNull())     g_settings.line.speed     = doc["speed"];
+            if (doc["save"] | true) g_settings.saveLine();
+
+            RobotCommand rcmd; rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettingsWs();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Line PID settings saved\"}");
+        });
+
+    // 5. POST /api/settings/wall - Calibrate Wall Following PID
+    server.on("/api/settings/wall", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            if (!doc["kp"].isNull())        g_settings.wall.kp        = doc["kp"];
+            if (!doc["ki"].isNull())        g_settings.wall.ki        = doc["ki"];
+            if (!doc["kd"].isNull())        g_settings.wall.kd        = doc["kd"];
+            if (!doc["max_steer"].isNull()) g_settings.wall.max_steer = doc["max_steer"];
+            if (!doc["speed"].isNull())     g_settings.wall.speed     = doc["speed"];
+            if (doc["save"] | true) g_settings.saveWall();
+
+            RobotCommand rcmd; rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettingsWs();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Wall PID settings saved\"}");
+        });
+
+    // 6. POST /api/settings/tof - Calibrate ToF Offsets & LPF Alpha
+    server.on("/api/settings/tof", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            if (!doc["front_offset"].isNull()) g_settings.tof.front_offset_mm = constrain((int16_t)doc["front_offset"], (int16_t)-300, (int16_t)300);
+            if (!doc["left_offset"].isNull())  g_settings.tof.left_offset_mm  = constrain((int16_t)doc["left_offset"], (int16_t)-300, (int16_t)300);
+            if (!doc["right_offset"].isNull()) g_settings.tof.right_offset_mm = constrain((int16_t)doc["right_offset"], (int16_t)-300, (int16_t)300);
+            if (!doc["lpf_alpha"].isNull())    g_settings.tof.lpf_alpha       = constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
+            if (doc["save"] | true) g_settings.saveToF();
+
+            sendAllSettingsWs();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"ToF calibration saved\"}");
+        });
+
+    // 7. POST /api/settings/gripper - Calibrate Gripper Angles
+    server.on("/api/settings/gripper", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            if (!doc["home"].isNull())    g_settings.gripper.home_angle    = constrain((float)doc["home"], 0.0f, 180.0f);
+            if (!doc["grab"].isNull())    g_settings.gripper.grab_angle    = constrain((float)doc["grab"], 0.0f, 180.0f);
+            if (!doc["release"].isNull()) g_settings.gripper.release_angle = constrain((float)doc["release"], 0.0f, 180.0f);
+            if (doc["save"] | true) g_settings.saveGripper();
+
+            sendAllSettingsWs();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Gripper calibration saved\"}");
+        });
+
+    // 8. POST /api/settings/trims - Calibrate Servo Trims
+    server.on("/api/settings/trims", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len) || !doc["trims"].is<JsonArray>()) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid trims array\"}");
+                return;
+            }
+            JsonArray arr = doc["trims"];
+            RobotCommand rcmd;
+            rcmd.type = CmdType::TRIMS;
+            for (int i = 0; i < 8 && i < (int)arr.size(); i++) {
+                rcmd.trims.values[i] = arr[i].as<float>();
+            }
+            rcmd.trims.save = doc["save"] | true;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+
+            sendAllSettingsWs();
+            request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Trims updated and saved\"}");
+        });
+
+    // 9. POST /api/settings/save - Save All to NVS
+    server.on("/api/settings/save", HTTP_POST, [](AsyncWebServerRequest *request){
+        g_settings.saveAll();
+        sendAllSettingsWs();
+        request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"All settings saved to NVS Flash\"}");
+    });
+
+    // 10. POST /api/settings/reload - Reload from NVS
+    server.on("/api/settings/reload", HTTP_POST, [](AsyncWebServerRequest *request){
+        g_settings.loadAll();
+        RobotCommand rcmd; rcmd.type = CmdType::APPLY_SETTINGS;
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        sendAllSettingsWs();
+        request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Settings reloaded from NVS Flash\"}");
+    });
+
+    // 11. POST /api/settings/reset - Factory Reset
+    server.on("/api/settings/reset", HTTP_POST, [](AsyncWebServerRequest *request){
+        g_settings.resetToFactory();
+        RobotCommand rcmd; rcmd.type = CmdType::APPLY_SETTINGS;
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        sendAllSettingsWs();
+        request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Reset to factory defaults\"}");
+    });
+
+    // 12. GET /api/sensors - Real-time JSON snapshot
+    server.on("/api/sensors", HTTP_GET, [](AsyncWebServerRequest *request){
+        TelemetryMailbox snap;
+        portENTER_CRITICAL(&g_telemMux);
+        snap = g_telemMailbox;
+        portEXIT_CRITICAL(&g_telemMux);
+
+        JsonDocument doc;
+        doc["status"] = "ok";
+        JsonObject line = doc["line"].to<JsonObject>();
+        line["mask"]     = snap.snapshot.line.raw_mask;
+        line["error_mm"] = snap.lineError;
+        line["junction"] = junctionToString(snap.snapshot.line.junction);
+        line["on_line"]  = snap.snapshot.line.on_line;
+
+        JsonObject tof = doc["tof"].to<JsonObject>();
+        tof["front_lpf"] = snap.snapshot.tof.front_lpf_mm;
+        tof["front_raw"] = snap.snapshot.tof.front_raw_mm;
+        tof["left_lpf"]  = snap.snapshot.tof.left_lpf_mm;
+        tof["left_raw"]  = snap.snapshot.tof.left_raw_mm;
+        tof["right_lpf"] = snap.snapshot.tof.right_lpf_mm;
+        tof["right_raw"] = snap.snapshot.tof.right_raw_mm;
+
+        JsonObject imu = doc["imu"].to<JsonObject>();
+        imu["pitch"] = snap.snapshot.imu.pitch_deg;
+        imu["roll"]  = snap.snapshot.imu.roll_deg;
+        imu["ax"]    = snap.snapshot.imu.ax;
+        imu["ay"]    = snap.snapshot.imu.ay;
+        imu["az"]    = snap.snapshot.imu.az;
+        imu["gx"]    = snap.snapshot.imu.gx;
+        imu["gy"]    = snap.snapshot.imu.gy;
+        imu["gz"]    = snap.snapshot.imu.gz;
+
+        JsonObject color = doc["color"].to<JsonObject>();
+        color["id"] = snap.snapshot.color.color_id;
+
+        JsonObject gripper = doc["gripper"].to<JsonObject>();
+        gripper["angle"] = snap.grabDeg;
+        gripper["state"] = snap.grabState;
+
+        String out;
+        serializeJson(doc, out);
+        request->send(200, "application/json", out);
+    });
+
+    // 13. POST /api/action - Motion execution
+    server.on("/api/action", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            const char* act = doc["action"] | "stop";
+            RobotCommand rcmd;
+            rcmd.type = CmdType::ACTION;
+            strncpy(rcmd.text, act, sizeof(rcmd.text) - 1);
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            request->send(200, "application/json", "{\"status\":\"ok\"}");
+        });
+
+    // 14. POST /api/mode - Mode selection
+    server.on("/api/mode", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            const char* m = doc["mode"] | "stop";
+            RobotCommand rcmd;
+            rcmd.type = CmdType::MODE;
+            strncpy(rcmd.text, m, sizeof(rcmd.text) - 1);
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            request->send(200, "application/json", "{\"status\":\"ok\"}");
+        });
+
+    // 15. POST /api/gripper - Gripper triggers
+    server.on("/api/gripper", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            const char* c = doc["cmd"] | "";
+            RobotCommand rcmd;
+            if (strcmp(c, "grab") == 0) rcmd.type = CmdType::GRAB;
+            else if (strcmp(c, "release") == 0) rcmd.type = CmdType::RELEASE;
+            else if (strcmp(c, "abort") == 0) rcmd.type = CmdType::ABORT_GRAB;
+            else {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Unknown cmd\"}");
+                return;
+            }
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            request->send(200, "application/json", "{\"status\":\"ok\"}");
+        });
+
+    // 16. POST /api/udp/target - Register client IP/port for dedicated UDP streaming
+    server.on("/api/udp/target", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            const char* ipStr = doc["ip"] | "";
+            uint16_t port     = doc["port"] | TELEMETRY_UDP_PORT;
+            IPAddress ip;
+            if (ip.fromString(ipStr)) {
+                g_targetUdpIp = ip;
+                g_targetUdpPort = port;
+                g_hasSpecificUdpTarget = true;
+                Serial.printf("[UDP] Unicast target registered: %s:%u\n", ipStr, port);
+                request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"UDP target set\"}");
+            } else {
+                g_hasSpecificUdpTarget = false;
+                request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Reverted to broadcast UDP\"}");
+            }
+        });
 }
 
 // -----------------------------------------------------------------------------
@@ -834,7 +1214,11 @@ void setup() {
         Serial.printf("[WIFI] AP IP: %s\n", WiFi.softAPIP().toString().c_str());
     }
 
-    // 5. Setup Async Web Server
+    // 5. Setup UDP Telemetry Socket
+    udpTelemetry.begin(TELEMETRY_UDP_PORT);
+    Serial.printf("[UDP] Telemetry stream initialized on port %u\n", TELEMETRY_UDP_PORT);
+
+    // 6. Setup Async Web Server, WebSocket & REST API
     ws.onEvent(onWsEvent);
     server.addHandler(&ws);
 
@@ -844,8 +1228,10 @@ void setup() {
         request->send(response);
     });
 
+    setupRestApi();
+
     server.begin();
-    Serial.println("[HTTP] Web server started on port 80.");
+    Serial.println("[HTTP] Web server & REST API started on port 80.");
 
     lastCmdMs = millis();
 
@@ -856,7 +1242,7 @@ void setup() {
     Serial.println("[ROBOT] Ready. Standing still, waiting for commands.");
     gaitCtrl.printStatus();
 
-    // 6. Launch FreeRTOS Tasks
+    // 7. Launch FreeRTOS Tasks
     xTaskCreatePinnedToCore(motionTask, "motionTask", 4096, NULL, 5, &hMotionTask, 1);
     xTaskCreatePinnedToCore(sensorTask, "sensorTask", 4096, NULL, 3, &hSensorTask, 1);
     xTaskCreatePinnedToCore(telemetryTask, "telemetryTask", 6144, NULL, 2, &hTelemetryTask, 0);
@@ -878,8 +1264,9 @@ void loop() {
     static unsigned long lastHeartbeatMs = 0;
     if (millis() - lastHeartbeatMs >= 1000) {
         lastHeartbeatMs = millis();
-        Serial.printf("[HEARTBEAT] Core %d | Heap: %u | WS: %u | MotionStack: %u | SnsStack: %u | TelemStack: %u\n",
+        Serial.printf("[HEARTBEAT] Core %d | Heap: %u | WS: %u | UDP: %s:%u | MotionStack: %u | SnsStack: %u | TelemStack: %u\n",
                       xPortGetCoreID(), ESP.getFreeHeap(), ws.count(),
+                      g_targetUdpIp.toString().c_str(), g_targetUdpPort,
                       hMotionTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hMotionTask) * 4) : 0,
                       hSensorTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hSensorTask) * 4) : 0,
                       hTelemetryTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hTelemetryTask) * 4) : 0);

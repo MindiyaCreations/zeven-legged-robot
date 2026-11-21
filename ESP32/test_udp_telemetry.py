@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""
+test_udp_telemetry.py  -  Real-time UDP Telemetry Receiver & REST Client
+For EN2533 Zeven ESP32-S3 Quadruped Robot
+
+Usage:
+    python test_udp_telemetry.py [ROBOT_IP] [PORT]
+Example:
+    python test_udp_telemetry.py 192.168.4.1 8888
+"""
+
+import sys
+import socket
+import struct
+import json
+import urllib.request
+
+# Packet Layout (61 bytes packed little-endian):
+#   magic:      uint8  (0xAA)
+#   type:       uint8  (0x01)
+#   angles[8]:  int16  (0.1 deg)
+#   grabDeg:    int16  (0.1 deg)
+#   grabState:  uint8  (0..6)
+#   irMask:     uint8  (bitmask)
+#   line_err:   int16  (0.1 mm)
+#   junction:   uint8  (0=NONE, 1=T, 2=LEFT, 3=RIGHT, 4=LOST)
+#   tofRaw[3]:  uint16 (mm)
+#   tofLpf[3]:  uint16 (mm)
+#   ax,ay,az:   int16  (mg)
+#   gx,gy,gz:   int16  (mdeg/s)
+#   pitch,roll: int16  (deg)
+#   colorId:    uint8  (0=Red, 1=Green, 2=Blue)
+#   colorRgb[3]:uint16 (raw)
+#   ctrlMode:   uint8  (0=STOP, 1=MANUAL, 2=LINE, 3=WALL_AUTO, 4=WALL_L, 5=WALL_R)
+PACKET_FMT = '<BB8hhBBhB3H3H3h3h2hB3HB'
+PACKET_SIZE = struct.calcsize(PACKET_FMT)
+
+JUNCTION_NAMES = ["NONE", "T_JUNCTION", "LEFT_TURN", "RIGHT_TURN", "LINE_LOST"]
+MODE_NAMES     = ["STOP", "MANUAL", "LINE_FOLLOW", "WALL_AUTO", "WALL_LEFT", "WALL_RIGHT"]
+COLOR_NAMES    = ["RED", "GREEN", "BLUE"]
+
+def fetch_rest_settings(robot_ip):
+    """Fetch all calibration settings via HTTP REST."""
+    try:
+        url = f"http://{robot_ip}/api/settings"
+        req = urllib.request.urlopen(url, timeout=2.0)
+        data = json.loads(req.read().decode('utf-8'))
+        print(f"\n[REST] Current Settings from http://{robot_ip}/api/settings:")
+        print(json.dumps(data, indent=2))
+    except Exception as e:
+        print(f"[REST] Failed to fetch settings: {e}")
+
+def main():
+    robot_ip = sys.argv[1] if len(sys.argv) > 1 else "0.0.0.0"
+    port     = int(sys.argv[2]) if len(sys.argv) > 2 else 8888
+
+    print(f"============================================================")
+    print(f"  EN2533 Zeven UDP Telemetry Receiver (Port {port})")
+    print(f"  Expected Packet Size: {PACKET_SIZE} bytes")
+    print(f"============================================================")
+
+    if robot_ip != "0.0.0.0":
+        fetch_rest_settings(robot_ip)
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("", port))
+    print(f"[UDP] Listening on 0.0.0.0:{port}...")
+
+    # If target robot IP given, send registration ping
+    if robot_ip != "0.0.0.0":
+        try:
+            sock.sendto(b"PING", (robot_ip, port))
+            print(f"[UDP] Sent registration PING to {robot_ip}:{port}")
+        except Exception as e:
+            print(f"[UDP] Ping error: {e}")
+
+    count = 0
+    while True:
+        try:
+            data, addr = sock.recvfrom(512)
+            if len(data) != PACKET_SIZE:
+                continue
+
+            fields = struct.unpack(PACKET_FMT, data)
+            magic, ptype = fields[0], fields[1]
+            if magic != 0xAA or ptype != 0x01:
+                continue
+
+            count += 1
+            angles    = [a / 10.0 for a in fields[2:10]]
+            grabDeg   = fields[10] / 10.0
+            grabState = fields[11]
+            irMask    = fields[12]
+            lineErr   = fields[13] / 10.0
+            junction  = fields[14]
+            tofRaw    = fields[15:18]
+            tofLpf    = fields[18:21]
+            ax, ay, az = fields[21:24]
+            gx, gy, gz = fields[24:27]
+            pitch, roll = fields[27:29]
+            colorId   = fields[29]
+            colorRgb  = fields[30:33]
+            ctrlMode  = fields[33]
+
+            j_str = JUNCTION_NAMES[junction] if junction < len(JUNCTION_NAMES) else str(junction)
+            m_str = MODE_NAMES[ctrlMode] if ctrlMode < len(MODE_NAMES) else str(ctrlMode)
+            c_str = COLOR_NAMES[colorId] if colorId < len(COLOR_NAMES) else "NONE"
+
+            # Print compact single-line telemetry update every 5 packets (~2 Hz)
+            if count % 5 == 0:
+                print(f"[{count:05d} from {addr[0]}] Mode: {m_str:<11} | "
+                      f"IR: 0x{irMask:02X} (Err: {lineErr:+5.1f}mm, Junc: {j_str:<10}) | "
+                      f"ToF(LPF): F:{tofLpf[0]:3d} L:{tofLpf[1]:3d} R:{tofLpf[2]:3d} mm | "
+                      f"IMU: P:{pitch:+3d}° R:{roll:+3d}° | "
+                      f"Grip: {grabDeg:4.1f}° (st:{grabState}) | Color: {c_str}")
+
+        except KeyboardInterrupt:
+            print("\nExiting telemetry receiver.")
+            break
+        except Exception as e:
+            print(f"Error receiving telemetry: {e}")
+            break
+
+if __name__ == '__main__':
+    main()
