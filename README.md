@@ -280,24 +280,6 @@ pio run -e esp32-s3 -t upload -t monitor
 ### 2. Standalone Dedicated Test Environments
 Specialized lightweight environments for quick testing without Wi-Fi/Web UI overhead:
 
-- **Pure Forward Motion Test (`test_forward`):**
-  Continuous forward locomotion using 2x speed Trot gait (400 ms cycle), 1.2x stride (60 mm), and interactive keyboard tuning:
-  ```bash
-  pio run -e test_forward -t upload -t monitor
-  ```
-
-- **Autonomous Wall Following Test (`test_wall_following`):**
-  Direct 50 Hz closed-loop wall following with 3x VL53L0X ToF sensors and front obstacle avoidance:
-  ```bash
-  pio run -e test_wall_following -t upload -t monitor
-  ```
-
-- **Color Sensor LED Diagnostic (`test_color_led`):**
-  Verifies WS2812B LEDs on GPIO 11 and GPIO 3:
-  ```bash
-  pio run -e test_color_led -t upload -t monitor
-  ```
-
 - **Full Hardware Diagnostic Suite (`hardware_test`):**
   Full component-by-component diagnostic (servos, IMU, ToFs, buzzer, ADCs):
   ```bash
