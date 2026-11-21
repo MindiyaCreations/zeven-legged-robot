@@ -285,6 +285,16 @@ public:
         Serial.println("[SETTINGS] Reset to Factory Defaults and saved to NVS.");
     }
 
+    void saveAll() {
+        saveGait();
+        saveLine();
+        saveWall();
+        saveToF();
+        saveGripper();
+        saveTrims();
+        Serial.println("[SETTINGS] All settings saved to NVS.");
+    }
+
 private:
     static float validateFloat(float val, float minVal, float maxVal, float fallback) {
         if (isnan(val) || isinf(val)) return fallback;

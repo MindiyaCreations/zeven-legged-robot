@@ -13,6 +13,7 @@
 #include "soc/rtc_cntl_reg.h"
 
 #include "config.h"
+#include "settings.h"
 #include "kinematics.h"
 #include "servo_ctrl.h"
 #include "sensors.h"
@@ -26,15 +27,6 @@ AsyncWebSocket    ws("/ws");
 
 ServoController   servos;
 GaitController    gaitCtrl;
-Preferences       prefs;
-
-inline void loadServoTrims() {
-    g_settings.loadTrims();
-}
-
-inline void saveServoTrims() {
-    g_settings.saveTrims();
-}
 
 // PID Line-Following Controller State
 struct PIDState {
@@ -82,7 +74,8 @@ enum class CmdType {
     ABORT_GRAB,
     STOP,
     READ_COLOR,
-    RESET_TRIMS
+    RESET_TRIMS,
+    APPLY_SETTINGS
 };
 
 struct RobotCommand {
@@ -90,10 +83,10 @@ struct RobotCommand {
     char text[16];
     struct {
         float kp, ki, kd;
-        float stride, turn_min, turn_max, ground, lift;
+        float stride, ground, lift;
         int cycle_ms;
         float speed;
-        bool has_kp, has_ki, has_kd, has_stride, has_turn_min, has_turn_max, has_ground, has_lift, has_cycle_ms, has_speed;
+        bool has_kp, has_ki, has_kd, has_stride, has_ground, has_lift, has_cycle_ms, has_speed;
     } params;
     struct {
         float values[8];
@@ -128,33 +121,77 @@ JointTargets currentTargets;
 LegInfo      currentLegInfo[4];
 
 // -----------------------------------------------------------------------------
-//  Line Sensor Centroid Calculation (Yahboom 8-ch tracking)
+//  Settings Sync Helper
 // -----------------------------------------------------------------------------
-void computeLineError() {
-    const uint8_t* readings = sensors_get_ir_vals();
-    // 8 sensor millimeter offsets relative to center: [-35, -25, -15, -5, +5, +15, +25, +35]
-    static const int16_t offsets[8] = {-35, -25, -15, -5, 5, 15, 25, 35};
+void applyAllSettings() {
+    pid.kp           = g_settings.line.kp;
+    pid.ki           = g_settings.line.ki;
+    pid.kd           = g_settings.line.kd;
+    pid.max_steering = g_settings.line.max_steer;
+    pid.speed        = g_settings.line.speed;
 
-    int16_t active_count = 0;
-    int16_t weighted_sum = 0;
+    groundDistance   = g_settings.gait.ground_height;
+    legLiftHeight    = g_settings.gait.lift_height;
+    gaitCtrl.setGroundDistance(groundDistance);
+    gaitCtrl.setStepHeight(legLiftHeight);
+    gaitCtrl.stepLength = g_settings.gait.stride;
+}
 
+void sendAllSettings(AsyncWebSocketClient* client = nullptr) {
+    JsonDocument doc;
+    doc["type"] = "settings";
+
+    JsonObject gait = doc["gait"].to<JsonObject>();
+    gait["ground"]   = g_settings.gait.ground_height;
+    gait["lift"]     = g_settings.gait.lift_height;
+    gait["stride"]   = g_settings.gait.stride;
+    gait["cycle_ms"] = gaitCtrl.cycleMs;
+    gait["speed"]    = pid.speed / DEFAULT_LINE_SPEED;
+
+    JsonObject line = doc["line"].to<JsonObject>();
+    line["kp"]        = g_settings.line.kp;
+    line["ki"]        = g_settings.line.ki;
+    line["kd"]        = g_settings.line.kd;
+    line["max_steer"] = g_settings.line.max_steer;
+    line["speed"]     = g_settings.line.speed;
+
+    JsonObject wall = doc["wall"].to<JsonObject>();
+    wall["kp"]        = g_settings.wall.kp;
+    wall["ki"]        = g_settings.wall.ki;
+    wall["kd"]        = g_settings.wall.kd;
+    wall["max_steer"] = g_settings.wall.max_steer;
+    wall["speed"]     = g_settings.wall.speed;
+
+    JsonObject tof = doc["tof"].to<JsonObject>();
+    tof["front_offset"] = g_settings.tof.front_offset_mm;
+    tof["left_offset"]  = g_settings.tof.left_offset_mm;
+    tof["right_offset"] = g_settings.tof.right_offset_mm;
+    tof["lpf_alpha"]    = g_settings.tof.lpf_alpha;
+
+    JsonObject gripper = doc["gripper"].to<JsonObject>();
+    gripper["home"]    = g_settings.gripper.home_angle;
+    gripper["grab"]    = g_settings.gripper.grab_angle;
+    gripper["release"] = g_settings.gripper.release_angle;
+
+    JsonArray trims = doc["trims"].to<JsonArray>();
     for (int i = 0; i < 8; i++) {
-        if (readings[i]) {
-            active_count++;
-            weighted_sum += offsets[i];
-        }
+        trims.add(g_settings.servo_trim[i]);
     }
 
-    if (active_count == 0) {
-        pid.on_line = false;
-        pid.error_mm = 0.0f;
-    } else {
-        pid.on_line = true;
-        // Pure integer centroid error with nearest-integer rounding
-        int16_t err_mm = (weighted_sum >= 0)
-            ? (int16_t)((weighted_sum + (active_count >> 1)) / active_count)
-            : (int16_t)((weighted_sum - (active_count >> 1)) / active_count);
-        pid.error_mm = (float)err_mm;
+    String out;
+    serializeJson(doc, out);
+
+    if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        if (client && client->status() == WS_CONNECTED && client->canSend()) {
+            client->text(out);
+        } else {
+            for (const auto& c : ws.getClients()) {
+                if (c && c->status() == WS_CONNECTED && c->canSend()) {
+                    c->text(out);
+                }
+            }
+        }
+        xSemaphoreGive(g_wsMutex);
     }
 }
 
@@ -201,20 +238,20 @@ void processCommand(const RobotCommand &cmd) {
             } else if (strcmp(cmd.text, "follow_wall_auto") == 0 || strcmp(cmd.text, "follow_wall") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_AUTO;
                 gaitCtrl.setGait(GAIT_TROT);
-                gaitCtrl.cycleMs = 400; // 2x speed Trot (400 ms cycle)
-                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f; // 1.2x stride distance (60 mm)
+                gaitCtrl.cycleMs = 400;
+                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_left") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_LEFT;
                 gaitCtrl.setGait(GAIT_TROT);
-                gaitCtrl.cycleMs = 400; // 2x speed Trot (400 ms cycle)
-                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f; // 1.2x stride distance (60 mm)
+                gaitCtrl.cycleMs = 400;
+                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_right") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_RIGHT;
                 gaitCtrl.setGait(GAIT_TROT);
-                gaitCtrl.cycleMs = 400; // 2x speed Trot (400 ms cycle)
-                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f; // 1.2x stride distance (60 mm)
+                gaitCtrl.cycleMs = 400;
+                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "trot") == 0) {
                 gaitCtrl.setGait(GAIT_TROT);
@@ -229,8 +266,6 @@ void processCommand(const RobotCommand &cmd) {
             if (cmd.params.has_ki) pid.ki = cmd.params.ki;
             if (cmd.params.has_kd) pid.kd = cmd.params.kd;
             if (cmd.params.has_stride) gaitCtrl.stepLength = cmd.params.stride;
-            if (cmd.params.has_turn_min) gaitCtrl.strideTurnMin = cmd.params.turn_min;
-            if (cmd.params.has_turn_max) gaitCtrl.strideTurnMax = cmd.params.turn_max;
             if (cmd.params.has_ground) {
                 groundDistance = cmd.params.ground;
                 gaitCtrl.setGroundDistance(groundDistance);
@@ -250,7 +285,7 @@ void processCommand(const RobotCommand &cmd) {
                 servos.servoTrim[i] = cmd.trims.values[i];
             }
             if (cmd.trims.save) {
-                saveServoTrims();
+                g_settings.saveTrims();
             }
             servos.write(currentTargets);
             lastCmdMs = millis();
@@ -305,23 +340,15 @@ void processCommand(const RobotCommand &cmd) {
             for (int i = 0; i < 8; i++) {
                 servos.servoTrim[i] = 0.0f;
             }
+            g_settings.saveTrims();
             gaitCtrl.standPose(currentTargets);
             servos.write(currentTargets);
-            {
-                char trimBuf[160];
-                snprintf(trimBuf, sizeof(trimBuf),
-                    "{\"type\":\"trims\",\"trims\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}"
-                );
-                if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                    for (const auto& client : ws.getClients()) {
-                        if (client && client->status() == WS_CONNECTED && client->canSend()) {
-                            client->text(trimBuf);
-                        }
-                    }
-                    xSemaphoreGive(g_wsMutex);
-                }
-            }
+            sendAllSettings();
             lastCmdMs = millis();
+            break;
+
+        case CmdType::APPLY_SETTINGS:
+            applyAllSettings();
             break;
     }
 }
@@ -332,46 +359,43 @@ void processCommand(const RobotCommand &cmd) {
 // -----------------------------------------------------------------------------
 void motionTask(void* pvParameters) {
     TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(CONTROL_LOOP_MS); // 20 ms = 50 Hz matching servo PWM period
+    const TickType_t xFrequency = pdMS_TO_TICKS(CONTROL_LOOP_MS); // 20 ms = 50 Hz
 
     for (;;) {
         vTaskDelayUntil(&xLastWakeTime, xFrequency);
 
-        // 1. Process all queued commands from Web UI & Serial
+        // 1. Process queued commands
         RobotCommand cmd;
         while (xQueueReceive(g_cmdQueue, &cmd, 0) == pdTRUE) {
             processCommand(cmd);
         }
 
-        // 2. Closed-Loop Autonomous Steering (Line & Wall Following)
+        // 2. Closed-Loop Autonomous Steering
         if (currentMode == ControlMode::LINE_FOLLOW) {
             float err;
             portENTER_CRITICAL(&g_telemMux);
             err = g_telemMailbox.lineError;
             portEXIT_CRITICAL(&g_telemMux);
 
-            float steering = pid.kp * err;
-            gaitCtrl.steerTarget  = fmaxf(-1.0f, fminf(1.0f, steering));
+            float steering = g_settings.line.kp * err;
+            float maxSteer = g_settings.line.max_steer;
+            gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steering));
             gaitCtrl.strideTarget = 1.0f;
             gaitCtrl.liftTarget   = 1.0f;
         } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO ||
                    currentMode == ControlMode::WALL_FOLLOW_LEFT ||
                    currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
             portENTER_CRITICAL(&g_telemMux);
-            uint16_t dF = g_telemMailbox.snapshot.tofMm[0]; // Front ToF
-            uint16_t dL = g_telemMailbox.snapshot.tofMm[1]; // Left ToF
-            uint16_t dR = g_telemMailbox.snapshot.tofMm[2]; // Right ToF
+            uint16_t dF = g_telemMailbox.snapshot.tof.front_lpf_mm;
+            uint16_t dL = g_telemMailbox.snapshot.tof.left_lpf_mm;
+            uint16_t dR = g_telemMailbox.snapshot.tof.right_lpf_mm;
             portEXIT_CRITICAL(&g_telemMux);
 
-            // Wall Following Parameters:
-            // Sensor reading < 10 mm indicates out-of-range (distance > max range, open area)
-            // Sensor reading > 16 cm (160 mm) is strictly considered OPEN AREA as specified
             constexpr uint16_t WALL_OPEN_THRESH_MM = 160;
-            constexpr float    WALL_TARGET_DIST_MM = 110.0f; // Ideal distance to wall (11 cm)
-            constexpr uint16_t FRONT_OBSTACLE_MM   = 100;    // Front collision avoidance threshold (10 cm)
-            constexpr float    WALL_KP             = 0.015f; // Steering gain
+            constexpr float    WALL_TARGET_DIST_MM = 110.0f;
+            constexpr uint16_t FRONT_OBSTACLE_MM   = 100;
+            const float        WALL_KP             = g_settings.wall.kp;
 
-            // Wall is present only if valid reading between 10 mm and 160 mm
             auto isWall = [](uint16_t d) {
                 return (d >= 10 && d <= WALL_OPEN_THRESH_MM);
             };
@@ -384,53 +408,41 @@ void motionTask(void* pvParameters) {
             float stride = 1.0f;
 
             if (frontObstacle) {
-                // Priority 1: Front collision avoidance
                 if (currentMode == ControlMode::WALL_FOLLOW_LEFT || (leftHasWall && !rightHasWall)) {
-                    // Following left wall -> turn right around corner
                     steer = 1.0f;
                 } else if (currentMode == ControlMode::WALL_FOLLOW_RIGHT || (!leftHasWall && rightHasWall)) {
-                    // Following right wall -> turn left around corner
                     steer = -1.0f;
                 } else {
-                    // Dead end: steer towards side with more space
                     steer = (dL > dR) ? -1.0f : 1.0f;
                 }
-                stride = 0.5f; // Slow down during avoidance turn
+                stride = 0.5f;
             } else {
-                // Priority 2: Wall following
                 if (currentMode == ControlMode::WALL_FOLLOW_LEFT ||
                    (currentMode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && !rightHasWall)) {
                     if (leftHasWall) {
                         float err = (float)dL - WALL_TARGET_DIST_MM;
-                        // dL < target (too close to left) -> steer right (+steer)
-                        // dL > target (too far from left)  -> steer left  (-steer)
                         steer = -err * WALL_KP;
                     } else {
-                        // Open area on left (>16cm) -> gently curve left to round corner
                         steer = -0.3f;
                     }
                 } else if (currentMode == ControlMode::WALL_FOLLOW_RIGHT ||
                           (currentMode == ControlMode::WALL_FOLLOW_AUTO && rightHasWall && !leftHasWall)) {
                     if (rightHasWall) {
                         float err = (float)dR - WALL_TARGET_DIST_MM;
-                        // dR < target (too close to right) -> steer left  (-steer)
-                        // dR > target (too far from right)  -> steer right (+steer)
                         steer = err * WALL_KP;
                     } else {
-                        // Open area on right (>16cm) -> gently curve right to round corner
                         steer = 0.3f;
                     }
                 } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && rightHasWall) {
-                    // Corridor: center between left and right walls
                     float err = (float)dL - (float)dR;
                     steer = -err * (WALL_KP * 0.75f);
                 } else {
-                    // Open area on both sides (>16cm) -> maintain straight heading
                     steer = 0.0f;
                 }
             }
 
-            gaitCtrl.steerTarget  = fmaxf(-1.0f, fminf(1.0f, steer));
+            float maxSteer = g_settings.wall.max_steer;
+            gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steer));
             gaitCtrl.strideTarget = stride;
             gaitCtrl.liftTarget   = 1.0f;
         } else if (currentMode == ControlMode::STOP) {
@@ -439,11 +451,11 @@ void motionTask(void* pvParameters) {
             }
         }
 
-        // 4. Update kinematics & drive hardware servos (LEDC PWM)
+        // 3. Update kinematics & drive hardware servos
         gaitCtrl.update(CONTROL_LOOP_MS, currentTargets, currentLegInfo);
         servos.write(currentTargets);
 
-        // 6. Update shared telemetry mailbox with latest joint angles
+        // 4. Update shared mailbox
         portENTER_CRITICAL(&g_telemMux);
         for (int i = 0; i < 8; i++) {
             g_telemMailbox.angles[i] = servos.lastDeg(i);
@@ -465,11 +477,12 @@ void sensorTask(void* pvParameters) {
     for (;;) {
         vTaskDelayUntil(&xLastWakeTime, xFrequency);
 
-        // 1. Read I2C sensors & compute line error
+        // 1. Read I2C sensors (Yahboom tracker, 3x ToF, BMI160 IMU)
         sensors_read();
-        computeLineError();
+        pid.on_line  = sensors.line.on_line;
+        pid.error_mm = (float)sensors.line.error_mm;
 
-        // 2. Handle on-demand color sensor read if requested
+        // 2. On-demand color sensor read
         if (flag_readColor) {
             flag_readColor = false;
             uint8_t c = sensors_read_color();
@@ -486,25 +499,31 @@ void sensorTask(void* pvParameters) {
 }
 
 // -----------------------------------------------------------------------------
-//  Compact Binary Telemetry Packet (43 bytes, little-endian, zero heap overhead)
+//  Compact Binary Telemetry Packet (61 bytes, zero heap overhead)
 // -----------------------------------------------------------------------------
 struct __attribute__((packed)) BinaryTelemetryPacket {
-    uint8_t  magic;         // 0xAA (1 byte)
-    uint8_t  type;          // 0x01 = telemetry (1 byte)
-    int16_t  angles[8];     // 0.1 deg precision (-1800..+1800) -> 16 bytes
-    int16_t  grabDeg;       // 0.1 deg precision                -> 2 bytes
-    uint8_t  grabState;     // 0..6                             -> 1 byte
-    uint8_t  irMask;        // 8-bit tracking sensor mask       -> 1 byte
-    uint16_t tofMm[3];      // 0..65535 mm                      -> 6 bytes
-    int16_t  ax, ay, az;    // mg (-2000..+2000)                -> 6 bytes
-    int16_t  gx, gy, gz;    // mdeg/s                           -> 6 bytes
-    uint8_t  colorId;       // 0=Red, 1=Green, 2=Blue           -> 1 byte
-    int16_t  line_err;      // 0.1 mm precision                 -> 2 bytes
+    uint8_t  magic;             // 0xAA (1 byte)
+    uint8_t  type;              // 0x01 = telemetry (1 byte)
+    int16_t  angles[8];         // 0.1 deg precision (-1800..+1800) -> 16 bytes
+    int16_t  grabDeg;           // 0.1 deg precision                -> 2 bytes
+    uint8_t  grabState;         // 0..6                             -> 1 byte
+    uint8_t  irMask;            // 8-bit tracking sensor mask       -> 1 byte
+    int16_t  line_err;          // 0.1 mm precision                 -> 2 bytes
+    uint8_t  junction;          // 0..4 (JunctionType enum)         -> 1 byte
+    uint16_t tofRawMm[3];       // Front, Left, Right raw mm        -> 6 bytes
+    uint16_t tofLpfMm[3];       // Front, Left, Right LPF mm        -> 6 bytes
+    int16_t  ax, ay, az;        // mg (-2000..+2000)                -> 6 bytes
+    int16_t  gx, gy, gz;        // mdeg/s                           -> 6 bytes
+    int16_t  pitch_deg;         // deg (-180..+180)                 -> 2 bytes
+    int16_t  roll_deg;          // deg (-180..+180)                 -> 2 bytes
+    uint8_t  colorId;           // 0=Red, 1=Green, 2=Blue           -> 1 byte
+    uint16_t colorRgb[3];       // R, G, B raw intensities          -> 6 bytes
+    uint8_t  ctrlMode;          // ControlMode enum                 -> 1 byte
 };
 
 // -----------------------------------------------------------------------------
 //  TASK 3: telemetryTask (Core 0, Priority 2)
-//  Asynchronous 10 Hz Compact Binary WebSocket Telemetry Broadcast (43 bytes)
+//  Asynchronous 10 Hz Compact Binary WebSocket Telemetry Broadcast (61 bytes)
 // -----------------------------------------------------------------------------
 void telemetryTask(void* pvParameters) {
     TickType_t xLastWakeTime = xTaskGetTickCount();
@@ -528,27 +547,41 @@ void telemetryTask(void* pvParameters) {
         for (int i = 0; i < 8; i++) {
             pkt.angles[i] = (int16_t)roundf(snap.angles[i] * 10.0f);
         }
-        pkt.grabDeg   = (int16_t)roundf(snap.grabDeg * 10.0f);
-        pkt.grabState = (uint8_t)snap.grabState;
-        pkt.irMask    = snap.snapshot.irMask;
-        for (int i = 0; i < 3; i++) {
-            pkt.tofMm[i] = snap.snapshot.tofMm[i];
-        }
-        pkt.ax = snap.snapshot.ax;
-        pkt.ay = snap.snapshot.ay;
-        pkt.az = snap.snapshot.az;
-        pkt.gx = snap.snapshot.gx;
-        pkt.gy = snap.snapshot.gy;
-        pkt.gz = snap.snapshot.gz;
-        pkt.colorId = snap.snapshot.colorId;
-        pkt.line_err = (int16_t)roundf(snap.lineError * 10.0f);
+        pkt.grabDeg     = (int16_t)roundf(snap.grabDeg * 10.0f);
+        pkt.grabState   = (uint8_t)snap.grabState;
+        pkt.irMask      = snap.snapshot.line.raw_mask;
+        pkt.line_err    = (int16_t)roundf(snap.lineError * 10.0f);
+        pkt.junction    = (uint8_t)snap.snapshot.line.junction;
 
-        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+        pkt.tofRawMm[0] = snap.snapshot.tof.front_raw_mm;
+        pkt.tofRawMm[1] = snap.snapshot.tof.left_raw_mm;
+        pkt.tofRawMm[2] = snap.snapshot.tof.right_raw_mm;
+
+        pkt.tofLpfMm[0] = snap.snapshot.tof.front_lpf_mm;
+        pkt.tofLpfMm[1] = snap.snapshot.tof.left_lpf_mm;
+        pkt.tofLpfMm[2] = snap.snapshot.tof.right_lpf_mm;
+
+        pkt.ax          = snap.snapshot.imu.ax;
+        pkt.ay          = snap.snapshot.imu.ay;
+        pkt.az          = snap.snapshot.imu.az;
+        pkt.gx          = snap.snapshot.imu.gx;
+        pkt.gy          = snap.snapshot.imu.gy;
+        pkt.gz          = snap.snapshot.imu.gz;
+
+        pkt.pitch_deg   = snap.snapshot.imu.pitch_deg;
+        pkt.roll_deg    = snap.snapshot.imu.roll_deg;
+
+        pkt.colorId     = snap.snapshot.color.color_id;
+        pkt.colorRgb[0] = snap.snapshot.color.r;
+        pkt.colorRgb[1] = snap.snapshot.color.g;
+        pkt.colorRgb[2] = snap.snapshot.color.b;
+
+        pkt.ctrlMode    = (uint8_t)currentMode;
+
+        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
             for (const auto& client : ws.getClients()) {
                 if (client && client->status() == WS_CONNECTED && client->canSend()) {
-                    if (client->client() && client->client()->canSend()) {
-                        client->binary((uint8_t*)&pkt, sizeof(pkt));
-                    }
+                    client->binary((uint8_t*)&pkt, sizeof(pkt));
                 }
             }
             xSemaphoreGive(g_wsMutex);
@@ -575,18 +608,9 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             rcmd.type = CmdType::U_TURN;
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
-        else if (strcmp(cmd, "params") == 0) {
-            rcmd.type = CmdType::PARAMS;
-            if (!doc["kp"].isNull())       { rcmd.params.kp = doc["kp"]; rcmd.params.has_kp = true; }
-            if (!doc["ki"].isNull())       { rcmd.params.ki = doc["ki"]; rcmd.params.has_ki = true; }
-            if (!doc["kd"].isNull())       { rcmd.params.kd = doc["kd"]; rcmd.params.has_kd = true; }
-            if (!doc["stride"].isNull())   { rcmd.params.stride = constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX); rcmd.params.has_stride = true; }
-            if (!doc["turn_min"].isNull()) { rcmd.params.turn_min = constrain((float)doc["turn_min"], TURN_STRIDE_MIN, TURN_STRIDE_MAX); rcmd.params.has_turn_min = true; }
-            if (!doc["turn_max"].isNull()) { rcmd.params.turn_max = constrain((float)doc["turn_max"], TURN_STRIDE_MIN, TURN_STRIDE_MAX); rcmd.params.has_turn_max = true; }
-            if (!doc["ground"].isNull())   { rcmd.params.ground = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX); rcmd.params.has_ground = true; }
-            if (!doc["lift"].isNull())     { rcmd.params.lift = constrain((float)doc["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX); rcmd.params.has_lift = true; }
-            if (!doc["cycle_ms"].isNull()) { rcmd.params.cycle_ms = constrain((int)doc["cycle_ms"], 250, 4000); rcmd.params.has_cycle_ms = true; }
-            if (!doc["speed"].isNull())    { rcmd.params.speed = (float)doc["speed"]; rcmd.params.has_speed = true; }
+        else if (strcmp(cmd, "action") == 0) {
+            rcmd.type = CmdType::ACTION;
+            strncpy(rcmd.text, doc["action"] | "stop", sizeof(rcmd.text) - 1);
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
         else if (strcmp(cmd, "mode") == 0) {
@@ -594,14 +618,80 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             strncpy(rcmd.text, doc["mode"] | "", sizeof(rcmd.text) - 1);
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
-        else if (strcmp(cmd, "read_color") == 0) {
-            rcmd.type = CmdType::READ_COLOR;
+        else if (strcmp(cmd, "params") == 0) {
+            rcmd.type = CmdType::PARAMS;
+            if (!doc["kp"].isNull())       { rcmd.params.kp = doc["kp"]; rcmd.params.has_kp = true; }
+            if (!doc["ki"].isNull())       { rcmd.params.ki = doc["ki"]; rcmd.params.has_ki = true; }
+            if (!doc["kd"].isNull())       { rcmd.params.kd = doc["kd"]; rcmd.params.has_kd = true; }
+            if (!doc["stride"].isNull())   { rcmd.params.stride = constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX); rcmd.params.has_stride = true; }
+            if (!doc["ground"].isNull())   { rcmd.params.ground = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX); rcmd.params.has_ground = true; }
+            if (!doc["lift"].isNull())     { rcmd.params.lift = constrain((float)doc["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX); rcmd.params.has_lift = true; }
+            if (!doc["cycle_ms"].isNull()) { rcmd.params.cycle_ms = constrain((int)doc["cycle_ms"], 240, 4000); rcmd.params.has_cycle_ms = true; }
+            if (!doc["speed"].isNull())    { rcmd.params.speed = (float)doc["speed"]; rcmd.params.has_speed = true; }
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
-        else if (strcmp(cmd, "action") == 0) {
-            rcmd.type = CmdType::ACTION;
-            strncpy(rcmd.text, doc["action"] | "stop", sizeof(rcmd.text) - 1);
+        else if (strcmp(cmd, "get_settings") == 0) {
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "save_all") == 0) {
+            g_settings.saveAll();
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "reload_all") == 0) {
+            g_settings.loadAll();
+            rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "factory_reset") == 0) {
+            g_settings.resetToFactory();
+            rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "set_gait") == 0) {
+            if (!doc["ground"].isNull()) g_settings.gait.ground_height = constrain((float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
+            if (!doc["lift"].isNull())   g_settings.gait.lift_height   = constrain((float)doc["lift"], LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX);
+            if (!doc["stride"].isNull()) g_settings.gait.stride        = constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX);
+            if (doc["save"] | false) g_settings.saveGait();
+            rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "set_line_pid") == 0) {
+            if (!doc["kp"].isNull())        g_settings.line.kp        = doc["kp"];
+            if (!doc["ki"].isNull())        g_settings.line.ki        = doc["ki"];
+            if (!doc["kd"].isNull())        g_settings.line.kd        = doc["kd"];
+            if (!doc["max_steer"].isNull()) g_settings.line.max_steer = doc["max_steer"];
+            if (doc["save"] | false) g_settings.saveLine();
+            rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "set_wall_pid") == 0) {
+            if (!doc["kp"].isNull())        g_settings.wall.kp        = doc["kp"];
+            if (!doc["ki"].isNull())        g_settings.wall.ki        = doc["ki"];
+            if (!doc["kd"].isNull())        g_settings.wall.kd        = doc["kd"];
+            if (!doc["max_steer"].isNull()) g_settings.wall.max_steer = doc["max_steer"];
+            if (doc["save"] | false) g_settings.saveWall();
+            rcmd.type = CmdType::APPLY_SETTINGS;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "set_tof_cal") == 0) {
+            if (!doc["front_offset"].isNull()) g_settings.tof.front_offset_mm = constrain((int16_t)doc["front_offset"], (int16_t)-300, (int16_t)300);
+            if (!doc["left_offset"].isNull())  g_settings.tof.left_offset_mm  = constrain((int16_t)doc["left_offset"], (int16_t)-300, (int16_t)300);
+            if (!doc["right_offset"].isNull()) g_settings.tof.right_offset_mm = constrain((int16_t)doc["right_offset"], (int16_t)-300, (int16_t)300);
+            if (!doc["lpf_alpha"].isNull())    g_settings.tof.lpf_alpha       = constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
+            if (doc["save"] | false) g_settings.saveToF();
+            sendAllSettings();
+        }
+        else if (strcmp(cmd, "set_gripper_cal") == 0) {
+            if (!doc["home"].isNull())    g_settings.gripper.home_angle    = constrain((float)doc["home"], 0.0f, 180.0f);
+            if (!doc["grab"].isNull())    g_settings.gripper.grab_angle    = constrain((float)doc["grab"], 0.0f, 180.0f);
+            if (!doc["release"].isNull()) g_settings.gripper.release_angle = constrain((float)doc["release"], 0.0f, 180.0f);
+            if (doc["save"] | false) g_settings.saveGripper();
+            sendAllSettings();
         }
         else if (strcmp(cmd, "trims") == 0) {
             JsonArray arr = doc["trims"].as<JsonArray>();
@@ -615,20 +705,7 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             }
         }
         else if (strcmp(cmd, "get_trims") == 0) {
-            char trimBuf[160];
-            snprintf(trimBuf, sizeof(trimBuf),
-                "{\"type\":\"trims\",\"trims\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]}",
-                servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
-                servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
-            );
-            if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                for (const auto& client : ws.getClients()) {
-                    if (client && client->status() == WS_CONNECTED && client->canSend()) {
-                        client->text(trimBuf);
-                    }
-                }
-                xSemaphoreGive(g_wsMutex);
-            }
+            sendAllSettings();
         }
         else if (strcmp(cmd, "grab") == 0) {
             rcmd.type = CmdType::GRAB;
@@ -646,6 +723,10 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             rcmd.type = CmdType::STOP;
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
+        else if (strcmp(cmd, "read_color") == 0) {
+            rcmd.type = CmdType::READ_COLOR;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
         else if (strcmp(cmd, "reset_trims") == 0) {
             rcmd.type = CmdType::RESET_TRIMS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -659,20 +740,7 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
         Serial.printf("[WS] Client #%u connected from %s (Heap: %u)\n",
                       client->id(), client->remoteIP().toString().c_str(), ESP.getFreeHeap());
         lastCmdMs = millis();
-
-        // Send current trims to client upon connecting
-        char trimBuf[160];
-        snprintf(trimBuf, sizeof(trimBuf),
-            "{\"type\":\"trims\",\"trims\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]}",
-            servos.servoTrim[0], servos.servoTrim[1], servos.servoTrim[2], servos.servoTrim[3],
-            servos.servoTrim[4], servos.servoTrim[5], servos.servoTrim[6], servos.servoTrim[7]
-        );
-        if (client && client->status() == WS_CONNECTED && client->canSend()) {
-            if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                client->text(trimBuf);
-                xSemaphoreGive(g_wsMutex);
-            }
-        }
+        sendAllSettings(client);
     } else if (type == WS_EVT_DISCONNECT) {
         Serial.printf("[WS] Client #%u disconnected\n", client->id());
     } else if (type == WS_EVT_DATA) {
@@ -690,16 +758,14 @@ void setup() {
     Serial.println("  EN2533 Zeven ESP32-S3 Quadruped Initializing");
     Serial.println("==============================================");
 
-    // Check previous reset reason
     esp_reset_reason_t rstReason = esp_reset_reason();
     Serial.printf("[SYSTEM] Boot reset code: %d\n", rstReason);
     if (rstReason == ESP_RST_BROWNOUT) {
-        Serial.println("[ALERT] Previous reset was caused by BROWNOUT! (Servo current surge pulled down 5V/3.3V rail)");
+        Serial.println("[ALERT] Previous reset was caused by BROWNOUT!");
     } else if (rstReason == ESP_RST_PANIC) {
-        Serial.println("[ALERT] Previous reset was caused by SOFTWARE PANIC / EXCEPTION!");
+        Serial.println("[ALERT] Previous reset was caused by SOFTWARE PANIC!");
     }
 
-    // Disable the sensitive software brownout detector on ESP32-S3
     WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
 
     // Startup buzzer beeps on GPIO 38
@@ -717,22 +783,26 @@ void setup() {
     g_cmdQueue = xQueueCreate(16, sizeof(RobotCommand));
     memset(&g_telemMailbox, 0, sizeof(g_telemMailbox));
 
-    // 1. Initialize Direct ESP32-S3 PWM Servos
+    // 1. Load NVS Flash Settings & Apply to System
+    Serial.println("[INIT] Loading NVS Settings from Flash...");
+    g_settings.loadAll();
+    applyAllSettings();
+
+    // 2. Initialize Direct ESP32-S3 PWM Servos
     Serial.println("[INIT] Initializing Direct ESP32-S3 Hardware PWM Servos (LEDC & MCPWM)...");
     servos.begin();
-    loadServoTrims();
 
-    // Neutral position (90 deg) first, then slowly raise body to stand
+    // Set neutral position (90 deg) first
     for (uint8_t ch = 0; ch < 8; ch++) {
         servos.writeAngle(ch, 90.0f);
     }
     delay(400);
 
-    // 2. Initialize Sensors (Dual I2C, 3x ToF, BMI160, Color)
+    // 3. Initialize Sensors (Dual I2C, 3x ToF, BMI160, Color)
     Serial.println("[INIT] Initializing sensors (Dual I2C + GPIO)...");
     sensors_begin();
 
-    // Stand up sequence (smoothly raises body from HIGHT_LOW to target ground distance)
+    // Stand up sequence
     gaitCtrl.setGroundDistance(groundDistance);
     for (int h = (int)HIGHT_LOW; h <= (int)groundDistance; h++) {
         gaitCtrl.bodyHeightNow = (float)h;
@@ -742,7 +812,6 @@ void setup() {
     }
     gaitCtrl.bodyHeightNow = groundDistance;
     delay(300);
-
 
     // 4. Setup Wi-Fi
     Serial.printf("[WIFI] Connecting to %s...\n", WIFI_SSID);
@@ -759,7 +828,6 @@ void setup() {
     if (WiFi.status() == WL_CONNECTED) {
         Serial.printf("\n[WIFI] Connected! IP: %s\n", WiFi.localIP().toString().c_str());
     } else {
-        // Fallback to Access Point mode so website is always accessible
         Serial.println("\n[WIFI] Connection failed. Starting AP: Zeven_ESP32_Robot");
         WiFi.mode(WIFI_AP);
         WiFi.softAP("Zeven_ESP32_Robot", "12345678");
@@ -781,21 +849,16 @@ void setup() {
 
     lastCmdMs = millis();
 
-    // Start robot standing in neutral ready pose – DO NOT move until commanded
+    // Start robot standing in neutral ready pose
     currentMode = ControlMode::STOP;
     gaitCtrl.setGait(GAIT_CREEP);
     gaitCtrl.stop();
-    Serial.println("[ROBOT] Ready. Standing still, waiting for user commands from Web UI or Serial.");
+    Serial.println("[ROBOT] Ready. Standing still, waiting for commands.");
     gaitCtrl.printStatus();
 
-    // 6. Launch Dedicated FreeRTOS Multi-Core Tasks
-    // motionTask: Core 1, Priority 5 (High Priority Real-Time Motion Control - 50 Hz)
+    // 6. Launch FreeRTOS Tasks
     xTaskCreatePinnedToCore(motionTask, "motionTask", 4096, NULL, 5, &hMotionTask, 1);
-
-    // sensorTask: Core 1, Priority 3 (Medium Priority I2C Sensor Acquisition - 50 Hz)
     xTaskCreatePinnedToCore(sensorTask, "sensorTask", 4096, NULL, 3, &hSensorTask, 1);
-
-    // telemetryTask: Core 0, Priority 2 (Low Priority JSON Serialization & WebSocket Tx - 10 Hz)
     xTaskCreatePinnedToCore(telemetryTask, "telemetryTask", 6144, NULL, 2, &hTelemetryTask, 0);
 
     Serial.println("[SYSTEM] FreeRTOS Multi-Core Tasks Launched Successfully.");
