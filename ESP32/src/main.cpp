@@ -38,11 +38,11 @@ inline void saveServoTrims() {
 
 // PID Line-Following Controller State
 struct PIDState {
-    float kp           = PID_KP_DEFAULT;
-    float ki           = PID_KI_DEFAULT;
-    float kd           = PID_KD_DEFAULT;
-    float max_steering = PID_MAX_STEERING_DEF;
-    float speed        = PID_SPEED_DEFAULT;
+    float kp           = DEFAULT_LINE_KP;
+    float ki           = DEFAULT_LINE_KI;
+    float kd           = DEFAULT_LINE_KD;
+    float max_steering = DEFAULT_LINE_STEER;
+    float speed        = DEFAULT_LINE_SPEED;
 
     float integral     = 0.0f;
     float last_error   = 0.0f;
@@ -67,8 +67,8 @@ ControlMode currentMode = ControlMode::STOP;
 JoyInput    joyInput;
 
 // Robot distance/height controls
-float groundDistance = GROUND_DISTANCE_DEFAULT;
-float legLiftHeight  = LIFT_HEIGHT_DEFAULT;
+float groundDistance = DEFAULT_GROUND_HEIGHT;
+float legLiftHeight  = DEFAULT_LIFT_HEIGHT;
 unsigned long lastCmdMs = 0;
 
 // Command Types for FreeRTOS Queue
@@ -248,7 +248,7 @@ void processCommand(const RobotCommand &cmd) {
             }
             if (cmd.params.has_cycle_ms) gaitCtrl.cycleMs = cmd.params.cycle_ms;
             if (cmd.params.has_speed) {
-                pid.speed = cmd.params.speed * PID_SPEED_DEFAULT;
+                pid.speed = cmd.params.speed * DEFAULT_LINE_SPEED;
             }
             break;
 
@@ -339,7 +339,7 @@ void processCommand(const RobotCommand &cmd) {
 // -----------------------------------------------------------------------------
 void motionTask(void* pvParameters) {
     TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(TICK_MS); // 20 ms = 50 Hz matching servo PWM period
+    const TickType_t xFrequency = pdMS_TO_TICKS(CONTROL_LOOP_MS); // 20 ms = 50 Hz matching servo PWM period
 
     for (;;) {
         vTaskDelayUntil(&xLastWakeTime, xFrequency);
@@ -462,7 +462,7 @@ void motionTask(void* pvParameters) {
         }
 
         // 5. Update kinematics & drive hardware servos (LEDC PWM)
-        gaitCtrl.update(TICK_MS, currentTargets, currentLegInfo);
+        gaitCtrl.update(CONTROL_LOOP_MS, currentTargets, currentLegInfo);
         servos.write(currentTargets);
 
         // 6. Update shared telemetry mailbox with latest joint angles

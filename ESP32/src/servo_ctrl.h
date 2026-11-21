@@ -16,12 +16,7 @@
 #include "settings.h"
 #include "kinematics.h"
 
-#if __has_include(<driver/mcpwm.h>)
 #include <driver/mcpwm.h>
-#define HAVE_MCPWM 1
-#else
-#define HAVE_MCPWM 0
-#endif
 
 #ifndef ESP_ARDUINO_VERSION_VAL
 #define ESP_ARDUINO_VERSION_VAL(major, minor, patch) ((major << 16) | (minor << 8) | (patch))
@@ -34,45 +29,13 @@ constexpr uint32_t SERVO_PERIOD_US     = 20000; // 20,000 µs = 50 Hz
 inline uint32_t angleToUs(float deg) {
     if (isnan(deg)) deg = 90.0f;
     deg = constrain(deg, 0.0f, 180.0f);
-    return SERVO_MIN_US + (uint32_t)((deg / 180.0f) * (SERVO_MAX_US - SERVO_MIN_US));
+    return SERVO_MIN_US + (uint32_t)((deg * (float)(SERVO_MAX_US - SERVO_MIN_US) / 180.0f) + 0.5f);
 }
 
-// Convert pulse width in microseconds to LEDC 14-bit duty count
+// Convert pulse width in microseconds to LEDC 14-bit duty count (pure 32-bit arithmetic with rounding)
 inline uint32_t usToDuty(uint32_t us) {
-    return (uint32_t)(((uint64_t)us * ((1UL << SERVO_LEDC_RES_BITS) - 1)) / SERVO_PERIOD_US);
+    return (uint32_t)(((us * ((1UL << SERVO_LEDC_RES_BITS) - 1)) + (SERVO_PERIOD_US >> 1)) / SERVO_PERIOD_US);
 }
-
-#if !HAVE_MCPWM
-// Fallback soft-timer PWM if MCPWM headers are absent
-static volatile uint32_t _soft_us_gripper = SERVO_MID_US;
-static volatile uint32_t _soft_us_extra   = SERVO_MID_US;
-static esp_timer_handle_t _soft_timer     = NULL;
-
-static void IRAM_ATTR _soft_pwm_callback(void* arg) {
-    digitalWrite(GRAB_SERVO_PIN, HIGH);
-    digitalWrite(EXTRA_SERVO_PIN, HIGH);
-    uint32_t us_g = _soft_us_gripper;
-    uint32_t us_e = _soft_us_extra;
-    uint32_t min_us = (us_g < us_e) ? us_g : us_e;
-    uint32_t max_us = (us_g > us_e) ? us_g : us_e;
-    delayMicroseconds(min_us);
-    if (us_g <= us_e) digitalWrite(GRAB_SERVO_PIN, LOW);
-    else              digitalWrite(EXTRA_SERVO_PIN, LOW);
-    delayMicroseconds(max_us - min_us);
-    digitalWrite(GRAB_SERVO_PIN, LOW);
-    digitalWrite(EXTRA_SERVO_PIN, LOW);
-}
-
-static inline void _initSoftPwm() {
-    pinMode(GRAB_SERVO_PIN, OUTPUT);
-    pinMode(EXTRA_SERVO_PIN, OUTPUT);
-    esp_timer_create_args_t timer_args = {};
-    timer_args.callback = &_soft_pwm_callback;
-    timer_args.name = "soft_servo_pwm";
-    esp_timer_create(&timer_args, &_soft_timer);
-    esp_timer_start_periodic(_soft_timer, SERVO_PERIOD_US);
-}
-#endif
 
 class ServoController {
 public:
@@ -94,8 +57,7 @@ public:
             _lastUs[i] = SERVO_MID_US;
         }
 
-        Serial.println("[SERVOS] Initializing Gripper (GPIO 4) & Aux Servo (GPIO 41)...");
-#if HAVE_MCPWM
+        Serial.println("[SERVOS] Initializing Gripper (GPIO 4) & Aux Servo (GPIO 41) via MCPWM...");
         mcpwm_gpio_init(MCPWM_UNIT_0, MCPWM0A, GRAB_SERVO_PIN);
         mcpwm_gpio_init(MCPWM_UNIT_0, MCPWM0B, EXTRA_SERVO_PIN);
         mcpwm_config_t mcpwm_cfg = {};
@@ -105,9 +67,7 @@ public:
         mcpwm_cfg.counter_mode = MCPWM_UP_COUNTER;
         mcpwm_cfg.duty_mode = MCPWM_DUTY_MODE_0;
         mcpwm_init(MCPWM_UNIT_0, MCPWM_TIMER_0, &mcpwm_cfg);
-#else
-        _initSoftPwm();
-#endif
+
         _lastUs[CH_GRAB] = SERVO_MID_US;
         _lastUs[9]       = SERVO_MID_US;
 
@@ -151,18 +111,10 @@ public:
 #endif
         }
         else if (channel == CH_GRAB) {
-#if HAVE_MCPWM
             mcpwm_set_duty_in_us(MCPWM_UNIT_0, MCPWM_TIMER_0, MCPWM_OPR_A, us);
-#else
-            _soft_us_gripper = us;
-#endif
         }
         else if (channel == 9) {
-#if HAVE_MCPWM
             mcpwm_set_duty_in_us(MCPWM_UNIT_0, MCPWM_TIMER_0, MCPWM_OPR_B, us);
-#else
-            _soft_us_extra = us;
-#endif
         }
     }
 

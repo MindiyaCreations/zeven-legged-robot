@@ -58,7 +58,6 @@ struct LineSnapshot {
     JunctionType junction     = JunctionType::NONE; // T, Left, Right, None, Line Lost
     uint8_t      active_count = 0;       // Total number of sensors detecting line
 };
-using LineSensorData = LineSnapshot; // Alias
 
 // ── 3× VL53L0X ToF Distance Data (Medium I2C0, ~30-33 Hz) ────────────────────
 struct ToFSnapshot {
@@ -104,7 +103,6 @@ struct ToFSnapshot {
         return 0xFFFF;
     }
 };
-using ToFData = ToFSnapshot; // Alias
 
 // ── Bosch BMI160 6-Axis IMU Data (Fast I2C0, e.g. 50-100 Hz) ─────────────────
 struct IMUSnapshot {
@@ -115,7 +113,6 @@ struct IMUSnapshot {
     int16_t  pitch_deg    = 0;        // Pitch angle in integer degrees (-180..+180)
     int16_t  roll_deg     = 0;        // Roll angle in integer degrees  (-180..+180)
 };
-using IMUData = IMUSnapshot; // Alias
 
 // ── Optical Dual Reflective Color Sensor Data (Slow / On-Demand) ─────────────
 struct ColorSnapshot {
@@ -124,7 +121,6 @@ struct ColorSnapshot {
     uint16_t r = 0, g = 0, b = 0;    // Raw reflected optical intensities
     bool     measured     = false;
 };
-using ColorSensorData = ColorSnapshot; // Alias
 
 // ── Transitional Composite for Legacy Mailbox (Unbundled in Module 5) ────────
 struct SensorSnapshot {
@@ -158,10 +154,10 @@ constexpr uint8_t BMI160_CMD_GYR_MODE_NORMAL = 0x15;
 // =============================================================================
 class SensorManager {
 public:
-    LineSensorData  line;
-    ToFData         tof;
-    IMUData         imu;
-    ColorSensorData color;
+    LineSnapshot  line;
+    ToFSnapshot   tof;
+    IMUSnapshot   imu;
+    ColorSnapshot color;
 
     /**
      * Initialize all hardware buses and sensors.
@@ -219,7 +215,7 @@ public:
      * Pure integer processing.
      */
     uint8_t readColor() {
-        const uint8_t rgb[3][3] = {
+        static constexpr uint8_t rgb[3][3] = {
             {255, 0, 0}, // Red
             {0, 255, 0}, // Green
             {0, 0, 255}  // Blue
@@ -309,7 +305,7 @@ private:
             line.raw_mask = Wire1.read();
 
             // Fixed millimeter offsets of the 8 sensors relative to center (-35mm to +35mm)
-            const int16_t weights[8] = {-35, -25, -15, -5, 5, 15, 25, 35};
+            static constexpr int16_t weights[8] = {-35, -25, -15, -5, 5, 15, 25, 35};
             int16_t weighted_sum = 0;
             uint8_t left_wing    = 0; // Sensors 0, 1, 2
             uint8_t center       = 0; // Sensors 3, 4
@@ -363,79 +359,41 @@ private:
     }
 
     // ── 2. ToF Distances Acquisition (I2C0 with NVS Offsets & Integer LPF) ──
+    void updateSingleToF(uint8_t idx, Adafruit_VL53L0X &sensor, bool ok, int16_t offset,
+                         uint16_t &raw_mm, uint16_t &corr_mm, uint16_t &lpf_mm, int32_t alpha_pct) {
+        if (!ok || !sensor.isRangeComplete()) return;
+
+        uint16_t r = sensor.readRangeResult();
+        if (r >= 10 && r < 8190) {
+            raw_mm = r;
+            int32_t corr = (int32_t)r + offset;
+            corr_mm = (corr > 0) ? (uint16_t)corr : 0;
+
+            int32_t target = (int32_t)corr_mm;
+            if (_tofLpf[idx] < 0) {
+                _tofLpf[idx] = target; // Instant latch on first valid reading
+            } else {
+                _tofLpf[idx] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[idx] + 50) / 100;
+            }
+            lpf_mm = (uint16_t)_tofLpf[idx];
+        } else {
+            raw_mm  = 0xFFFF;
+            corr_mm = 0xFFFF;
+            lpf_mm  = 0xFFFF;
+            _tofLpf[idx] = -1; // Reset filter state on open space
+        }
+    }
+
     void readToF() {
-        // Integer alpha percentage [1..100] for EMA filter: (alpha * target + (100 - alpha) * prev + 50) / 100
         const int32_t alpha_pct = constrain((int32_t)(g_settings.tof.lpf_alpha * 100.0f + 0.5f), 1, 100);
         tof.timestamp_ms = millis();
 
-        // Front ToF
-        if (tof.front_ok && _tofSensors[0].isRangeComplete()) {
-            uint16_t r = _tofSensors[0].readRangeResult();
-            if (r >= 10 && r < 8190) {
-                tof.front_raw_mm = r;
-                int32_t corr = (int32_t)r + g_settings.tof.front_offset_mm;
-                tof.front_mm = (corr > 0) ? (uint16_t)corr : 0;
-
-                int32_t target = (int32_t)tof.front_mm;
-                if (_tofLpf[0] < 0) {
-                    _tofLpf[0] = target; // Instant latch on first valid reading
-                } else {
-                    _tofLpf[0] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[0] + 50) / 100;
-                }
-                tof.front_lpf_mm = (uint16_t)_tofLpf[0];
-            } else {
-                tof.front_raw_mm = 0xFFFF;
-                tof.front_mm     = 0xFFFF;
-                tof.front_lpf_mm = 0xFFFF;
-                _tofLpf[0]       = -1; // Reset filter state on open space
-            }
-        }
-
-        // Left ToF
-        if (tof.left_ok && _tofSensors[1].isRangeComplete()) {
-            uint16_t r = _tofSensors[1].readRangeResult();
-            if (r >= 10 && r < 8190) {
-                tof.left_raw_mm = r;
-                int32_t corr = (int32_t)r + g_settings.tof.left_offset_mm;
-                tof.left_mm = (corr > 0) ? (uint16_t)corr : 0;
-
-                int32_t target = (int32_t)tof.left_mm;
-                if (_tofLpf[1] < 0) {
-                    _tofLpf[1] = target;
-                } else {
-                    _tofLpf[1] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[1] + 50) / 100;
-                }
-                tof.left_lpf_mm = (uint16_t)_tofLpf[1];
-            } else {
-                tof.left_raw_mm = 0xFFFF;
-                tof.left_mm     = 0xFFFF;
-                tof.left_lpf_mm = 0xFFFF;
-                _tofLpf[1]      = -1;
-            }
-        }
-
-        // Right ToF
-        if (tof.right_ok && _tofSensors[2].isRangeComplete()) {
-            uint16_t r = _tofSensors[2].readRangeResult();
-            if (r >= 10 && r < 8190) {
-                tof.right_raw_mm = r;
-                int32_t corr = (int32_t)r + g_settings.tof.right_offset_mm;
-                tof.right_mm = (corr > 0) ? (uint16_t)corr : 0;
-
-                int32_t target = (int32_t)tof.right_mm;
-                if (_tofLpf[2] < 0) {
-                    _tofLpf[2] = target;
-                } else {
-                    _tofLpf[2] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[2] + 50) / 100;
-                }
-                tof.right_lpf_mm = (uint16_t)_tofLpf[2];
-            } else {
-                tof.right_raw_mm = 0xFFFF;
-                tof.right_mm     = 0xFFFF;
-                tof.right_lpf_mm = 0xFFFF;
-                _tofLpf[2]       = -1;
-            }
-        }
+        updateSingleToF(0, _tofSensors[0], tof.front_ok, g_settings.tof.front_offset_mm,
+                        tof.front_raw_mm, tof.front_mm, tof.front_lpf_mm, alpha_pct);
+        updateSingleToF(1, _tofSensors[1], tof.left_ok,  g_settings.tof.left_offset_mm,
+                        tof.left_raw_mm,  tof.left_mm,  tof.left_lpf_mm,  alpha_pct);
+        updateSingleToF(2, _tofSensors[2], tof.right_ok, g_settings.tof.right_offset_mm,
+                        tof.right_raw_mm, tof.right_mm, tof.right_lpf_mm, alpha_pct);
     }
 
     // ── 3. IMU Acquisition (I2C0, Pure Integer Math) ────────────────────────

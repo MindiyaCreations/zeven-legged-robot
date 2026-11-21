@@ -18,6 +18,8 @@
 // =============================================================================
 constexpr uint32_t CONTROL_LOOP_HZ      = 50;                     // 50 Hz control rate
 constexpr uint32_t CONTROL_LOOP_US      = 1000000 / CONTROL_LOOP_HZ; // 20,000 µs (20 ms)
+constexpr uint32_t CONTROL_LOOP_MS      = 1000 / CONTROL_LOOP_HZ;    // 20 ms
+constexpr uint32_t TICK_MS              = CONTROL_LOOP_MS;           // Period in ms
 constexpr uint32_t TELEMETRY_HZ         = 10;                     // 10 Hz telemetry push
 constexpr uint32_t TELEMETRY_MS         = 1000 / TELEMETRY_HZ;    // 100 ms
 constexpr uint32_t CMD_TIMEOUT_MS       = 500;                    // Failsafe stop timeout
@@ -48,7 +50,6 @@ constexpr uint8_t EXTRA_SERVO_PIN = 41;  // Channel 9: Auxiliary Servo
 
 // PWM Timing Specification (50 Hz RC Servos)
 constexpr uint32_t SERVO_PWM_FREQ = 50;   // 50 Hz
-constexpr uint32_t SERVO_FREQ     = SERVO_PWM_FREQ; // Compatibility alias
 constexpr uint32_t SERVO_MIN_US   = 500;  // 0 deg full CCW
 constexpr uint32_t SERVO_MID_US   = 1500; // 90 deg neutral
 constexpr uint32_t SERVO_MAX_US   = 2500; // 180 deg full CW
@@ -96,7 +97,6 @@ constexpr uint8_t TOFL_ADDR      = 0x31; // Left ToF remapped address
 constexpr uint8_t PIN_TOFR_XSHUT = 14;   // Right ToF XSHUT pin
 constexpr uint8_t TOFR_ADDR      = 0x30; // Right ToF remapped address
 constexpr float   DEFAULT_TOF_LPF_ALPHA = 0.40f; // Low-pass filter factor (0.05=max smooth, 1.0=raw)
-constexpr float   TOF_LPF_ALPHA         = DEFAULT_TOF_LPF_ALPHA; // Compatibility alias
 
 // ----------------- I2C Bus 1 (Line Tracker) -------------------------
 constexpr uint8_t I2C1_SDA = 16;
@@ -137,18 +137,5 @@ constexpr float DEFAULT_WALL_KI       = 0.0000f;
 constexpr float DEFAULT_WALL_KD       = 0.0020f;
 constexpr float DEFAULT_WALL_STEER    = 0.5000f;
 constexpr float DEFAULT_WALL_SPEED    = 0.20f;
-
-// -----------------------------------------------------------------------------
-//  Compatibility Aliases for Un-migrated Modules
-// -----------------------------------------------------------------------------
-constexpr float GROUND_DISTANCE_DEFAULT = DEFAULT_GROUND_HEIGHT;
-constexpr float LIFT_HEIGHT_DEFAULT     = DEFAULT_LIFT_HEIGHT;
-constexpr float STRIDE_DEFAULT          = DEFAULT_STRIDE;
-constexpr float PID_KP_DEFAULT          = DEFAULT_LINE_KP;
-constexpr float PID_KI_DEFAULT          = DEFAULT_LINE_KI;
-constexpr float PID_KD_DEFAULT          = DEFAULT_LINE_KD;
-constexpr float PID_MAX_STEERING_DEF    = DEFAULT_LINE_STEER;
-constexpr float PID_SPEED_DEFAULT       = DEFAULT_LINE_SPEED;
-constexpr uint32_t TICK_MS              = CONTROL_LOOP_US / 1000;
 
 
