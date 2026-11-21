@@ -1,18 +1,20 @@
 #pragma once
 // =============================================================================
-//  servo_ctrl.h  –  Direct ESP32-S3 GPIO Servo Controller (LEDC + MCPWM)
+//  servo_ctrl.h – Direct ESP32-S3 Hardware PWM Servo Controller
 //  Robot: EN2533 Zeven Quadruped
 //
 //  Hardware Allocation:
-//    • 8 Leg Servos:  Direct ESP32-S3 LEDC PWM (50 Hz, 14-bit resolution)
-//                     PINS: {6, 5, 7, 17, 2, 1, 48, 47}
+//    • 8 Leg Servos:  ESP32-S3 LEDC PWM (50 Hz, 14-bit resolution)
+//                     Pins: {6, 5, 7, 17, 2, 1, 48, 47}
 //    • Gripper Servo: Direct GPIO 4  via MCPWM Unit 0 / Timer 0 / OPR_A
 //    • Extra Aux:     Direct GPIO 41 via MCPWM Unit 0 / Timer 0 / OPR_B
 // =============================================================================
-#include "config.h"
-#include "kinematics.h"
+
 #include <Arduino.h>
 #include <cmath>
+#include "config.h"
+#include "settings.h"
+#include "kinematics.h"
 
 #if __has_include(<driver/mcpwm.h>)
 #include <driver/mcpwm.h>
@@ -28,19 +30,22 @@
 constexpr uint32_t SERVO_LEDC_RES_BITS = 14;
 constexpr uint32_t SERVO_PERIOD_US     = 20000; // 20,000 µs = 50 Hz
 
+// Convert angle in degrees [0..180] to pulse width in microseconds [SERVO_MIN_US..SERVO_MAX_US]
 inline uint32_t angleToUs(float deg) {
     if (isnan(deg)) deg = 90.0f;
     deg = constrain(deg, 0.0f, 180.0f);
     return SERVO_MIN_US + (uint32_t)((deg / 180.0f) * (SERVO_MAX_US - SERVO_MIN_US));
 }
 
+// Convert pulse width in microseconds to LEDC 14-bit duty count
 inline uint32_t usToDuty(uint32_t us) {
     return (uint32_t)(((uint64_t)us * ((1UL << SERVO_LEDC_RES_BITS) - 1)) / SERVO_PERIOD_US);
 }
 
 #if !HAVE_MCPWM
-static volatile uint32_t _soft_us_gripper = 1500;
-static volatile uint32_t _soft_us_extra   = 1500;
+// Fallback soft-timer PWM if MCPWM headers are absent
+static volatile uint32_t _soft_us_gripper = SERVO_MID_US;
+static volatile uint32_t _soft_us_extra   = SERVO_MID_US;
 static esp_timer_handle_t _soft_timer     = NULL;
 
 static void IRAM_ATTR _soft_pwm_callback(void* arg) {
@@ -52,7 +57,7 @@ static void IRAM_ATTR _soft_pwm_callback(void* arg) {
     uint32_t max_us = (us_g > us_e) ? us_g : us_e;
     delayMicroseconds(min_us);
     if (us_g <= us_e) digitalWrite(GRAB_SERVO_PIN, LOW);
-    else digitalWrite(EXTRA_SERVO_PIN, LOW);
+    else              digitalWrite(EXTRA_SERVO_PIN, LOW);
     delayMicroseconds(max_us - min_us);
     digitalWrite(GRAB_SERVO_PIN, LOW);
     digitalWrite(EXTRA_SERVO_PIN, LOW);
@@ -61,44 +66,40 @@ static void IRAM_ATTR _soft_pwm_callback(void* arg) {
 static inline void _initSoftPwm() {
     pinMode(GRAB_SERVO_PIN, OUTPUT);
     pinMode(EXTRA_SERVO_PIN, OUTPUT);
-    esp_timer_create_args_t timer_args;
-    memset(&timer_args, 0, sizeof(timer_args));
+    esp_timer_create_args_t timer_args = {};
     timer_args.callback = &_soft_pwm_callback;
     timer_args.name = "soft_servo_pwm";
     esp_timer_create(&timer_args, &_soft_timer);
-    esp_timer_start_periodic(_soft_timer, 20000);
+    esp_timer_start_periodic(_soft_timer, SERVO_PERIOD_US);
 }
 #endif
 
 class ServoController {
 public:
-    // Per-servo trim in degrees (-15..+15 deg, added to final servo angle)
-    float servoTrim[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    // Per-servo angular trim offsets in degrees (-15.0° .. +15.0°)
+    float servoTrim[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
     /**
-     * Initialize 8 LEDC PWM channels for legs + MCPWM for Gripper & Extra.
+     * Initialize hardware PWM channels on the ESP32-S3.
      */
-    bool begin(uint8_t addr = 0) {
-        (void)addr; // Kept for API compatibility
-
+    bool begin() {
         Serial.println("[SERVOS] Initializing 8 LEDC PWM channels (50 Hz, 14-bit) for legs...");
         for (int i = 0; i < 8; i++) {
 #if defined(ESP_ARDUINO_VERSION) && (ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0))
-            ledcAttach(SERVO_PIN[i], SERVO_FREQ, SERVO_LEDC_RES_BITS);
+            ledcAttach(SERVO_PIN[i], SERVO_PWM_FREQ, SERVO_LEDC_RES_BITS);
 #else
-            ledcSetup(i, SERVO_FREQ, SERVO_LEDC_RES_BITS);
+            ledcSetup(i, SERVO_PWM_FREQ, SERVO_LEDC_RES_BITS);
             ledcAttachPin(SERVO_PIN[i], i);
 #endif
             _lastUs[i] = SERVO_MID_US;
         }
 
-        Serial.println("[SERVOS] Initializing Gripper (GPIO 4) & Extra Servo (GPIO 41)...");
+        Serial.println("[SERVOS] Initializing Gripper (GPIO 4) & Aux Servo (GPIO 41)...");
 #if HAVE_MCPWM
         mcpwm_gpio_init(MCPWM_UNIT_0, MCPWM0A, GRAB_SERVO_PIN);
         mcpwm_gpio_init(MCPWM_UNIT_0, MCPWM0B, EXTRA_SERVO_PIN);
-        mcpwm_config_t mcpwm_cfg;
-        memset(&mcpwm_cfg, 0, sizeof(mcpwm_cfg));
-        mcpwm_cfg.frequency = 50;
+        mcpwm_config_t mcpwm_cfg = {};
+        mcpwm_cfg.frequency = SERVO_PWM_FREQ;
         mcpwm_cfg.cmpr_a = 0;
         mcpwm_cfg.cmpr_b = 0;
         mcpwm_cfg.counter_mode = MCPWM_UP_COUNTER;
@@ -112,14 +113,51 @@ public:
 
         _connected = true;
 
-        // Move to neutral 90 deg standing pose immediately
+        // Load persisted calibration trims from NVS
+        loadTrims();
+
+        // Immediately command neutral standing pose (90 deg)
         standPose();
-        Serial.println("[OK] Direct ESP32-S3 Hardware PWM Servos initialized successfully.");
+        Serial.println("[OK] Direct ESP32-S3 Hardware Servos initialized.");
         return true;
     }
 
     /**
-     * Set pulse width in microseconds directly.
+     * Load servo trims from NVS Flash (namespace: "trims").
+     */
+    void loadTrims() {
+        Preferences prefs;
+        prefs.begin("trims", true);
+        for (int i = 0; i < 8; i++) {
+            char key[8];
+            snprintf(key, sizeof(key), "t%d", i);
+            float t = prefs.getFloat(key, 0.0f);
+            if (isnan(t)) t = 0.0f;
+            servoTrim[i] = constrain(t, -15.0f, 15.0f);
+        }
+        prefs.end();
+        Serial.printf("[TRIMS] Loaded: [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f]\n",
+                      servoTrim[0], servoTrim[1], servoTrim[2], servoTrim[3],
+                      servoTrim[4], servoTrim[5], servoTrim[6], servoTrim[7]);
+    }
+
+    /**
+     * Save current servo trims permanently to NVS Flash.
+     */
+    void saveTrims() {
+        Preferences prefs;
+        prefs.begin("trims", false);
+        for (int i = 0; i < 8; i++) {
+            char key[8];
+            snprintf(key, sizeof(key), "t%d", i);
+            prefs.putFloat(key, servoTrim[i]);
+        }
+        prefs.end();
+        Serial.println("[TRIMS] Saved to NVS flash successfully.");
+    }
+
+    /**
+     * Write single servo pulse width in microseconds directly.
      */
     void writeMicroseconds(uint8_t channel, uint32_t us) {
         if (channel >= 10) return;
@@ -151,7 +189,7 @@ public:
     }
 
     /**
-     * Write single servo angle in absolute degrees (0..180, 90 = neutral mid).
+     * Write single servo angle in absolute degrees [0.0° .. 180.0°] (90° = neutral).
      */
     void writeAngle(uint8_t channel, float angleDeg) {
         if (channel > 9) return;
@@ -165,7 +203,7 @@ public:
     }
 
     /**
-     * Write all 8 leg joint angles plus ball grab servo (CH_GRAB / ch 8).
+     * Write all 8 leg joint angles plus ball grab mechanism servo.
      */
     void write(const JointTargets &targets) {
         for (int i = 0; i < 8; i++) {
@@ -174,7 +212,9 @@ public:
         writeAngle(CH_GRAB, targets.angle[CH_GRAB]);
     }
 
-    /** Move all servos to neutral standing position (90 deg). */
+    /**
+     * Move all servos to neutral standing position (90 deg).
+     */
     void standPose() {
         for (int i = 0; i < 8; i++) {
             writeAngle(i, 90.0f);
@@ -182,19 +222,22 @@ public:
         writeAngle(CH_GRAB, GRAB_HOME_ANGLE);
     }
 
-    /** Return last commanded µs for joint i (for diagnostics). */
+    /**
+     * Query last commanded pulse in microseconds.
+     */
     uint32_t lastUs(int i) const {
         return (i >= 0 && i < 10) ? _lastUs[i] : SERVO_MID_US;
     }
 
-    /** Return last commanded angle in degrees (0..180 deg) for joint i. */
+    /**
+     * Query last commanded angle in degrees.
+     */
     float lastDeg(int i) const {
         if (i < 0 || i > 9) return 90.0f;
         float us = (float)_lastUs[i];
         return (us - (float)SERVO_MIN_US) * 180.0f / (float)(SERVO_MAX_US - SERVO_MIN_US);
     }
 
-    /** Returns true since servos are directly attached to ESP32-S3 GPIO. */
     bool isConnected() const { return _connected; }
 
 private:

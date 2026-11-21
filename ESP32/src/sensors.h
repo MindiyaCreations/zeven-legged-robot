@@ -1,16 +1,20 @@
 #pragma once
 // =============================================================================
-//  sensors.h  –  All Sensor Reads for EN2533 Zeven Quadruped (ESP32-S3)
+//  sensors.h – Modular Dual-I2C & Optical Sensor Manager for EN2533 Zeven
+//  Target: ESP32-S3 (Dual-Core Xtensa LX7)
 //
 //  Hardware Allocation:
-//    • I2C0 (Wire  - SDA 8, SCL 18):  Bosch BMI160 IMU (0x68) +
-//                                     3× VL53L0X ToF Sensors:
-//                                       - Front: No XSHUT -> Remapped to 0x32
-//                                       - Left:  XSHUT 14 -> Remapped to 0x31
-//                                       - Right: XSHUT 13 -> Remapped to 0x30
-//    • I2C1 (Wire1 - SDA 16, SCL 15): Yahboom 8-ch IR Line Sensor (0x12, reg 0x30)
-//    • Dual Color Sensors:            Col1 (LDR 9, WS2812B 11)
-//                                     Col2 (LDR 10, WS2812B 12)
+//    • I2C0 (Wire  - SDA 8, SCL 18 @ 400kHz):
+//        - Bosch BMI160 6-Axis IMU (0x68)
+//        - 3× VL53L0X Laser ToF Sensors:
+//            Front: Remapped to 0x32 (No XSHUT)
+//            Left:  Remapped to 0x31 (XSHUT GPIO 13)
+//            Right: Remapped to 0x30 (XSHUT GPIO 14)
+//    • I2C1 (Wire1 - SDA 16, SCL 15 @ 400kHz):
+//        - Yahboom 8-Channel IR Line Tracker (0x12, Reg 0x30)
+//    • Dual Color Sensors (Active Reflective):
+//        - Col1: LDR (GPIO 9, ADC1) + WS2812B (GPIO 11)
+//        - Col2: LDR (GPIO 10, ADC1) + WS2812B (GPIO 3)
 // =============================================================================
 
 #include <Arduino.h>
@@ -19,10 +23,128 @@
 #include <FastLED.h>
 #include <cmath>
 #include "config.h"
+#include "settings.h"
 
-// ---------------------------------------------------------------------------
-//  BMI160 Register Definitions (Lightweight Direct I2C Driver)
-// ---------------------------------------------------------------------------
+// =============================================================================
+//  1. Independent Modular Sensor Snapshots (Decoupled update rates)
+// =============================================================================
+
+// ── Line Tracking Junction Classification ───────────────────────────────────
+enum class JunctionType : uint8_t {
+    NONE       = 0, // Normal continuous line (tracking straight or gentle curve)
+    T_JUNCTION = 1, // T-Junction or Cross (both left & right wings active)
+    LEFT_TURN  = 2, // 90° Left Turn / Left branch (left wing active, right clear)
+    RIGHT_TURN = 3, // 90° Right Turn / Right branch (right wing active, left clear)
+    LINE_LOST  = 4  // No line detected (all sensors 0)
+};
+
+inline const char* junctionToString(JunctionType j) {
+    switch (j) {
+        case JunctionType::T_JUNCTION: return "T_JUNCTION";
+        case JunctionType::LEFT_TURN:  return "LEFT_TURN";
+        case JunctionType::RIGHT_TURN: return "RIGHT_TURN";
+        case JunctionType::LINE_LOST:  return "LINE_LOST";
+        default:                       return "NONE";
+    }
+}
+
+// ── Line Tracking Sensor Data (Fast I2C1, e.g. 50-100 Hz, Pure Integers) ─────
+struct LineSnapshot {
+    uint32_t     timestamp_ms = 0;
+    uint8_t      raw_mask     = 0;       // 8-bit sensor bitmask (1 = line detected)
+    uint8_t      vals[8]      = {};      // Binary 0 or 1 per sensor (pure integer)
+    int16_t      error_mm     = 0;       // Centroid offset in whole mm (-35mm to +35mm)
+    bool         on_line      = false;   // True if at least one sensor detects the line
+    JunctionType junction     = JunctionType::NONE; // T, Left, Right, None, Line Lost
+    uint8_t      active_count = 0;       // Total number of sensors detecting line
+};
+using LineSensorData = LineSnapshot; // Alias
+
+// ── 3× VL53L0X ToF Distance Data (Medium I2C0, ~30-33 Hz) ────────────────────
+struct ToFSnapshot {
+    uint32_t timestamp_ms = 0;
+
+    // 1. Raw uncorrected hardware readings (mm)
+    uint16_t front_raw_mm = 0xFFFF;  // 0xFFFF = out-of-range / open corridor
+    uint16_t left_raw_mm  = 0xFFFF;
+    uint16_t right_raw_mm = 0xFFFF;
+
+    // 2. Offset-corrected distances: corr = raw + offset (mm)
+    uint16_t front_mm     = 0xFFFF;
+    uint16_t left_mm      = 0xFFFF;
+    uint16_t right_mm     = 0xFFFF;
+
+    // 3. Calibrated & Low-Pass Filtered distances (mm)
+    uint16_t front_lpf_mm = 0xFFFF;  // Offset-corrected + LPF filtered
+    uint16_t left_lpf_mm  = 0xFFFF;
+    uint16_t right_lpf_mm = 0xFFFF;
+
+    bool     front_ok     = false;
+    bool     left_ok      = false;
+    bool     right_ok     = false;
+
+    uint16_t get(int index) const {
+        if (index == 0) return front_mm;
+        if (index == 1) return left_mm;
+        if (index == 2) return right_mm;
+        return 0xFFFF;
+    }
+
+    uint16_t getLpf(int index) const {
+        if (index == 0) return front_lpf_mm;
+        if (index == 1) return left_lpf_mm;
+        if (index == 2) return right_lpf_mm;
+        return 0xFFFF;
+    }
+
+    uint16_t getRaw(int index) const {
+        if (index == 0) return front_raw_mm;
+        if (index == 1) return left_raw_mm;
+        if (index == 2) return right_raw_mm;
+        return 0xFFFF;
+    }
+};
+using ToFData = ToFSnapshot; // Alias
+
+// ── Bosch BMI160 6-Axis IMU Data (Fast I2C0, e.g. 50-100 Hz) ─────────────────
+struct IMUSnapshot {
+    uint32_t timestamp_ms = 0;
+    bool     ok           = false;
+    int16_t  ax = 0, ay = 0, az = 0; // Accelerometer in milli-g (1000 = 1g)
+    int16_t  gx = 0, gy = 0, gz = 0; // Gyroscope in milli-deg/s
+    int16_t  pitch_deg    = 0;        // Pitch angle in integer degrees (-180..+180)
+    int16_t  roll_deg     = 0;        // Roll angle in integer degrees  (-180..+180)
+};
+using IMUData = IMUSnapshot; // Alias
+
+// ── Optical Dual Reflective Color Sensor Data (Slow / On-Demand) ─────────────
+struct ColorSnapshot {
+    uint32_t timestamp_ms = 0;
+    uint8_t  color_id     = 0;       // 0=Red, 1=Green, 2=Blue
+    uint16_t r = 0, g = 0, b = 0;    // Raw reflected optical intensities
+    bool     measured     = false;
+};
+using ColorSensorData = ColorSnapshot; // Alias
+
+// ── Transitional Composite for Legacy Mailbox (Unbundled in Module 5) ────────
+struct SensorSnapshot {
+    LineSnapshot  line;
+    ToFSnapshot   tof;
+    IMUSnapshot   imu;
+    ColorSnapshot color;
+
+    // Legacy flat fields
+    uint8_t  irMask;
+    uint8_t  irVals[8];
+    uint16_t tofMm[3];
+    int16_t  ax, ay, az, gx, gy, gz;
+    uint8_t  colorId;
+    uint16_t cr, cg, cb;
+};
+
+// =============================================================================
+//  2. BMI160 Direct Lightweight Register Definitions
+// =============================================================================
 constexpr uint8_t BMI160_REG_CHIPID          = 0x00;
 constexpr uint8_t BMI160_REG_DATA_0          = 0x0C;
 constexpr uint8_t BMI160_REG_ACC_RANGE       = 0x41;
@@ -31,196 +153,299 @@ constexpr uint8_t BMI160_REG_CMD             = 0x7E;
 constexpr uint8_t BMI160_CMD_ACC_MODE_NORMAL = 0x11;
 constexpr uint8_t BMI160_CMD_GYR_MODE_NORMAL = 0x15;
 
-// ---------------------------------------------------------------------------
-//  Internal Sensor State
-// ---------------------------------------------------------------------------
-namespace _sns {
-    // Yahboom IR line tracker (I2C1: 0x12, reg 0x30)
-    inline uint8_t irRawByte       = 0;
-    inline float   irVals[8]       = {};   // 0.0 = no line, 1.0 = line
+// =============================================================================
+//  3. Sensor Manager Class
+// =============================================================================
+class SensorManager {
+public:
+    LineSensorData  line;
+    ToFData         tof;
+    IMUData         imu;
+    ColorSensorData color;
 
-    // 3× VL53L0X ToF (0 = Front, 1 = Left, 2 = Right)
-    inline Adafruit_VL53L0X tofSensor[3];
-    inline uint16_t         tofMm[3]   = {0xFFFF, 0xFFFF, 0xFFFF};
-    inline bool             tofOk[3]   = {false, false, false};
+    /**
+     * Initialize all hardware buses and sensors.
+     */
+    bool begin() {
+        Serial.println("\n[SENSORS] Initializing Dual I2C Buses & Peripherals...");
 
-    // Bosch BMI160 IMU (I2C0: 0x68 / 0x69)
-    inline uint8_t bmi160_addr = BMI160_ADDR;
-    inline bool    imuOk       = false;
-    inline int16_t ax=0, ay=0, az=0; // milli-g (1000 = 1g)
-    inline int16_t gx=0, gy=0, gz=0; // milli-deg/s (1000 = 1 deg/s)
+        // 1. I2C0 (Wire: SDA 8, SCL 18 @ 400kHz) for BMI160 & ToF array
+        Wire.begin(I2C0_SDA, I2C0_SCL);
+        Wire.setClock(400000);
+        Wire.setTimeOut(25);
 
-    // FastLED Dual Color Sensors
-    inline CRGB     ledsCol1[1];
-    inline CRGB     ledsCol2[1];
-    inline uint8_t  detectedColor = 0;  // 0=Red, 1=Green, 2=Blue
-    inline uint16_t avgR = 0, avgG = 0, avgB = 0;
-    inline bool     colorMeasured = false;
-}
+        // 2. I2C1 (Wire1: SDA 16, SCL 15 @ 400kHz) for Yahboom line tracker
+        Wire1.begin(I2C1_SDA, I2C1_SCL);
+        Wire1.setClock(400000);
+        Wire1.setTimeOut(25);
 
-// ---------------------------------------------------------------------------
-//  BMI160 Helper Functions
-// ---------------------------------------------------------------------------
-inline bool _initBMI160() {
-    using namespace _sns;
-    // Check address 0x68, then 0x69
-    bmi160_addr = 0x68;
-    Wire.beginTransmission(bmi160_addr);
-    Wire.write(BMI160_REG_CHIPID);
-    if (Wire.endTransmission() != 0 || Wire.requestFrom(bmi160_addr, (uint8_t)1) != 1) {
-        bmi160_addr = 0x69;
-        Wire.beginTransmission(bmi160_addr);
-        Wire.write(BMI160_REG_CHIPID);
-        if (Wire.endTransmission() != 0 || Wire.requestFrom(bmi160_addr, (uint8_t)1) != 1) {
-            Serial.println("[WARN] BMI160 IMU not responding at 0x68 or 0x69 on I2C0!");
-            imuOk = false;
-            return false;
+        // 3. Initialize BMI160 IMU
+        initIMU();
+
+        // 4. Initialize 3× VL53L0X ToF Sensors with step-up readdressing
+        initToF();
+
+        // 5. Initialize Color Sensor ADCs and WS2812B LEDs
+        pinMode(PIN_COL1_LDR, INPUT);
+        pinMode(PIN_COL2_LDR, INPUT);
+        analogReadResolution(12);
+
+        FastLED.addLeds<WS2812B, PIN_COL1_WS2812, GRB>(_ledCol1, 1);
+        FastLED.addLeds<WS2812B, PIN_COL2_WS2812, GRB>(_ledCol2, 1);
+        FastLED.clear(true);
+
+        Serial.println("[OK] Sensor Manager initialized successfully.");
+        return true;
+    }
+
+    void update() {
+        updateLine();
+        updateToF();
+        updateIMU();
+    }
+
+    void updateLine() { readLineTracker(); }
+    void updateToF()  { readToF(); }
+    void updateIMU()  { readIMU(); }
+
+    // Independent snapshot getters (decoupled)
+    LineSnapshot  getLine() const  { return line; }
+    ToFSnapshot   getToF() const   { return tof; }
+    IMUSnapshot   getIMU() const   { return imu; }
+    ColorSnapshot getColor() const { return color; }
+
+    /**
+     * On-demand active color reading (Red, Green, Blue sequential pulse).
+     * Pure integer processing.
+     */
+    uint8_t readColor() {
+        const uint8_t rgb[3][3] = {
+            {255, 0, 0}, // Red
+            {0, 255, 0}, // Green
+            {0, 0, 255}  // Blue
+        };
+        uint16_t colorAvg[3] = {0, 0, 0};
+
+        for (int c = 0; c < 3; c++) {
+            _ledCol1[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
+            _ledCol2[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
+            FastLED.show();
+            delay(40); // Optical settling
+
+            uint32_t sum = 0;
+            for (int i = 0; i < 8; i++) {
+                sum += analogRead(PIN_COL1_LDR);
+                delay(2);
+            }
+            colorAvg[c] = (uint16_t)(sum >> 3); // Pure integer average (sum / 8)
+        }
+
+        // Turn off LEDs
+        _ledCol1[0] = CRGB::Black;
+        _ledCol2[0] = CRGB::Black;
+        FastLED.show();
+
+        color.r = colorAvg[0];
+        color.g = colorAvg[1];
+        color.b = colorAvg[2];
+
+        uint16_t maxVal = colorAvg[0];
+        color.color_id = 0;
+        if (colorAvg[1] > maxVal) { maxVal = colorAvg[1]; color.color_id = 1; }
+        if (colorAvg[2] > maxVal) { maxVal = colorAvg[2]; color.color_id = 2; }
+        color.measured = true;
+
+        // Feedback flash on Col2 LED
+        if (color.color_id == 0)      _ledCol2[0] = CRGB::Red;
+        else if (color.color_id == 1) _ledCol2[0] = CRGB::Green;
+        else                          _ledCol2[0] = CRGB::Blue;
+        FastLED.show();
+        delay(700);
+        _ledCol2[0] = CRGB::Black;
+        FastLED.show();
+
+        return color.color_id;
+    }
+
+    /**
+     * Produce a self-contained snapshot for telemetry streaming.
+     */
+    SensorSnapshot getSnapshot() const {
+        SensorSnapshot s;
+        s.line  = line;
+        s.tof   = tof;
+        s.imu   = imu;
+        s.color = color;
+
+        // Populate legacy fields for compatibility
+        s.irMask = line.raw_mask;
+        memcpy(s.irVals, line.vals, sizeof(s.irVals));
+        s.tofMm[0] = tof.front_mm;
+        s.tofMm[1] = tof.left_mm;
+        s.tofMm[2] = tof.right_mm;
+        s.ax = imu.ax; s.ay = imu.ay; s.az = imu.az;
+        s.gx = imu.gx; s.gy = imu.gy; s.gz = imu.gz;
+        s.colorId = color.color_id;
+        s.cr = color.r; s.cg = color.g; s.cb = color.b;
+        return s;
+    }
+
+private:
+    CRGB _ledCol1[1];
+    CRGB _ledCol2[1];
+    Adafruit_VL53L0X _tofSensors[3];
+    uint8_t _bmi160_addr = BMI160_ADDR;
+    int32_t _tofLpf[3] = {-1, -1, -1}; // Integer fixed-point LPF state (-1 = uninitialized/reset)
+
+    // ── 1. Line Tracker Acquisition & Junction Classification (I2C1) ────────
+    // Pure integer processing: binary values, integer offsets, rounded error.
+    void readLineTracker() {
+        Wire1.beginTransmission(YAHBOOM_I2C_ADDR);
+        Wire1.write(YAHBOOM_REG_ADDR);
+        Wire1.endTransmission();
+
+        if (Wire1.requestFrom((uint8_t)YAHBOOM_I2C_ADDR, (uint8_t)1) == 1) {
+            line.timestamp_ms = millis();
+            line.raw_mask = Wire1.read();
+
+            // Fixed millimeter offsets of the 8 sensors relative to center (-35mm to +35mm)
+            const int16_t weights[8] = {-35, -25, -15, -5, 5, 15, 25, 35};
+            int16_t weighted_sum = 0;
+            uint8_t left_wing    = 0; // Sensors 0, 1, 2
+            uint8_t center       = 0; // Sensors 3, 4
+            uint8_t right_wing   = 0; // Sensors 5, 6, 7
+
+            for (int i = 0; i < 8; i++) {
+                uint8_t active = (line.raw_mask >> (7 - i)) & 0x01;
+                line.vals[i] = active;
+                if (active) {
+                    weighted_sum += weights[i];
+                    if (i <= 2)      left_wing++;
+                    else if (i >= 5) right_wing++;
+                    else             center++;
+                }
+            }
+
+            line.active_count = left_wing + center + right_wing;
+
+            if (line.active_count == 0) {
+                line.on_line  = false;
+                line.junction = JunctionType::LINE_LOST;
+                line.error_mm = 0;
+            } else {
+                line.on_line  = true;
+                // Pure integer centroid error with nearest-integer rounding
+                if (weighted_sum >= 0) {
+                    line.error_mm = (int16_t)((weighted_sum + (line.active_count >> 1)) / line.active_count);
+                } else {
+                    line.error_mm = (int16_t)((weighted_sum - (line.active_count >> 1)) / line.active_count);
+                }
+
+                // Junction Classification:
+                // 1. T-Junction: wide horizontal line spanning both wings (or 6+ sensors active)
+                if ((left_wing >= 2 && right_wing >= 2) || line.active_count >= 6) {
+                    line.junction = JunctionType::T_JUNCTION;
+                }
+                // 2. Left 90° Turn / Branch: strong left wing detection with no right wing
+                else if (left_wing >= 2 && right_wing == 0) {
+                    line.junction = JunctionType::LEFT_TURN;
+                }
+                // 3. Right 90° Turn / Branch: strong right wing detection with no left wing
+                else if (right_wing >= 2 && left_wing == 0) {
+                    line.junction = JunctionType::RIGHT_TURN;
+                }
+                // 4. Normal line tracking (center tracking or gentle curve)
+                else {
+                    line.junction = JunctionType::NONE;
+                }
+            }
         }
     }
-    uint8_t chipId = Wire.read();
-    if (chipId != 0xD1 && chipId != 0xD8) {
-        Serial.printf("[WARN] BMI160 unknown Chip ID: 0x%02X\n", chipId);
-    }
 
-    // Power on Accel & Gyro in normal mode
-    Wire.beginTransmission(bmi160_addr);
-    Wire.write(BMI160_REG_CMD);
-    Wire.write(BMI160_CMD_ACC_MODE_NORMAL);
-    Wire.endTransmission();
-    delay(10);
+    // ── 2. ToF Distances Acquisition (I2C0 with NVS Offsets & Integer LPF) ──
+    void readToF() {
+        // Integer alpha percentage [1..100] for EMA filter: (alpha * target + (100 - alpha) * prev + 50) / 100
+        const int32_t alpha_pct = constrain((int32_t)(g_settings.tof.lpf_alpha * 100.0f + 0.5f), 1, 100);
+        tof.timestamp_ms = millis();
 
-    Wire.beginTransmission(bmi160_addr);
-    Wire.write(BMI160_REG_CMD);
-    Wire.write(BMI160_CMD_GYR_MODE_NORMAL);
-    Wire.endTransmission();
-    delay(50);
+        // Front ToF
+        if (tof.front_ok && _tofSensors[0].isRangeComplete()) {
+            uint16_t r = _tofSensors[0].readRangeResult();
+            if (r >= 10 && r < 8190) {
+                tof.front_raw_mm = r;
+                int32_t corr = (int32_t)r + g_settings.tof.front_offset_mm;
+                tof.front_mm = (corr > 0) ? (uint16_t)corr : 0;
 
-    // Range: Accel = +/-4g (0x05), Gyro = +/-500 deg/s (0x02)
-    Wire.beginTransmission(bmi160_addr);
-    Wire.write(BMI160_REG_ACC_RANGE);
-    Wire.write(0x05);
-    Wire.endTransmission();
+                int32_t target = (int32_t)tof.front_mm;
+                if (_tofLpf[0] < 0) {
+                    _tofLpf[0] = target; // Instant latch on first valid reading
+                } else {
+                    _tofLpf[0] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[0] + 50) / 100;
+                }
+                tof.front_lpf_mm = (uint16_t)_tofLpf[0];
+            } else {
+                tof.front_raw_mm = 0xFFFF;
+                tof.front_mm     = 0xFFFF;
+                tof.front_lpf_mm = 0xFFFF;
+                _tofLpf[0]       = -1; // Reset filter state on open space
+            }
+        }
 
-    Wire.beginTransmission(bmi160_addr);
-    Wire.write(BMI160_REG_GYR_RANGE);
-    Wire.write(0x02);
-    Wire.endTransmission();
+        // Left ToF
+        if (tof.left_ok && _tofSensors[1].isRangeComplete()) {
+            uint16_t r = _tofSensors[1].readRangeResult();
+            if (r >= 10 && r < 8190) {
+                tof.left_raw_mm = r;
+                int32_t corr = (int32_t)r + g_settings.tof.left_offset_mm;
+                tof.left_mm = (corr > 0) ? (uint16_t)corr : 0;
 
-    imuOk = true;
-    Serial.printf("[OK] BMI160 IMU initialized at 0x%02X on I2C0 (+/-4g, +/-500dps).\n", bmi160_addr);
-    return true;
-}
+                int32_t target = (int32_t)tof.left_mm;
+                if (_tofLpf[1] < 0) {
+                    _tofLpf[1] = target;
+                } else {
+                    _tofLpf[1] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[1] + 50) / 100;
+                }
+                tof.left_lpf_mm = (uint16_t)_tofLpf[1];
+            } else {
+                tof.left_raw_mm = 0xFFFF;
+                tof.left_mm     = 0xFFFF;
+                tof.left_lpf_mm = 0xFFFF;
+                _tofLpf[1]      = -1;
+            }
+        }
 
-// ---------------------------------------------------------------------------
-//  Sensors Initialization
-// ---------------------------------------------------------------------------
-inline bool sensors_begin() {
-    using namespace _sns;
+        // Right ToF
+        if (tof.right_ok && _tofSensors[2].isRangeComplete()) {
+            uint16_t r = _tofSensors[2].readRangeResult();
+            if (r >= 10 && r < 8190) {
+                tof.right_raw_mm = r;
+                int32_t corr = (int32_t)r + g_settings.tof.right_offset_mm;
+                tof.right_mm = (corr > 0) ? (uint16_t)corr : 0;
 
-    Serial.println("\n[SENSORS] Initializing Dual I2C Buses & Peripherals...");
-
-    // 1. Initialize I2C0 (SDA 8, SCL 18, 400kHz) for BMI160 & ToF
-    Wire.begin(I2C0_SDA, I2C0_SCL);
-    Wire.setClock(400000);
-    Wire.setTimeOut(25);
-
-    // 2. Initialize I2C1 (SDA 16, SCL 15, 400kHz) for Yahboom Line Tracker
-    Wire1.begin(I2C1_SDA, I2C1_SCL);
-    Wire1.setClock(400000);
-    Wire1.setTimeOut(25);
-
-    // 3. Initialize BMI160 on I2C0
-    _initBMI160();
-
-    // 4. Initialize 3× VL53L0X ToF Sensors on I2C0 (Step-up unique addresses)
-    //    Index 0 = Front (No XSHUT -> 0x32)
-    //    Index 1 = Left  (XSHUT GPIO 14 -> 0x31)
-    //    Index 2 = Right (XSHUT GPIO 13 -> 0x30)
-    pinMode(PIN_TOFL_XSHUT, OUTPUT);
-    pinMode(PIN_TOFR_XSHUT, OUTPUT);
-
-    // Hardware shutdown for Left and Right sensors
-    digitalWrite(PIN_TOFL_XSHUT, LOW);
-    digitalWrite(PIN_TOFR_XSHUT, LOW);
-    delay(20);
-
-    // Step A: Only Front ToF is powered at default 0x29. Initialize & remap to 0x32
-    tofOk[0] = tofSensor[0].begin(TOF_FRONT_ADDR, false, &Wire);
-    if (tofOk[0]) {
-        tofSensor[0].startRangeContinuous(33);
-        Serial.printf("[OK] ToF #0 (Front, No XSHUT) remapped to 0x%02X\n", TOF_FRONT_ADDR);
-    } else {
-        Serial.println("[WARN] ToF #0 (Front) not responding at default 0x29!");
-    }
-
-    // Step B: Wake Left ToF, remap to 0x31
-    digitalWrite(PIN_TOFL_XSHUT, HIGH);
-    delay(15);
-    tofOk[1] = tofSensor[1].begin(TOFL_ADDR, false, &Wire);
-    if (tofOk[1]) {
-        tofSensor[1].startRangeContinuous(33);
-        Serial.printf("[OK] ToF #1 (Left, GPIO %d) remapped to 0x%02X\n", PIN_TOFL_XSHUT, TOFL_ADDR);
-    } else {
-        Serial.printf("[WARN] ToF #1 (Left, GPIO %d) not found!\n", PIN_TOFL_XSHUT);
-    }
-
-    // Step C: Wake Right ToF, remap to 0x30
-    digitalWrite(PIN_TOFR_XSHUT, HIGH);
-    delay(15);
-    tofOk[2] = tofSensor[2].begin(TOFR_ADDR, false, &Wire);
-    if (tofOk[2]) {
-        tofSensor[2].startRangeContinuous(33);
-        Serial.printf("[OK] ToF #2 (Right, GPIO %d) remapped to 0x%02X\n", PIN_TOFR_XSHUT, TOFR_ADDR);
-    } else {
-        Serial.printf("[WARN] ToF #2 (Right, GPIO %d) not found!\n", PIN_TOFR_XSHUT);
-    }
-
-    // 5. Initialize Dual Reflective Color Sensors
-    pinMode(PIN_COL1_LDR, INPUT);
-    pinMode(PIN_COL2_LDR, INPUT);
-    analogReadResolution(12); // ESP32-S3 12-bit ADC (0..4095)
-
-    FastLED.addLeds<WS2812B, PIN_COL1_WS2812, GRB>(ledsCol1, 1);
-    FastLED.addLeds<WS2812B, PIN_COL2_WS2812, GRB>(ledsCol2, 1);
-    FastLED.clear(true);
-
-    Serial.println("[OK] Sensors initialized successfully.");
-    return true;
-}
-
-// ---------------------------------------------------------------------------
-//  High-Frequency Sensors Read (Called inside gait/control loop)
-// ---------------------------------------------------------------------------
-inline void sensors_read() {
-    using namespace _sns;
-
-    // ── 1. Yahboom 8-Channel Line Sensor on I2C1 (Wire1: 0x12, reg 0x30) ────
-    Wire1.beginTransmission(YAHBOOM_I2C_ADDR);
-    Wire1.write(YAHBOOM_REG_ADDR);
-    Wire1.endTransmission();
-
-    if (Wire1.requestFrom((uint8_t)YAHBOOM_I2C_ADDR, (uint8_t)1) == 1) {
-        irRawByte = Wire1.read();
-        for (int i = 0; i < 8; i++) {
-            irVals[i] = ((irRawByte >> (7 - i)) & 0x01) ? 1.0f : 0.0f;
+                int32_t target = (int32_t)tof.right_mm;
+                if (_tofLpf[2] < 0) {
+                    _tofLpf[2] = target;
+                } else {
+                    _tofLpf[2] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[2] + 50) / 100;
+                }
+                tof.right_lpf_mm = (uint16_t)_tofLpf[2];
+            } else {
+                tof.right_raw_mm = 0xFFFF;
+                tof.right_mm     = 0xFFFF;
+                tof.right_lpf_mm = 0xFFFF;
+                _tofLpf[2]       = -1;
+            }
         }
     }
 
-    // ── 2. 3× VL53L0X ToF (Non-blocking continuous poll on Wire) ────────────
-    for (int i = 0; i < 3; i++) {
-        if (!tofOk[i]) { tofMm[i] = 0xFFFF; continue; }
-        if (tofSensor[i].isRangeComplete()) {
-            uint16_t range = tofSensor[i].readRangeResult();
-            // Reading < 10 mm indicates out-of-range (distance > max detection range)
-            tofMm[i] = (range >= 10 && range < 8190) ? range : 0xFFFF;
-        }
-    }
+    // ── 3. IMU Acquisition (I2C0, Pure Integer Math) ────────────────────────
+    void readIMU() {
+        if (!imu.ok) return;
 
-    // ── 3. Bosch BMI160 6-Axis IMU on I2C0 (Wire: 0x68) ────────────────────
-    if (imuOk) {
-        Wire.beginTransmission(bmi160_addr);
+        Wire.beginTransmission(_bmi160_addr);
         Wire.write(BMI160_REG_DATA_0);
-        if (Wire.endTransmission() == 0 && Wire.requestFrom(bmi160_addr, (uint8_t)12) == 12) {
+        if (Wire.endTransmission() == 0 && Wire.requestFrom(_bmi160_addr, (uint8_t)12) == 12) {
+            imu.timestamp_ms = millis();
             int16_t raw_gx = (int16_t)(Wire.read() | (Wire.read() << 8));
             int16_t raw_gy = (int16_t)(Wire.read() | (Wire.read() << 8));
             int16_t raw_gz = (int16_t)(Wire.read() | (Wire.read() << 8));
@@ -228,145 +453,130 @@ inline void sensors_read() {
             int16_t raw_ay = (int16_t)(Wire.read() | (Wire.read() << 8));
             int16_t raw_az = (int16_t)(Wire.read() | (Wire.read() << 8));
 
-            // Scale to milli-units (milli-g and milli-deg/s) to match telemetry
-            ax = (int16_t)((float)raw_ax * 1000.0f / 8192.0f);
-            ay = (int16_t)((float)raw_ay * 1000.0f / 8192.0f);
-            az = (int16_t)((float)raw_az * 1000.0f / 8192.0f);
-            gx = (int16_t)((float)raw_gx * 1000.0f / 65.5f);
-            gy = (int16_t)((float)raw_gy * 1000.0f / 65.5f);
-            gz = (int16_t)((float)raw_gz * 1000.0f / 65.5f);
+            // Pure integer scaling to milli-units:
+            // Accel: +/-4g -> 8192 LSB/g. (raw * 1000) / 8192 milli-g
+            imu.ax = (int16_t)(((int32_t)raw_ax * 1000) / 8192);
+            imu.ay = (int16_t)(((int32_t)raw_ay * 1000) / 8192);
+            imu.az = (int16_t)(((int32_t)raw_az * 1000) / 8192);
+
+            // Gyro: +/-500 deg/s -> 65.536 LSB/(deg/s). (raw * 10000) / 655 milli-deg/s
+            imu.gx = (int16_t)(((int32_t)raw_gx * 10000) / 655);
+            imu.gy = (int16_t)(((int32_t)raw_gy * 10000) / 655);
+            imu.gz = (int16_t)(((int32_t)raw_gz * 10000) / 655);
+
+            // Body pitch and roll in integer degrees (-180..+180)
+            float ax_f = (float)imu.ax;
+            float ay_f = (float)imu.ay;
+            float az_f = (float)imu.az;
+            imu.pitch_deg = (int16_t)(atan2f(-ax_f, sqrtf(ay_f * ay_f + az_f * az_f)) * 57.29578f);
+            imu.roll_deg  = (int16_t)(atan2f(ay_f, az_f) * 57.29578f);
         }
     }
-}
 
-// ---------------------------------------------------------------------------
-//  On-Demand Reflective Color Detection (Col1: LDR 9/LED 11, Col2: LDR 10/LED 12)
-//  Returns: 0 for Red, 1 for Green, 2 for Blue
-// ---------------------------------------------------------------------------
-inline uint8_t sensors_read_color() {
-    using namespace _sns;
-
-    const uint8_t rgb[3][3] = {
-        {255, 0, 0},   // Red
-        {0, 255, 0},   // Green
-        {0, 0, 255}    // Blue
-    };
-    float colorAvg[3] = {0.0f, 0.0f, 0.0f};
-
-    for (int c = 0; c < 3; c++) {
-        ledsCol1[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
-        ledsCol2[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
-        FastLED.show();
-        delay(40); // Optical settling
-
-        uint32_t sum = 0;
-        for (int i = 0; i < 8; i++) {
-            sum += analogRead(PIN_COL1_LDR);
-            delay(2);
+    // ── Internal Helpers ─────────────────────────────────────────────────────
+    bool initIMU() {
+        _bmi160_addr = 0x68;
+        Wire.beginTransmission(_bmi160_addr);
+        Wire.write(BMI160_REG_CHIPID);
+        if (Wire.endTransmission() != 0 || Wire.requestFrom(_bmi160_addr, (uint8_t)1) != 1) {
+            _bmi160_addr = 0x69;
+            Wire.beginTransmission(_bmi160_addr);
+            Wire.write(BMI160_REG_CHIPID);
+            if (Wire.endTransmission() != 0 || Wire.requestFrom(_bmi160_addr, (uint8_t)1) != 1) {
+                Serial.println("[WARN] BMI160 IMU not responding on I2C0!");
+                imu.ok = false;
+                return false;
+            }
         }
-        colorAvg[c] = sum / 8.0f;
+        Wire.read(); // Consume chip ID
+
+        // Normal mode command
+        Wire.beginTransmission(_bmi160_addr);
+        Wire.write(BMI160_REG_CMD);
+        Wire.write(BMI160_CMD_ACC_MODE_NORMAL);
+        Wire.endTransmission();
+        delay(10);
+
+        Wire.beginTransmission(_bmi160_addr);
+        Wire.write(BMI160_REG_CMD);
+        Wire.write(BMI160_CMD_GYR_MODE_NORMAL);
+        Wire.endTransmission();
+        delay(50);
+
+        // Range: Accel = +/-4g, Gyro = +/-500 deg/s
+        Wire.beginTransmission(_bmi160_addr);
+        Wire.write(BMI160_REG_ACC_RANGE);
+        Wire.write(0x05);
+        Wire.endTransmission();
+
+        Wire.beginTransmission(_bmi160_addr);
+        Wire.write(BMI160_REG_GYR_RANGE);
+        Wire.write(0x02);
+        Wire.endTransmission();
+
+        imu.ok = true;
+        Serial.printf("[OK] BMI160 IMU initialized at 0x%02X on I2C0.\n", _bmi160_addr);
+        return true;
     }
 
-    // Turn off LEDs
-    ledsCol1[0] = CRGB::Black;
-    ledsCol2[0] = CRGB::Black;
-    FastLED.show();
+    void initToF() {
+        pinMode(PIN_TOFL_XSHUT, OUTPUT);
+        pinMode(PIN_TOFR_XSHUT, OUTPUT);
+        digitalWrite(PIN_TOFL_XSHUT, LOW);
+        digitalWrite(PIN_TOFR_XSHUT, LOW);
+        delay(20);
 
-    avgR = (uint16_t)colorAvg[0];
-    avgG = (uint16_t)colorAvg[1];
-    avgB = (uint16_t)colorAvg[2];
+        // 1. Front ToF (Remap from default 0x29 to 0x32)
+        tof.front_ok = _tofSensors[0].begin(TOF_FRONT_ADDR, false, &Wire);
+        if (tof.front_ok) {
+            _tofSensors[0].startRangeContinuous(33);
+            Serial.printf("[OK] Front ToF remapped to 0x%02X\n", TOF_FRONT_ADDR);
+        }
 
-    float maxVal = colorAvg[0];
-    detectedColor = 0;
-    if (colorAvg[1] > maxVal) { maxVal = colorAvg[1]; detectedColor = 1; }
-    if (colorAvg[2] > maxVal) { maxVal = colorAvg[2]; detectedColor = 2; }
-    colorMeasured = true;
+        // 2. Left ToF (Wake pin 13, remap to 0x31)
+        digitalWrite(PIN_TOFL_XSHUT, HIGH);
+        delay(15);
+        tof.left_ok = _tofSensors[1].begin(TOFL_ADDR, false, &Wire);
+        if (tof.left_ok) {
+            _tofSensors[1].startRangeContinuous(33);
+            Serial.printf("[OK] Left  ToF remapped to 0x%02X\n", TOFL_ADDR);
+        }
 
-    // Indicate detected color on Col2 LED for 700ms
-    if (detectedColor == 0)      ledsCol2[0] = CRGB::Red;
-    else if (detectedColor == 1) ledsCol2[0] = CRGB::Green;
-    else                         ledsCol2[0] = CRGB::Blue;
-    FastLED.show();
-    delay(700);
-    ledsCol2[0] = CRGB::Black;
-    FastLED.show();
-
-    return detectedColor;
-}
-
-// ===========================================================================
-//  HEX & Data Accessor Functions
-// ===========================================================================
-
-inline const char* sensors_get_ir_hex() {
-    static char buf[16];
-    snprintf(buf, sizeof(buf), "0x%02X", _sns::irRawByte);
-    return buf;
-}
-
-inline const float* sensors_get_ir_vals() { return _sns::irVals; }
-
-inline const char* sensors_get_tof_hex(int n) {
-    if (n < 0 || n > 2) return "0xFFFF";
-    static char buf[3][16];
-    snprintf(buf[n], sizeof(buf[n]), "0x%04X", _sns::tofMm[n]);
-    return buf[n];
-}
-
-inline uint16_t sensors_get_tof_mm(int n) {
-    return (n >= 0 && n < 3) ? _sns::tofMm[n] : 0xFFFF;
-}
-
-inline const char* sensors_get_imu_hex() {
-    static char buf[80];
-    snprintf(buf, sizeof(buf),
-        "AX:0x%04X AY:0x%04X AZ:0x%04X GX:0x%04X GY:0x%04X GZ:0x%04X",
-        (uint16_t)_sns::ax, (uint16_t)_sns::ay, (uint16_t)_sns::az,
-        (uint16_t)_sns::gx, (uint16_t)_sns::gy, (uint16_t)_sns::gz);
-    return buf;
-}
-
-inline bool sensors_get_pitch_roll(float &pitch, float &roll) {
-    using namespace _sns;
-    if (!imuOk) return false;
-    float ax_g = (float)ax / 1000.0f;
-    float ay_g = (float)ay / 1000.0f;
-    float az_g = (float)az / 1000.0f;
-    pitch = atan2f(-ax_g, sqrtf(ay_g * ay_g + az_g * az_g)) * 180.0f / (float)M_PI;
-    roll  = atan2f(ay_g, az_g) * 180.0f / (float)M_PI;
-    return true;
-}
-
-inline const char* sensors_get_color_hex() {
-    static char buf[64];
-    snprintf(buf, sizeof(buf),
-        "COLOR:0x%02X (R:0x%04X G:0x%04X B:0x%04X)",
-        _sns::detectedColor, _sns::avgR, _sns::avgG, _sns::avgB);
-    return buf;
-}
-
-inline uint8_t sensors_get_color_id() {
-    return _sns::detectedColor;
-}
-
-struct SensorSnapshot {
-    uint8_t  irMask;
-    float    irVals[8];
-    uint16_t tofMm[3];
-    int16_t  ax, ay, az, gx, gy, gz;
-    uint8_t  colorId;
-    uint16_t cr, cg, cb;
+        // 3. Right ToF (Wake pin 14, remap to 0x30)
+        digitalWrite(PIN_TOFR_XSHUT, HIGH);
+        delay(15);
+        tof.right_ok = _tofSensors[2].begin(TOFR_ADDR, false, &Wire);
+        if (tof.right_ok) {
+            _tofSensors[2].startRangeContinuous(33);
+            Serial.printf("[OK] Right ToF remapped to 0x%02X\n", TOFR_ADDR);
+        }
+    }
 };
 
-inline SensorSnapshot sensors_snapshot() {
-    using namespace _sns;
-    SensorSnapshot s;
-    s.irMask = irRawByte;
-    memcpy(s.irVals, irVals, sizeof(s.irVals));
-    memcpy(s.tofMm, tofMm, sizeof(s.tofMm));
-    s.ax = ax; s.ay = ay; s.az = az;
-    s.gx = gx; s.gy = gy; s.gz = gz;
-    s.colorId = detectedColor;
-    s.cr = avgR; s.cg = avgG; s.cb = avgB;
-    return s;
+// Global sensor instance
+inline SensorManager sensors;
+
+// =============================================================================
+//  4. Compatibility Wrapper Functions for Existing Code
+// =============================================================================
+inline bool sensors_begin()                       { return sensors.begin(); }
+inline void sensors_read()                        { sensors.update(); }
+inline uint8_t sensors_read_color()               { return sensors.readColor(); }
+inline SensorSnapshot sensors_snapshot()          { return sensors.getSnapshot(); }
+inline const uint8_t* sensors_get_ir_vals()       { return sensors.line.vals; }
+inline uint16_t       sensors_get_tof_mm(int n)       { return sensors.tof.get(n); }
+inline uint8_t        sensors_get_color_id()           { return sensors.color.color_id; }
+inline bool           sensors_get_pitch_roll(float &p, float &r) {
+    if (!sensors.imu.ok) return false;
+    p = (float)sensors.imu.pitch_deg;
+    r = (float)sensors.imu.roll_deg;
+    return true;
 }
+inline bool           sensors_get_pitch_roll(int16_t &p, int16_t &r) {
+    if (!sensors.imu.ok) return false;
+    p = sensors.imu.pitch_deg;
+    r = sensors.imu.roll_deg;
+    return true;
+}
+inline JunctionType sensors_get_junction()        { return sensors.line.junction; }
+inline const char*  sensors_get_junction_name()   { return junctionToString(sensors.line.junction); }

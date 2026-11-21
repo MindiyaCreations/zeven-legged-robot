@@ -1,157 +1,154 @@
 #pragma once
 // =============================================================================
-//  config.h  –  Robot-wide constants for EN2533 Zeven Quadruped (ESP32-S3)
+//  config.h – System Configuration, Pinout & Defaults for EN2533 Zeven
+//  Target: ESP32-S3 (Dual-Core Xtensa LX7)
 // =============================================================================
 
-// -----------------------------------------------------------------------------
-//  Wi-Fi credentials  (change before flashing)
-// -----------------------------------------------------------------------------
+#include <Arduino.h>
+
+// =============================================================================
+//  1. Wi-Fi & Web Server Settings
+// =============================================================================
 #define WIFI_SSID "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
-#define WEB_PORT 80
+#define WEB_PORT      80
 
-// -----------------------------------------------------------------------------
-//  Servo motor PWM (ESP32-S3 Direct GPIO / PCA9685, 50 Hz)
-//  Channel Index matches Kinematics Channel enum:
-//    0=CH_FL1, 1=CH_FL2, 2=CH_RL1, 3=CH_RL2,
-//    4=CH_FR1, 5=CH_FR2, 6=CH_RR1, 7=CH_RR2, 8=CH_GRAB
-// -----------------------------------------------------------------------------
-//   Channel 0: left_front_1  (FL Motor 1 / Front) -> GPIO 6
-//   Channel 1: left_front_2  (FL Motor 2 / Rear)  -> GPIO 5
-//   Channel 2: left_back_1   (RL Motor 1 / Front) -> GPIO 7
-//   Channel 3: left_back_2   (RL Motor 2 / Rear)  -> GPIO 17
-//   Channel 4: right_front_1 (FR Motor 1 / Front) -> GPIO 2
-//   Channel 5: right_front_2 (FR Motor 2 / Rear)  -> GPIO 1
-//   Channel 6: right_back_1  (RR Motor 1 / Front) -> GPIO 48
-//   Channel 7: right_back_2  (RR Motor 2 / Rear)  -> GPIO 47
-//   Channel 8: Ball Grab / Gripper Mechanism       -> GPIO 4
-//   Channel 9: Extra Auxiliary Servo               -> GPIO 41
-constexpr uint8_t PCA9685_ADDR = 0x40; // Default I2C address (legacy)
-constexpr uint8_t SERVO_CHANNEL[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-constexpr uint8_t SERVO_PIN[8] = {6, 5, 7, 17, 2, 1, 48, 47}; // ESP32-S3 GPIO mapping (Verified physically)
-constexpr uint8_t GRAB_SERVO_PIN = 4;                          // Gripper GPIO
-constexpr uint8_t EXTRA_SERVO_PIN = 41;                        // Extra Aux GPIO
-constexpr uint8_t GRAB_SERVO_CHANNEL = 8;     // Channel 8 for Ball Grab Mechanism
+// =============================================================================
+//  2. System Timing & Core Allocation (Interrupt-Driven Executive)
+// =============================================================================
+constexpr uint32_t CONTROL_LOOP_HZ      = 50;                     // 50 Hz control rate
+constexpr uint32_t CONTROL_LOOP_US      = 1000000 / CONTROL_LOOP_HZ; // 20,000 µs (20 ms)
+constexpr uint32_t TELEMETRY_HZ         = 10;                     // 10 Hz telemetry push
+constexpr uint32_t TELEMETRY_MS         = 1000 / TELEMETRY_HZ;    // 100 ms
+constexpr uint32_t CMD_TIMEOUT_MS       = 500;                    // Failsafe stop timeout
 
-constexpr uint32_t SERVO_FREQ =
-    50; // Hz (50 Hz PWM standard for PCA9685 / RC servos)
-constexpr uint32_t TICK_MS =
-    20; // ms (50 Hz rate matching 50 Hz servo PWM period and sensor refresh)
-constexpr uint32_t SERVO_MIN_US = 500;   // µs  ← full CCW
-constexpr uint32_t SERVO_MID_US = 1500;  // µs  ← centre / neutral (90 deg)
-constexpr uint32_t SERVO_MAX_US = 2500;  // µs  ← full CW
-constexpr float SERVO_MAX_RAD = 1.5708f; // ±π/2 rad clamp
+// FreeRTOS Core Pinning
+constexpr BaseType_t CONTROL_CORE       = 1;  // Hard real-time control loop
+constexpr BaseType_t NETWORK_CORE       = 0;  // Wi-Fi, HTTP, WebSocket tasks
+constexpr UBaseType_t CONTROL_TASK_PRIO = 5;  // High priority for motion loop
 
-// Servo rotation direction inversion (invert all motors)
-constexpr bool INVERT_LEFT_MOTORS = false; // Invert Left motors (FL, RL)
-constexpr bool INVERT_RIGHT_MOTORS =
-    true; // Right motors (FR, RR) mirrored relative to left
+// =============================================================================
+//  3. Servo Motors (Direct ESP32-S3 LEDC PWM Timing)
+// =============================================================================
+// 8 Leg Joint Pins:
+// Index: 0=FL1, 1=FL2, 2=RL1, 3=RL2, 4=FR1, 5=FR2, 6=RR1, 7=RR2
+constexpr uint8_t SERVO_PIN[8] = {
+    6,  // CH 0: Front-Left Motor 1  (Front link)
+    5,  // CH 1: Front-Left Motor 2  (Rear link)
+    7,  // CH 2: Rear-Left Motor 1   (Front link)
+    17, // CH 3: Rear-Left Motor 2   (Rear link)
+    2,  // CH 4: Front-Right Motor 1 (Front link)
+    1,  // CH 5: Front-Right Motor 2 (Rear link)
+    48, // CH 6: Rear-Right Motor 1  (Front link)
+    47  // CH 7: Rear-Right Motor 2  (Rear link)
+};
 
-// Joint name index (matches SERVO_CHANNEL order above)
-// 0=left_front_1  1=left_front_2  2=left_back_1  3=left_back_2
-// 4=right_front_1 5=right_front_2 6=right_back_1 7=right_back_2
+constexpr uint8_t GRAB_SERVO_PIN  = 4;   // Channel 8: Ball Gripper Mechanism
+constexpr uint8_t EXTRA_SERVO_PIN = 41;  // Channel 9: Auxiliary Servo
 
-// -----------------------------------------------------------------------------
-//  Buzzer Pin
-// -----------------------------------------------------------------------------
-constexpr uint8_t BUZZER_PIN = 38;
+// PWM Timing Specification (50 Hz RC Servos)
+constexpr uint32_t SERVO_PWM_FREQ = 50;   // 50 Hz
+constexpr uint32_t SERVO_FREQ     = SERVO_PWM_FREQ; // Compatibility alias
+constexpr uint32_t SERVO_MIN_US   = 500;  // 0 deg full CCW
+constexpr uint32_t SERVO_MID_US   = 1500; // 90 deg neutral
+constexpr uint32_t SERVO_MAX_US   = 2500; // 180 deg full CW
+constexpr float    SERVO_MAX_RAD  = 1.5708f; // ±π/2 clamp
 
-// -----------------------------------------------------------------------------
-//  I2C Buses & Peripherals Configuration
-// -----------------------------------------------------------------------------
-// I2C0 Bus: Bosch BMI160 IMU + 3x VL53L0X ToF Distance Sensors
+// Kinematic symmetry
+constexpr bool INVERT_LEFT_MOTORS  = false;
+constexpr bool INVERT_RIGHT_MOTORS = true; // Right side mirrored
+
+// =============================================================================
+//  4. 5-Bar Linkage Robot Geometry (mm)
+// =============================================================================
+constexpr float LINK_BASE_BX = 12.2f;   // Motor separation (D at -6.1, A at +6.1)
+constexpr float LINK_L1      = 44.62f;  // Proximal link length (motor -> elbow)
+constexpr float LINK_L2      = 64.00f;  // Distal link length (elbow -> foot)
+
+// Motion Slew Rate Limits
+constexpr float    MAX_SERVO_DEG_PER_MS = 0.40f; // 400 deg/s slew rate limit
+constexpr uint32_t SOFT_RAMP_MS         = 500;   // Soft-start ramp duration
+
+// Kinematic Bounds & Constraints (for runtime validation)
+constexpr float GROUND_DISTANCE_MIN     = 50.0f;
+constexpr float GROUND_DISTANCE_MAX     = 150.0f;
+constexpr float LIFT_HEIGHT_MIN         = 10.0f;
+constexpr float LIFT_HEIGHT_MAX         = 60.0f;
+constexpr float STRIDE_MIN              = 50.0f;
+constexpr float STRIDE_MAX              = 150.0f;
+constexpr float TURN_STRIDE_MIN         = 50.0f;
+constexpr float TURN_STRIDE_MAX         = 150.0f;
+
+// =============================================================================
+//  5. Dual I2C Bus & Sensor Pinout
+// =============================================================================
+// ----------------- I2C Bus 0 (IMU & 3x Distance ToF) -----------------
 constexpr uint8_t I2C0_SDA = 8;
 constexpr uint8_t I2C0_SCL = 18;
-constexpr uint8_t I2C_SDA  = I2C0_SDA; // Legacy alias
-constexpr uint8_t I2C_SCL  = I2C0_SCL; // Legacy alias
 
 // Bosch BMI160 6-Axis IMU
 constexpr uint8_t BMI160_ADDR = 0x68;
-constexpr uint8_t IMU_ADDR    = BMI160_ADDR; // Legacy alias
 
-// 3× VL53L0X ToF Distance Sensors (on I2C0)
-//   • Front ToF: No XSHUT (always on at default 0x29) -> Remapped to 0x32
-//   • Left ToF:  XSHUT = GPIO 13                      -> Remapped to 0x31
-//   • Right ToF: XSHUT = GPIO 14                      -> Remapped to 0x30
-constexpr uint8_t TOF_FRONT_ADDR = 0x32;
-constexpr uint8_t PIN_TOFL_XSHUT = 13;
-constexpr uint8_t TOFL_ADDR      = 0x31;
-constexpr uint8_t PIN_TOFR_XSHUT = 14;
-constexpr uint8_t TOFR_ADDR      = 0x30;
+// 3x VL53L0X Laser ToF Sensors
+constexpr uint8_t TOF_FRONT_ADDR = 0x32; // Front ToF (readdressed from default 0x29)
+constexpr uint8_t PIN_TOFL_XSHUT = 13;   // Left ToF XSHUT pin
+constexpr uint8_t TOFL_ADDR      = 0x31; // Left ToF remapped address
+constexpr uint8_t PIN_TOFR_XSHUT = 14;   // Right ToF XSHUT pin
+constexpr uint8_t TOFR_ADDR      = 0x30; // Right ToF remapped address
+constexpr float   DEFAULT_TOF_LPF_ALPHA = 0.40f; // Low-pass filter factor (0.05=max smooth, 1.0=raw)
+constexpr float   TOF_LPF_ALPHA         = DEFAULT_TOF_LPF_ALPHA; // Compatibility alias
 
-// Legacy 3-element ToF arrays (index 0=Front, 1=Left, 2=Right)
-constexpr uint8_t TOF_XSHUT[3]   = {255, PIN_TOFL_XSHUT, PIN_TOFR_XSHUT}; // 255 = No XSHUT
-constexpr uint8_t TOF_ADDR[3]    = {TOF_FRONT_ADDR, TOFL_ADDR, TOFR_ADDR};
-
-// I2C1 Bus: Yahboom 8-Channel Line Tracking Sensor
+// ----------------- I2C Bus 1 (Line Tracker) -------------------------
 constexpr uint8_t I2C1_SDA = 16;
 constexpr uint8_t I2C1_SCL = 15;
 constexpr uint8_t YAHBOOM_I2C_ADDR = 0x12;
 constexpr uint8_t YAHBOOM_REG_ADDR = 0x30;
-constexpr uint8_t IR_I2C_ADDR      = YAHBOOM_I2C_ADDR; // Legacy alias
-constexpr uint8_t IR_REG_ADDR      = YAHBOOM_REG_ADDR; // Legacy alias
 
-// Dual Reflective Color Sensors (WS2812B + LDR)
-constexpr uint8_t PIN_COL1_LDR    = 9;  // Col1 LDR Analog (ADC1_CH8)
-constexpr uint8_t PIN_COL1_WS2812 = 11; // Col1 WS2812B Data In
-constexpr uint8_t PIN_COL2_LDR    = 10; // Col2 LDR Analog (ADC1_CH9)
-constexpr uint8_t PIN_COL2_WS2812 = 3;  // Col2 WS2812B Data In (Moved from GPIO 12)
+// =============================================================================
+//  6. Optical Color Sensors & Buzzer
+// =============================================================================
+// Dual Reflective Color Units (LDR + WS2812B)
+constexpr uint8_t PIN_COL1_LDR    = 9;   // Sensor 1 LDR (ADC1_CH8)
+constexpr uint8_t PIN_COL1_WS2812 = 11;  // Sensor 1 WS2812B Data In
+constexpr uint8_t PIN_COL2_LDR    = 10;  // Sensor 2 LDR (ADC1_CH9)
+constexpr uint8_t PIN_COL2_WS2812 = 3;   // Sensor 2 WS2812B Data In
 
-// Legacy Color Sensor aliases
-constexpr uint8_t COLOR_SENSOR1_LED_PIN = PIN_COL1_WS2812;
-constexpr uint8_t WS2812_STATUS_PIN     = PIN_COL2_WS2812;
-constexpr uint8_t LDR_PIN               = PIN_COL1_LDR;
-constexpr uint32_t COLOR_HEX_R          = 0xFF0000; // Red lighting hex
-constexpr uint32_t COLOR_HEX_G          = 0x00FF00; // Green lighting hex
-constexpr uint32_t COLOR_HEX_B          = 0x0000FF; // Blue lighting hex
+// Active Buzzer
+constexpr uint8_t BUZZER_PIN      = 38;
 
-// -----------------------------------------------------------------------------
-//  Robot geometry (mm)  – must match five-bar-leg-simulator.html
-// -----------------------------------------------------------------------------
-// Distance from ground / standing body height (mm)
-constexpr float GROUND_DISTANCE_DEFAULT =
-    100.0f; // Default distance from ground (standing height)
-constexpr float GROUND_DISTANCE_MIN = 50.0f;  // Minimum distance from ground
-constexpr float GROUND_DISTANCE_MAX = 150.0f; // Maximum distance from ground
+// =============================================================================
+//  7. Default Parameters (Fallback when NVS / Flash is uninitialized)
+// =============================================================================
+// ── Gait Profile (mm) ────────────────────────────────────────────────────────
+constexpr float DEFAULT_GROUND_HEIGHT = 100.0f; // Standing body height (Cy)
+constexpr float DEFAULT_LIFT_HEIGHT   = 30.0f;  // Swing foot peak clearance
+constexpr float DEFAULT_STRIDE        = 75.0f;  // Forward step length
 
-// Leg lifting height (swing lift) (mm)
-constexpr float LIFT_HEIGHT_DEFAULT = 30.0f; // Default leg lift height (mm)
-constexpr float LIFT_HEIGHT_MIN = 10.0f;     // Minimum leg lift height (mm)
-constexpr float LIFT_HEIGHT_MAX = 60.0f;     // Maximum leg lift height (mm)
+// ── Line Following PID & Speed ───────────────────────────────────────────────
+constexpr float DEFAULT_LINE_KP       = 0.0256f;
+constexpr float DEFAULT_LINE_KI       = 0.0072f;
+constexpr float DEFAULT_LINE_KD       = 0.0017f;
+constexpr float DEFAULT_LINE_STEER    = 0.6226f;
+constexpr float DEFAULT_LINE_SPEED    = 0.25f;
 
-constexpr float GEOM_GND =
-    GROUND_DISTANCE_DEFAULT; // Foot depth below motor line (Cy)
-constexpr float GEOM_LIFT = LIFT_HEIGHT_DEFAULT; // Swing lift default
-
-constexpr float STRIDE_DEFAULT = 75.0f;
-constexpr float STRIDE_MIN = 50.0f;
-constexpr float STRIDE_MAX = 150.0f;
-
-// Turning stride range (inner/outer leg differential)
-constexpr float TURN_STRIDE_MIN = 50.0f;
-constexpr float TURN_STRIDE_MAX = 150.0f;
+// ── Wall Following PID & Speed ───────────────────────────────────────────────
+constexpr float DEFAULT_WALL_KP       = 0.0150f;
+constexpr float DEFAULT_WALL_KI       = 0.0000f;
+constexpr float DEFAULT_WALL_KD       = 0.0020f;
+constexpr float DEFAULT_WALL_STEER    = 0.5000f;
+constexpr float DEFAULT_WALL_SPEED    = 0.20f;
 
 // -----------------------------------------------------------------------------
-//  Default PID parameters (from best_pid_params.json)
+//  Compatibility Aliases for Un-migrated Modules
 // -----------------------------------------------------------------------------
-constexpr float PID_KP_DEFAULT = 0.0256f;
-constexpr float PID_KI_DEFAULT = 0.0072f;
-constexpr float PID_KD_DEFAULT = 0.0017f;
-constexpr float PID_MAX_STEERING_DEF = 0.6226f;
-constexpr float PID_SPEED_DEFAULT =
-    0.25f; // Reduced speed for finer delta phase micro-steps (was 0.4926f)
-constexpr float MAX_DELTA_PHASE =
-    0.0025f; // Max delta phase per 100Hz micro-step (~0.9 deg of gait cycle)
+constexpr float GROUND_DISTANCE_DEFAULT = DEFAULT_GROUND_HEIGHT;
+constexpr float LIFT_HEIGHT_DEFAULT     = DEFAULT_LIFT_HEIGHT;
+constexpr float STRIDE_DEFAULT          = DEFAULT_STRIDE;
+constexpr float PID_KP_DEFAULT          = DEFAULT_LINE_KP;
+constexpr float PID_KI_DEFAULT          = DEFAULT_LINE_KI;
+constexpr float PID_KD_DEFAULT          = DEFAULT_LINE_KD;
+constexpr float PID_MAX_STEERING_DEF    = DEFAULT_LINE_STEER;
+constexpr float PID_SPEED_DEFAULT       = DEFAULT_LINE_SPEED;
+constexpr uint32_t TICK_MS              = CONTROL_LOOP_US / 1000;
 
-// -----------------------------------------------------------------------------
-//  Control loop timing
-// -----------------------------------------------------------------------------
-constexpr uint32_t GAIT_LOOP_US = 20000; // 50 Hz gait & servo loop (20 ms)
-constexpr uint32_t WS_SEND_MS =
-    100; // WebSocket push rate (10 Hz - prevents TCP queue saturation)
 
-// -----------------------------------------------------------------------------
-//  Failsafe
-// -----------------------------------------------------------------------------
-constexpr uint32_t CMD_TIMEOUT_MS =
-    500; // Stop robot if no command received within 500 ms

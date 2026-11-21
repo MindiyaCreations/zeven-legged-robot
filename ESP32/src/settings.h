@@ -1,0 +1,260 @@
+#pragma once
+// =============================================================================
+//  settings.h – Persistent Robot Settings & NVS Flash Storage Manager
+//  Robot: EN2533 Zeven Quadruped (ESP32-S3)
+//
+//  Manages runtime-tunable configurations and persists them in NVS Flash:
+//    1. Gait Configuration     (Namespace: "gait_cfg")
+//    2. Line Following PID     (Namespace: "line_cfg")
+//    3. Wall Following PID     (Namespace: "wall_cfg")
+//    4. Servo Angular Trims    (Namespace: "trims")
+// =============================================================================
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <cmath>
+#include "config.h"
+
+// -----------------------------------------------------------------------------
+//  Settings Data Structures
+// -----------------------------------------------------------------------------
+struct GaitSettings {
+    float ground_height; // Standing body height (Cy, mm)
+    float lift_height;   // Swing foot apex lift (mm)
+    float stride;        // Step length (mm)
+};
+
+struct LineSettings {
+    float kp;
+    float ki;
+    float kd;
+    float max_steer;
+    float speed;
+};
+
+struct WallSettings {
+    float kp;
+    float ki;
+    float kd;
+    float max_steer;
+    float speed;
+};
+
+// ── ToF Calibration Offsets & LPF Alpha ──────────────────────────────────────
+struct ToFSettings {
+    int16_t front_offset_mm = 0; // Front ToF mounting offset in mm (-300..+300)
+    int16_t left_offset_mm  = 0; // Left ToF mounting offset in mm  (-300..+300)
+    int16_t right_offset_mm = 0; // Right ToF mounting offset in mm (-300..+300)
+    float   lpf_alpha       = DEFAULT_TOF_LPF_ALPHA; // Low-pass filter weight (0.01..1.0)
+};
+
+// -----------------------------------------------------------------------------
+//  Master Robot Settings Class
+// -----------------------------------------------------------------------------
+class RobotSettings {
+public:
+    GaitSettings gait;
+    LineSettings line;
+    WallSettings wall;
+    ToFSettings  tof;
+    float servo_trim[8];
+
+    /**
+     * Load all settings from NVS Flash.
+     * Falls back to FactoryDefaults if keys do not exist or are invalid (NaN).
+     */
+    void loadAll() {
+        loadGait();
+        loadLine();
+        loadWall();
+        loadToF();
+        loadTrims();
+    }
+
+    // -------------------------------------------------------------------------
+    //  1. Gait Settings
+    // -------------------------------------------------------------------------
+    void loadGait() {
+        Preferences prefs;
+        prefs.begin("gait_cfg", true);
+        gait.ground_height = validateFloat(prefs.getFloat("ground", DEFAULT_GROUND_HEIGHT),
+                                           GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX, DEFAULT_GROUND_HEIGHT);
+        gait.lift_height   = validateFloat(prefs.getFloat("lift", DEFAULT_LIFT_HEIGHT),
+                                           LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX, DEFAULT_LIFT_HEIGHT);
+        gait.stride        = validateFloat(prefs.getFloat("stride", DEFAULT_STRIDE),
+                                           STRIDE_MIN, STRIDE_MAX, DEFAULT_STRIDE);
+        prefs.end();
+        Serial.printf("[SETTINGS] Gait: Height=%.1fmm, Lift=%.1fmm, Stride=%.1fmm\n",
+                      gait.ground_height, gait.lift_height, gait.stride);
+    }
+
+    void saveGait() {
+        Preferences prefs;
+        prefs.begin("gait_cfg", false);
+        prefs.putFloat("ground", gait.ground_height);
+        prefs.putFloat("lift",   gait.lift_height);
+        prefs.putFloat("stride", gait.stride);
+        prefs.end();
+        Serial.println("[SETTINGS] Gait saved to NVS.");
+    }
+
+    // -------------------------------------------------------------------------
+    //  2. Line Following Settings
+    // -------------------------------------------------------------------------
+    void loadLine() {
+        Preferences prefs;
+        prefs.begin("line_cfg", true);
+        line.kp        = validateFloat(prefs.getFloat("kp",    DEFAULT_LINE_KP),    0.0f, 1.0f, DEFAULT_LINE_KP);
+        line.ki        = validateFloat(prefs.getFloat("ki",    DEFAULT_LINE_KI),    0.0f, 1.0f, DEFAULT_LINE_KI);
+        line.kd        = validateFloat(prefs.getFloat("kd",    DEFAULT_LINE_KD),    0.0f, 1.0f, DEFAULT_LINE_KD);
+        line.max_steer = validateFloat(prefs.getFloat("steer", DEFAULT_LINE_STEER), 0.1f, 1.0f, DEFAULT_LINE_STEER);
+        line.speed     = validateFloat(prefs.getFloat("speed", DEFAULT_LINE_SPEED), 0.05f, 1.0f, DEFAULT_LINE_SPEED);
+        prefs.end();
+        Serial.printf("[SETTINGS] Line PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f\n",
+                      line.kp, line.ki, line.kd, line.max_steer, line.speed);
+    }
+
+    void saveLine() {
+        Preferences prefs;
+        prefs.begin("line_cfg", false);
+        prefs.putFloat("kp",    line.kp);
+        prefs.putFloat("ki",    line.ki);
+        prefs.putFloat("kd",    line.kd);
+        prefs.putFloat("steer", line.max_steer);
+        prefs.putFloat("speed", line.speed);
+        prefs.end();
+        Serial.println("[SETTINGS] Line PID saved to NVS.");
+    }
+
+    // -------------------------------------------------------------------------
+    //  3. Wall Following Settings
+    // -------------------------------------------------------------------------
+    void loadWall() {
+        Preferences prefs;
+        prefs.begin("wall_cfg", true);
+        wall.kp        = validateFloat(prefs.getFloat("kp",    DEFAULT_WALL_KP),    0.0f, 1.0f, DEFAULT_WALL_KP);
+        wall.ki        = validateFloat(prefs.getFloat("ki",    DEFAULT_WALL_KI),    0.0f, 1.0f, DEFAULT_WALL_KI);
+        wall.kd        = validateFloat(prefs.getFloat("kd",    DEFAULT_WALL_KD),    0.0f, 1.0f, DEFAULT_WALL_KD);
+        wall.max_steer = validateFloat(prefs.getFloat("steer", DEFAULT_WALL_STEER), 0.1f, 1.0f, DEFAULT_WALL_STEER);
+        wall.speed     = validateFloat(prefs.getFloat("speed", DEFAULT_WALL_SPEED), 0.05f, 1.0f, DEFAULT_WALL_SPEED);
+        prefs.end();
+        Serial.printf("[SETTINGS] Wall PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f\n",
+                      wall.kp, wall.ki, wall.kd, wall.max_steer, wall.speed);
+    }
+
+    void saveWall() {
+        Preferences prefs;
+        prefs.begin("wall_cfg", false);
+        prefs.putFloat("kp",    wall.kp);
+        prefs.putFloat("ki",    wall.ki);
+        prefs.putFloat("kd",    wall.kd);
+        prefs.putFloat("steer", wall.max_steer);
+        prefs.putFloat("speed", wall.speed);
+        prefs.end();
+        Serial.println("[SETTINGS] Wall PID saved to NVS.");
+    }
+
+    // -------------------------------------------------------------------------
+    //  4. ToF Distance Sensor Calibration Offsets (-300mm to +300mm)
+    // -------------------------------------------------------------------------
+    void loadToF() {
+        Preferences prefs;
+        prefs.begin("tof_cfg", true);
+        tof.front_offset_mm = constrain((int16_t)prefs.getShort("f_off", 0), -300, 300);
+        tof.left_offset_mm  = constrain((int16_t)prefs.getShort("l_off", 0), -300, 300);
+        tof.right_offset_mm = constrain((int16_t)prefs.getShort("r_off", 0), -300, 300);
+        tof.lpf_alpha       = validateFloat(prefs.getFloat("alpha", DEFAULT_TOF_LPF_ALPHA), 0.01f, 1.0f, DEFAULT_TOF_LPF_ALPHA);
+        prefs.end();
+        Serial.printf("[SETTINGS] ToF: Offsets=[%+d, %+d, %+d]mm, Alpha=%.2f\n",
+                      tof.front_offset_mm, tof.left_offset_mm, tof.right_offset_mm, tof.lpf_alpha);
+    }
+
+    void saveToF() {
+        Preferences prefs;
+        prefs.begin("tof_cfg", false);
+        prefs.putShort("f_off", tof.front_offset_mm);
+        prefs.putShort("l_off", tof.left_offset_mm);
+        prefs.putShort("r_off", tof.right_offset_mm);
+        prefs.putFloat("alpha", tof.lpf_alpha);
+        prefs.end();
+        Serial.println("[SETTINGS] ToF Offsets & LPF saved to NVS.");
+    }
+
+    // -------------------------------------------------------------------------
+    //  5. Servo Trims Settings
+    // -------------------------------------------------------------------------
+    void loadTrims() {
+        Preferences prefs;
+        prefs.begin("trims", true);
+        for (int i = 0; i < 8; i++) {
+            char k[8];
+            snprintf(k, sizeof(k), "t%d", i);
+            float t = prefs.getFloat(k, 0.0f);
+            servo_trim[i] = validateFloat(t, -15.0f, 15.0f, 0.0f);
+        }
+        prefs.end();
+        Serial.printf("[SETTINGS] Trims: [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f]\n",
+                      servo_trim[0], servo_trim[1], servo_trim[2], servo_trim[3],
+                      servo_trim[4], servo_trim[5], servo_trim[6], servo_trim[7]);
+    }
+
+    void saveTrims() {
+        Preferences prefs;
+        prefs.begin("trims", false);
+        for (int i = 0; i < 8; i++) {
+            char k[8];
+            snprintf(k, sizeof(k), "t%d", i);
+            prefs.putFloat(k, servo_trim[i]);
+        }
+        prefs.end();
+        Serial.println("[SETTINGS] Trims saved to NVS.");
+    }
+
+    // -------------------------------------------------------------------------
+    //  5. Reset Everything to Factory Defaults
+    // -------------------------------------------------------------------------
+    void resetToFactory() {
+        gait.ground_height = DEFAULT_GROUND_HEIGHT;
+        gait.lift_height   = DEFAULT_LIFT_HEIGHT;
+        gait.stride        = DEFAULT_STRIDE;
+
+        line.kp            = DEFAULT_LINE_KP;
+        line.ki            = DEFAULT_LINE_KI;
+        line.kd            = DEFAULT_LINE_KD;
+        line.max_steer     = DEFAULT_LINE_STEER;
+        line.speed         = DEFAULT_LINE_SPEED;
+
+        wall.kp            = DEFAULT_WALL_KP;
+        wall.ki            = DEFAULT_WALL_KI;
+        wall.kd            = DEFAULT_WALL_KD;
+        wall.max_steer     = DEFAULT_WALL_STEER;
+        wall.speed         = DEFAULT_WALL_SPEED;
+
+        tof.front_offset_mm = 0;
+        tof.left_offset_mm  = 0;
+        tof.right_offset_mm = 0;
+        tof.lpf_alpha       = DEFAULT_TOF_LPF_ALPHA;
+
+        for (int i = 0; i < 8; i++) {
+            servo_trim[i] = 0.0f;
+        }
+
+        saveGait();
+        saveLine();
+        saveWall();
+        saveToF();
+        saveTrims();
+        Serial.println("[SETTINGS] Reset to Factory Defaults and saved to NVS.");
+    }
+
+private:
+    static float validateFloat(float val, float minVal, float maxVal, float fallback) {
+        if (isnan(val) || isinf(val)) return fallback;
+        if (val < minVal) return minVal;
+        if (val > maxVal) return maxVal;
+        return val;
+    }
+};
+
+// Global instance accessible throughout the firmware
+inline RobotSettings g_settings;

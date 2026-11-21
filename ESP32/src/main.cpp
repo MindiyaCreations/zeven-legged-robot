@@ -152,23 +152,30 @@ LegInfo      currentLegInfo[4];
 //  Line Sensor Centroid Calculation (Yahboom 8-ch tracking)
 // -----------------------------------------------------------------------------
 void computeLineError() {
-    const float* readings = sensors_get_ir_vals();
-    // 8 sensor offsets in mm: [-38.5, -27.5, -16.5, -5.5, +5.5, +16.5, +27.5, +38.5]
-    static const float offsets[8] = {-38.5f, -27.5f, -16.5f, -5.5f, 5.5f, 16.5f, 27.5f, 38.5f};
+    const uint8_t* readings = sensors_get_ir_vals();
+    // 8 sensor millimeter offsets relative to center: [-35, -25, -15, -5, +5, +15, +25, +35]
+    static const int16_t offsets[8] = {-35, -25, -15, -5, 5, 15, 25, 35};
 
-    float total_weight = 0.0f;
-    float weighted_sum = 0.0f;
+    int16_t active_count = 0;
+    int16_t weighted_sum = 0;
 
     for (int i = 0; i < 8; i++) {
-        total_weight += readings[i];
-        weighted_sum += readings[i] * offsets[i];
+        if (readings[i]) {
+            active_count++;
+            weighted_sum += offsets[i];
+        }
     }
 
-    if (total_weight < 0.2f) {
+    if (active_count == 0) {
         pid.on_line = false;
+        pid.error_mm = 0.0f;
     } else {
         pid.on_line = true;
-        pid.error_mm = weighted_sum / total_weight;
+        // Pure integer centroid error with nearest-integer rounding
+        int16_t err_mm = (weighted_sum >= 0)
+            ? (int16_t)((weighted_sum + (active_count >> 1)) / active_count)
+            : (int16_t)((weighted_sum - (active_count >> 1)) / active_count);
+        pid.error_mm = (float)err_mm;
     }
 }
 
