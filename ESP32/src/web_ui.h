@@ -667,6 +667,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <div class="subgroup-title"><span>ORIENTATION (DEG)</span></div>
           <div class="imu-angle-row"><span>Pitch:</span><b id="imuPitch" style="color: var(--accent-cyan);">0.0°</b></div>
           <div class="imu-angle-row"><span>Roll:</span><b id="imuRoll" style="color: var(--accent-cyan);">0.0°</b></div>
+          <div class="imu-angle-row"><span>Yaw (Kalman):</span><b id="imuYaw" style="color: var(--accent-amber);">0.0°</b></div>
         </div>
         <div class="imu-card">
           <div class="subgroup-title"><span>ACCELEROMETER (mg)</span></div>
@@ -780,6 +781,18 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button class="danger" onclick="stopRobot()">EMERGENCY STOP</button>
       </div>
 
+      <!-- Autonomous IMU Precision Turn Maneuvers -->
+      <div style="font-size: 0.70rem; color: var(--accent-cyan); font-weight: 700; margin-top: 8px;">
+        PRECISION IMU TURNS:
+      </div>
+      <div class="btn-row" style="margin-top: 3px;">
+        <button style="flex: 1; padding: 4px; font-size: 0.70rem;" onclick="triggerTurn('left')">↰ 90° LEFT</button>
+        <button style="flex: 1; padding: 4px; font-size: 0.70rem;" onclick="triggerTurn('right')">↱ 90° RIGHT</button>
+        <button style="flex: 1.1; padding: 4px; font-size: 0.70rem;" onclick="triggerTurn('left_line')">⮢ LEFT LINE</button>
+        <button style="flex: 1.1; padding: 4px; font-size: 0.70rem;" onclick="triggerTurn('right_line')">⮣ RIGHT LINE</button>
+        <button style="flex: 1; padding: 4px; font-size: 0.70rem; background: #6366f1; color: white;" onclick="triggerTurn('uturn')">↺ 120° U-TURN</button>
+      </div>
+
       <!-- Speed Presets -->
       <div style="display: flex; gap: 6px; margin-top: 4px;">
         <button style="flex: 1; padding: 5px;" onclick="setSpeedPreset(1.0)">1.0x (Med)</button>
@@ -844,6 +857,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <div class="slider-item">
             <div class="slider-label"><span>Max Steering</span><span id="val_line_steer">1.0</span></div>
             <input type="range" id="p_line_steer" min="0.2" max="1.5" step="0.05" value="1.0" oninput="updateCalLabel('line_steer', this.value, '')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Junction Forward Distance (mm)</span><span id="val_line_junc_fwd">35.0 mm</span></div>
+            <input type="range" id="p_line_junc_fwd" min="0" max="150" step="1" value="35" oninput="updateCalLabel('line_junc_fwd', this.value, ' mm')">
           </div>
         </div>
         <button class="primary" style="margin-top: 6px;" onclick="applyLineCal(true)">💾 SAVE LINE PID TO FLASH</button>
@@ -1226,6 +1243,15 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     sendApiOrWs('/api/settings/gait', payload, save ? '💾 Gait saved via REST/WS' : 'Gait applied');
   }
 
+  function triggerTurn(t) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "action", action: "turn_" + t }));
+    } else {
+      fetch('/api/turn/' + t, { method: 'POST' }).catch(e => console.warn(e));
+    }
+    showTrimToast('⚡ Executing: ' + t.toUpperCase());
+  }
+
   function applyLineCal(save = false) {
     const payload = {
       cmd: "set_line_pid",
@@ -1233,6 +1259,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       ki: parseFloat(document.getElementById('p_line_ki').value),
       kd: parseFloat(document.getElementById('p_line_kd').value),
       max_steer: parseFloat(document.getElementById('p_line_steer').value),
+      junction_forward_mm: parseFloat(document.getElementById('p_line_junc_fwd').value),
       save: save
     };
     sendApiOrWs('/api/settings/line', payload, save ? '💾 Line PID saved via REST/WS' : 'Line PID applied');
@@ -1503,6 +1530,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (d.imu) {
       document.getElementById('imuPitch').innerText = d.imu.pitch.toFixed(1) + '°';
       document.getElementById('imuRoll').innerText  = d.imu.roll.toFixed(1) + '°';
+      if (document.getElementById('imuYaw') && d.imu.yaw !== undefined) {
+        document.getElementById('imuYaw').innerText = (d.imu.yaw >= 0 ? '+' : '') + d.imu.yaw.toFixed(1) + '°';
+      }
       document.getElementById('imuAx').innerText = d.imu.ax;
       document.getElementById('imuAy').innerText = d.imu.ay;
       document.getElementById('imuAz').innerText = d.imu.az;
@@ -1563,6 +1593,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       updateCalLabel('line_kd', cfg.line.kd, '');
       document.getElementById('p_line_steer').value = cfg.line.max_steer;
       updateCalLabel('line_steer', cfg.line.max_steer, '');
+      if (cfg.line.junction_forward_mm !== undefined) {
+        document.getElementById('p_line_junc_fwd').value = cfg.line.junction_forward_mm;
+        updateCalLabel('line_junc_fwd', cfg.line.junction_forward_mm, ' mm');
+      }
     }
     if (cfg.wall) {
       document.getElementById('p_wall_kp').value = cfg.wall.kp;
@@ -1648,7 +1682,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             const gz = dv.getInt16(47, true);
             const pitch = dv.getInt16(49, true);
             const roll  = dv.getInt16(51, true);
-            const colorId = dv.getUint8(53);
+            const yaw   = dv.getInt16(53, true) / 10.0;
+            const colorId = dv.getUint8(55);
 
             const irVals = [];
             for (let i = 0; i < 8; i++) irVals.push((irMask >> (7 - i)) & 1);
@@ -1664,7 +1699,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
                 { mm: tofLpf[1], raw: tofRaw[1] },
                 { mm: tofLpf[2], raw: tofRaw[2] }
               ],
-              imu: { ax: ax, ay: ay, az: az, gx: gx, gy: gy, gz: gz, pitch: pitch, roll: roll },
+              imu: { ax: ax, ay: ay, az: az, gx: gx, gy: gy, gz: gz, pitch: pitch, roll: roll, yaw: yaw },
               color: { id: colorId }
             });
           }

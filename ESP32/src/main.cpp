@@ -157,11 +157,12 @@ String serializeSettingsJson() {
     gait["speed"]    = pid.speed / DEFAULT_LINE_SPEED;
 
     JsonObject line = doc["line"].to<JsonObject>();
-    line["kp"]        = g_settings.line.kp;
-    line["ki"]        = g_settings.line.ki;
-    line["kd"]        = g_settings.line.kd;
-    line["max_steer"] = g_settings.line.max_steer;
-    line["speed"]     = g_settings.line.speed;
+    line["kp"]                  = g_settings.line.kp;
+    line["ki"]                  = g_settings.line.ki;
+    line["kd"]                  = g_settings.line.kd;
+    line["max_steer"]           = g_settings.line.max_steer;
+    line["speed"]               = g_settings.line.speed;
+    line["junction_forward_mm"] = g_settings.line.junction_forward_mm;
 
     JsonObject wall = doc["wall"].to<JsonObject>();
     wall["kp"]        = g_settings.wall.kp;
@@ -214,6 +215,186 @@ void sendAllSettingsWs(AsyncWebSocketClient* client = nullptr) {
 }
 
 // -----------------------------------------------------------------------------
+//  Autonomous IMU-Guided Maneuvers (5 Precise Turn Kinematics)
+// -----------------------------------------------------------------------------
+enum class ManeuverType : uint8_t {
+    NONE = 0,
+    TURN_LEFT_90,    // 1. Standalone 90° turn left (Right pos, Left neg stride)
+    TURN_RIGHT_90,   // 2. Standalone 90° turn right (Left pos, Right neg stride)
+    TURN_LEFT_LINE,  // 3. Move forward NVS mm -> Turn left 60° -> Lock line with center sensors
+    TURN_RIGHT_LINE, // 4. Move forward NVS mm -> Turn right 60° -> Lock line with center sensors
+    UTURN_120        // 5. U-turn: rotate 120° from IMU
+};
+
+enum class ManeuverSubState : uint8_t {
+    IDLE = 0,
+    FORWARD_MM,    // Move forward junction_forward_mm
+    IMU_TURN,      // Spot pivot turn until IMU yaw reaches angle
+    LINE_SEEK      // Continue pivot turn until center sensors (0x18) detect line
+};
+
+struct ManeuverController {
+    ManeuverType     type           = ManeuverType::NONE;
+    ManeuverSubState state          = ManeuverSubState::IDLE;
+    float            startYaw       = 0.0f;
+    float            targetAngleDeg = 0.0f;
+    float            turnDirection  = 0.0f; // -1.0 for Left, +1.0 for Right
+    float            forwardMmGoal  = 0.0f;
+    unsigned long    stateStartMs   = 0;
+    ControlMode      returnMode     = ControlMode::STOP;
+
+    bool isActive() const { return type != ManeuverType::NONE; }
+
+    void start(ManeuverType m, ControlMode resumeMode = ControlMode::STOP) {
+        type = m;
+        returnMode = resumeMode;
+        stateStartMs = millis();
+        startYaw = sensors.getYaw();
+
+        switch (m) {
+            case ManeuverType::TURN_LEFT_90:
+                // Standalone Turn Left (Right positive stride, left negative stride)
+                state = ManeuverSubState::IMU_TURN;
+                targetAngleDeg = IMU_TURN_LEFT_90_DEG; // 90.0 deg
+                turnDirection = -1.0f;
+                gaitCtrl.strideTarget = 0.0f;
+                gaitCtrl.turnTarget   = -1.0f;
+                gaitCtrl.liftTarget   = 1.0f;
+                Serial.println(F("[MANEUVER] Starting Standalone 90° Turn Left (IMU Kalman-guided)..."));
+                break;
+
+            case ManeuverType::TURN_RIGHT_90:
+                // Standalone Turn Right (Left positive stride, right negative stride)
+                state = ManeuverSubState::IMU_TURN;
+                targetAngleDeg = IMU_TURN_RIGHT_90_DEG; // 90.0 deg
+                turnDirection = +1.0f;
+                gaitCtrl.strideTarget = 0.0f;
+                gaitCtrl.turnTarget   = +1.0f;
+                gaitCtrl.liftTarget   = 1.0f;
+                Serial.println(F("[MANEUVER] Starting Standalone 90° Turn Right (IMU Kalman-guided)..."));
+                break;
+
+            case ManeuverType::TURN_LEFT_LINE:
+                // Turn Left Line: forward NVS mm -> 60° IMU turn -> line acquisition
+                state = ManeuverSubState::FORWARD_MM;
+                forwardMmGoal = g_settings.line.junction_forward_mm;
+                targetAngleDeg = IMU_TURN_LINE_PRE_DEG; // 60.0 deg
+                turnDirection = -1.0f;
+                gaitCtrl.resetDistanceWalked();
+                gaitCtrl.walkForward();
+                Serial.printf("[MANEUVER] Turn Left Line: moving forward %.1f mm from NVS...\n", forwardMmGoal);
+                break;
+
+            case ManeuverType::TURN_RIGHT_LINE:
+                // Turn Right Line: forward NVS mm -> 60° IMU turn -> line acquisition
+                state = ManeuverSubState::FORWARD_MM;
+                forwardMmGoal = g_settings.line.junction_forward_mm;
+                targetAngleDeg = IMU_TURN_LINE_PRE_DEG; // 60.0 deg
+                turnDirection = +1.0f;
+                gaitCtrl.resetDistanceWalked();
+                gaitCtrl.walkForward();
+                Serial.printf("[MANEUVER] Turn Right Line: moving forward %.1f mm from NVS...\n", forwardMmGoal);
+                break;
+
+            case ManeuverType::UTURN_120:
+                // U-turn: rotate 120° from IMU
+                state = ManeuverSubState::IMU_TURN;
+                targetAngleDeg = IMU_UTURN_DEG; // 120.0 deg
+                turnDirection = -1.0f;
+                gaitCtrl.strideTarget = 0.0f;
+                gaitCtrl.turnTarget   = -1.0f;
+                gaitCtrl.liftTarget   = 1.0f;
+                Serial.println(F("[MANEUVER] Starting U-Turn 120° (IMU Kalman-guided)..."));
+                break;
+
+            default:
+                stop();
+                break;
+        }
+    }
+
+    void stop() {
+        type = ManeuverType::NONE;
+        state = ManeuverSubState::IDLE;
+        gaitCtrl.stop();
+        currentMode = returnMode;
+    }
+
+    void update(uint8_t irMask, float currentYaw) {
+        if (!isActive()) return;
+        unsigned long now = millis();
+        float deltaYaw = fabsf(currentYaw - startYaw);
+
+        switch (state) {
+            case ManeuverSubState::FORWARD_MM:
+                if (gaitCtrl.getDistanceWalked() >= forwardMmGoal || (now - stateStartMs) >= 4000) {
+                    state = ManeuverSubState::IMU_TURN;
+                    startYaw = currentYaw; // Reset baseline for turn phase
+                    stateStartMs = now;
+                    gaitCtrl.strideTarget = 0.0f;
+                    gaitCtrl.turnTarget   = turnDirection;
+                    gaitCtrl.liftTarget   = 1.0f;
+                    Serial.printf("[MANEUVER] Fwd done (%.1fmm). Starting %s turn for %.1f deg...\n",
+                                  gaitCtrl.getDistanceWalked(),
+                                  (turnDirection < 0 ? "Left" : "Right"), targetAngleDeg);
+                }
+                break;
+
+            case ManeuverSubState::IMU_TURN:
+                gaitCtrl.strideTarget = 0.0f;
+                gaitCtrl.turnTarget   = turnDirection;
+                gaitCtrl.liftTarget   = 1.0f;
+
+                if (deltaYaw >= targetAngleDeg || (now - stateStartMs) >= 6000) {
+                    if (type == ManeuverType::TURN_LEFT_LINE || type == ManeuverType::TURN_RIGHT_LINE) {
+                        state = ManeuverSubState::LINE_SEEK;
+                        stateStartMs = now;
+                        Serial.println(F("[MANEUVER] 60° reached. Turning until center sensor on line..."));
+                    } else {
+                        Serial.printf("[MANEUVER] Turn completed! Reached %.1f deg (target: %.1f deg)\n",
+                                      deltaYaw, targetAngleDeg);
+                        type = ManeuverType::NONE;
+                        state = ManeuverSubState::IDLE;
+                        currentMode = returnMode;
+                        if (currentMode == ControlMode::STOP) {
+                            gaitCtrl.stop();
+                        } else {
+                            gaitCtrl.walkForward();
+                        }
+                    }
+                }
+                break;
+
+            case ManeuverSubState::LINE_SEEK:
+                gaitCtrl.strideTarget = 0.0f;
+                gaitCtrl.turnTarget   = turnDirection;
+                gaitCtrl.liftTarget   = 1.0f;
+
+                // Center sensors S4 (bit 4, 0x10) or S5 (bit 3, 0x08) -> bitmask 0x18
+                if ((irMask & 0x18) != 0 || (now - stateStartMs) >= 4000) {
+                    Serial.println(F("[MANEUVER] Center sensors (S4/S5) locked onto line! Maneuver complete."));
+                    type = ManeuverType::NONE;
+                    state = ManeuverSubState::IDLE;
+                    pid.integral = 0.0f;
+                    pid.last_error = 0.0f;
+                    currentMode = returnMode;
+                    if (currentMode == ControlMode::STOP) {
+                        gaitCtrl.stop();
+                    } else {
+                        gaitCtrl.walkForward();
+                    }
+                }
+                break;
+
+            default:
+                break;
+        }
+    }
+};
+
+static ManeuverController g_maneuver;
+
+// -----------------------------------------------------------------------------
 //  Command Processor (Runs strictly on Core 1 inside motionTask)
 // -----------------------------------------------------------------------------
 void processCommand(const RobotCommand &cmd) {
@@ -225,6 +406,18 @@ void processCommand(const RobotCommand &cmd) {
             } else if (strcmp(cmd.text, "back") == 0 || strcmp(cmd.text, "bwd") == 0) {
                 currentMode = ControlMode::MANUAL;
                 gaitCtrl.walkBackward();
+            } else if (strcmp(cmd.text, "turn_left") == 0 || strcmp(cmd.text, "left_90") == 0) {
+                // Autonomous 90° Turn Left (Right positive stride, left negative stride)
+                g_maneuver.start(ManeuverType::TURN_LEFT_90, ControlMode::STOP);
+            } else if (strcmp(cmd.text, "turn_right") == 0 || strcmp(cmd.text, "right_90") == 0) {
+                // Autonomous 90° Turn Right (Left positive stride, right negative stride)
+                g_maneuver.start(ManeuverType::TURN_RIGHT_90, ControlMode::STOP);
+            } else if (strcmp(cmd.text, "turn_left_line") == 0) {
+                // Autonomous Turn Left Line: forward NVS mm -> 60° IMU turn -> line seek
+                g_maneuver.start(ManeuverType::TURN_LEFT_LINE, ControlMode::STOP);
+            } else if (strcmp(cmd.text, "turn_right_line") == 0) {
+                // Autonomous Turn Right Line: forward NVS mm -> 60° IMU turn -> line seek
+                g_maneuver.start(ManeuverType::TURN_RIGHT_LINE, ControlMode::STOP);
             } else if (strcmp(cmd.text, "left") == 0) {
                 currentMode = ControlMode::MANUAL;
                 gaitCtrl.turnLeft();
@@ -232,9 +425,10 @@ void processCommand(const RobotCommand &cmd) {
                 currentMode = ControlMode::MANUAL;
                 gaitCtrl.turnRight();
             } else if (strcmp(cmd.text, "uturn") == 0) {
-                currentMode = ControlMode::MANUAL;
-                gaitCtrl.uTurn();
+                // Autonomous 120° U-turn from IMU
+                g_maneuver.start(ManeuverType::UTURN_120, ControlMode::STOP);
             } else {
+                g_maneuver.stop();
                 currentMode = ControlMode::STOP;
                 gaitCtrl.stop();
                 gaitCtrl.standPose(currentTargets);
@@ -244,8 +438,7 @@ void processCommand(const RobotCommand &cmd) {
             break;
 
         case CmdType::U_TURN:
-            currentMode = ControlMode::MANUAL;
-            gaitCtrl.uTurn();
+            g_maneuver.start(ManeuverType::UTURN_120, ControlMode::STOP);
             lastCmdMs = millis();
             break;
 
@@ -375,18 +568,8 @@ void processCommand(const RobotCommand &cmd) {
 }
 
 // -----------------------------------------------------------------------------
-//  Line Following State Machines (With and Without 90° Junctions)
+//  Line Following Controllers (With and Without 90° Junctions)
 // -----------------------------------------------------------------------------
-enum class Line90TurnState : uint8_t {
-    TRACKING,       // Standard forward line tracking PID
-    TURNING_90,     // In-place spot turn (min duration to swing off old line)
-    REACQUIRING     // Waiting for center sensors S4/S5 to lock onto new perpendicular line
-};
-
-static Line90TurnState s_line90State = Line90TurnState::TRACKING;
-static unsigned long   s_turnStartMs = 0;
-static float           s_turnDirection = 0.0f; // -1.0 for left, +1.0 for right
-
 void executeLineFollow(bool handle90Turns) {
     portENTER_CRITICAL(&g_telemMux);
     float err = g_telemMailbox.lineError;
@@ -414,89 +597,28 @@ void executeLineFollow(bool handle90Turns) {
     }
 
     // -------------------------------------------------------------
-    // Mode B: Autonomous Line Follow WITH 90° Sharp Turn Handling
+    // Mode B: Autonomous Line Follow WITH 90° Junction Handling
     // -------------------------------------------------------------
-    unsigned long now = millis();
+    if (junc == JunctionType::LEFT_TURN || junc == JunctionType::T_JUNCTION) {
+        Serial.println(F("[LINE 90] Detected Left/T Junction -> Initiating Turn Left Line maneuver"));
+        g_maneuver.start(ManeuverType::TURN_LEFT_LINE, ControlMode::LINE_FOLLOW_90);
+        return;
+    } else if (junc == JunctionType::RIGHT_TURN) {
+        Serial.println(F("[LINE 90] Detected Right Junction -> Initiating Turn Right Line maneuver"));
+        g_maneuver.start(ManeuverType::TURN_RIGHT_LINE, ControlMode::LINE_FOLLOW_90);
+        return;
+    }
 
-    switch (s_line90State) {
-        case Line90TurnState::TRACKING: {
-            // Check for 90° turn junction
-            if (junc == JunctionType::LEFT_TURN) {
-                s_line90State = Line90TurnState::TURNING_90;
-                s_turnStartMs = now;
-                s_turnDirection = -1.0f; // Turn Left
-                gaitCtrl.turnLeft();
-                Serial.println(F("[LINE 90] Detected 90° LEFT TURN -> Spot turning Left"));
-                return;
-            } else if (junc == JunctionType::RIGHT_TURN) {
-                s_line90State = Line90TurnState::TURNING_90;
-                s_turnStartMs = now;
-                s_turnDirection = +1.0f; // Turn Right
-                gaitCtrl.turnRight();
-                Serial.println(F("[LINE 90] Detected 90° RIGHT TURN -> Spot turning Right"));
-                return;
-            } else if (junc == JunctionType::T_JUNCTION) {
-                // T-Junction: take left branch by default
-                s_line90State = Line90TurnState::TURNING_90;
-                s_turnStartMs = now;
-                s_turnDirection = -1.0f;
-                gaitCtrl.turnLeft();
-                Serial.println(F("[LINE 90] Detected T-JUNCTION -> Turning Left"));
-                return;
-            }
-
-            // Normal tracking PID when on line
-            if (onLine) {
-                float steering = g_settings.line.kp * err;
-                float maxSteer = g_settings.line.max_steer;
-                gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steering));
-                gaitCtrl.strideTarget = 1.0f;
-                gaitCtrl.turnTarget   = 0.0f;
-                gaitCtrl.liftTarget   = 1.0f;
-            } else {
-                gaitCtrl.strideTarget = 0.5f;
-            }
-            break;
-        }
-
-        case Line90TurnState::TURNING_90: {
-            // Minimum turn window (350 ms) ensures robot body clears the old line orientation
-            constexpr unsigned long MIN_TURN_MS = 350;
-            gaitCtrl.strideTarget = 0.0f;
-            gaitCtrl.turnTarget   = s_turnDirection;
-            gaitCtrl.liftTarget   = 1.0f;
-
-            if (now - s_turnStartMs >= MIN_TURN_MS) {
-                s_line90State = Line90TurnState::REACQUIRING;
-                Serial.println(F("[LINE 90] Cleared junction -> Searching for line"));
-            }
-            break;
-        }
-
-        case Line90TurnState::REACQUIRING: {
-            constexpr unsigned long MAX_TURN_TIMEOUT_MS = 3500;
-
-            // Check if center sensors S4 (bit 4) or S5 (bit 3) have locked onto new line
-            bool centerAcquired = (irMask & 0x18) != 0;
-            bool onLineReacquired = onLine && (fabsf(err) <= 15.0f);
-
-            if (centerAcquired || onLineReacquired) {
-                s_line90State = Line90TurnState::TRACKING;
-                gaitCtrl.walkForward();
-                pid.integral = 0.0f;
-                pid.last_error = 0.0f;
-                Serial.println(F("[LINE 90] Line re-acquired! Resuming forward PID"));
-            } else if (now - s_turnStartMs >= MAX_TURN_TIMEOUT_MS) {
-                s_line90State = Line90TurnState::TRACKING;
-                gaitCtrl.walkForward();
-                Serial.println(F("[LINE 90] Turn timeout reached, resuming tracking"));
-            } else {
-                gaitCtrl.strideTarget = 0.0f;
-                gaitCtrl.turnTarget   = s_turnDirection;
-                gaitCtrl.liftTarget   = 1.0f;
-            }
-            break;
-        }
+    // Normal tracking PID when on line
+    if (onLine) {
+        float steering = g_settings.line.kp * err;
+        float maxSteer = g_settings.line.max_steer;
+        gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steering));
+        gaitCtrl.strideTarget = 1.0f;
+        gaitCtrl.turnTarget   = 0.0f;
+        gaitCtrl.liftTarget   = 1.0f;
+    } else {
+        gaitCtrl.strideTarget = 0.5f;
     }
 }
 
@@ -517,8 +639,13 @@ void motionTask(void* pvParameters) {
             processCommand(cmd);
         }
 
-        // 2. Closed-Loop Autonomous Steering
-        if (currentMode == ControlMode::LINE_FOLLOW) {
+        // 2. Closed-Loop Autonomous Maneuvers & Steering
+        if (g_maneuver.isActive()) {
+            portENTER_CRITICAL(&g_telemMux);
+            uint8_t irMask = g_telemMailbox.snapshot.line.raw_mask;
+            portEXIT_CRITICAL(&g_telemMux);
+            g_maneuver.update(irMask, sensors.getYaw());
+        } else if (currentMode == ControlMode::LINE_FOLLOW) {
             executeLineFollow(false); // WITHOUT 90° turns
         } else if (currentMode == ControlMode::LINE_FOLLOW_90) {
             executeLineFollow(true);  // WITH 90° turns
@@ -656,6 +783,7 @@ struct __attribute__((packed)) BinaryTelemetryPacket {
     int16_t  gx, gy, gz;        // mdeg/s                           -> 6 bytes
     int16_t  pitch_deg;         // deg (-180..+180)                 -> 2 bytes
     int16_t  roll_deg;          // deg (-180..+180)                 -> 2 bytes
+    int16_t  yaw_deg;           // 0.1 deg continuous yaw heading   -> 2 bytes
     uint8_t  colorId;           // 0=Red, 1=Green, 2=Blue           -> 1 byte
     uint16_t colorRgb[3];       // R, G, B raw intensities          -> 6 bytes
     uint8_t  ctrlMode;          // ControlMode enum                 -> 1 byte
@@ -724,6 +852,7 @@ void telemetryTask(void* pvParameters) {
 
         pkt.pitch_deg   = snap.snapshot.imu.pitch_deg;
         pkt.roll_deg    = snap.snapshot.imu.roll_deg;
+        pkt.yaw_deg     = (int16_t)roundf(snap.snapshot.imu.yaw_deg * 10.0f);
 
         pkt.colorId     = snap.snapshot.color.color_id;
         pkt.colorRgb[0] = snap.snapshot.color.r;
@@ -829,6 +958,9 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             if (!doc["ki"].isNull())        g_settings.line.ki        = doc["ki"];
             if (!doc["kd"].isNull())        g_settings.line.kd        = doc["kd"];
             if (!doc["max_steer"].isNull()) g_settings.line.max_steer = doc["max_steer"];
+            if (!doc["speed"].isNull())     g_settings.line.speed     = doc["speed"];
+            if (!doc["junction_forward_mm"].isNull()) g_settings.line.junction_forward_mm = constrain((float)doc["junction_forward_mm"], 0.0f, 300.0f);
+            else if (!doc["junc_fwd"].isNull())       g_settings.line.junction_forward_mm = constrain((float)doc["junc_fwd"], 0.0f, 300.0f);
             if (doc["save"] | false) g_settings.saveLine();
             rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -946,6 +1078,8 @@ void setupRestApi() {
                 if (!l["kd"].isNull())        g_settings.line.kd        = l["kd"];
                 if (!l["max_steer"].isNull()) g_settings.line.max_steer = l["max_steer"];
                 if (!l["speed"].isNull())     g_settings.line.speed     = l["speed"];
+                if (!l["junction_forward_mm"].isNull()) g_settings.line.junction_forward_mm = constrain((float)l["junction_forward_mm"], 0.0f, 300.0f);
+                else if (!l["junc_fwd"].isNull())       g_settings.line.junction_forward_mm = constrain((float)l["junc_fwd"], 0.0f, 300.0f);
             }
             if (doc["wall"].is<JsonObject>()) {
                 JsonObject w = doc["wall"];
@@ -1019,6 +1153,8 @@ void setupRestApi() {
             if (!doc["kd"].isNull())        g_settings.line.kd        = doc["kd"];
             if (!doc["max_steer"].isNull()) g_settings.line.max_steer = doc["max_steer"];
             if (!doc["speed"].isNull())     g_settings.line.speed     = doc["speed"];
+            if (!doc["junction_forward_mm"].isNull()) g_settings.line.junction_forward_mm = constrain((float)doc["junction_forward_mm"], 0.0f, 300.0f);
+            else if (!doc["junc_fwd"].isNull())       g_settings.line.junction_forward_mm = constrain((float)doc["junc_fwd"], 0.0f, 300.0f);
             if (doc["save"] | true) g_settings.saveLine();
 
             RobotCommand rcmd; rcmd.type = CmdType::APPLY_SETTINGS;
@@ -1155,6 +1291,7 @@ void setupRestApi() {
         JsonObject imu = doc["imu"].to<JsonObject>();
         imu["pitch"] = snap.snapshot.imu.pitch_deg;
         imu["roll"]  = snap.snapshot.imu.roll_deg;
+        imu["yaw"]   = snap.snapshot.imu.yaw_deg;
         imu["ax"]    = snap.snapshot.imu.ax;
         imu["ay"]    = snap.snapshot.imu.ay;
         imu["az"]    = snap.snapshot.imu.az;
@@ -1206,7 +1343,7 @@ void setupRestApi() {
             request->send(200, "application/json", "{\"status\":\"ok\"}");
         });
 
-    // 14b. POST /api/line_follow - Trigger Line Following with or without 90 deg turns
+        // 14b. POST /api/line_follow - Trigger Line Following with or without 90 deg turns
     server.on("/api/line_follow", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
             JsonDocument doc;
@@ -1221,6 +1358,51 @@ void setupRestApi() {
             xQueueSend(g_cmdQueue, &rcmd, 0);
             request->send(200, "application/json", enable90 ? "{\"status\":\"ok\",\"mode\":\"LINE_FOLLOW_90\"}" : "{\"status\":\"ok\",\"mode\":\"LINE_FOLLOW\"}");
         });
+
+    // 14c. POST /api/turn/left - Autonomous 90° Turn Left (Right pos, Left neg stride, IMU Kalman)
+    server.on("/api/turn/left", HTTP_POST, [](AsyncWebServerRequest *request){
+        RobotCommand rcmd;
+        rcmd.type = CmdType::ACTION;
+        strncpy(rcmd.text, "turn_left", sizeof(rcmd.text) - 1);
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"TURN_LEFT_90\"}");
+    });
+
+    // 14d. POST /api/turn/right - Autonomous 90° Turn Right (Left pos, Right neg stride, IMU Kalman)
+    server.on("/api/turn/right", HTTP_POST, [](AsyncWebServerRequest *request){
+        RobotCommand rcmd;
+        rcmd.type = CmdType::ACTION;
+        strncpy(rcmd.text, "turn_right", sizeof(rcmd.text) - 1);
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"TURN_RIGHT_90\"}");
+    });
+
+    // 14e. POST /api/turn/left_line - Turn Left Line (fwd NVS mm -> 60° IMU -> center line)
+    server.on("/api/turn/left_line", HTTP_POST, [](AsyncWebServerRequest *request){
+        RobotCommand rcmd;
+        rcmd.type = CmdType::ACTION;
+        strncpy(rcmd.text, "turn_left_line", sizeof(rcmd.text) - 1);
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"TURN_LEFT_LINE\"}");
+    });
+
+    // 14f. POST /api/turn/right_line - Turn Right Line (fwd NVS mm -> 60° IMU -> center line)
+    server.on("/api/turn/right_line", HTTP_POST, [](AsyncWebServerRequest *request){
+        RobotCommand rcmd;
+        rcmd.type = CmdType::ACTION;
+        strncpy(rcmd.text, "turn_right_line", sizeof(rcmd.text) - 1);
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"TURN_RIGHT_LINE\"}");
+    });
+
+    // 14g. POST /api/turn/uturn - Autonomous 120° U-Turn (IMU Kalman)
+    server.on("/api/turn/uturn", HTTP_POST, [](AsyncWebServerRequest *request){
+        RobotCommand rcmd;
+        rcmd.type = CmdType::ACTION;
+        strncpy(rcmd.text, "uturn", sizeof(rcmd.text) - 1);
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"turn\":\"UTURN_120\"}");
+    });
 
     // 15. POST /api/gripper - Gripper triggers
     server.on("/api/gripper", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,

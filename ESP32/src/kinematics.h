@@ -322,6 +322,11 @@ public:
   float groundHeight = DEFAULT_GROUND_HEIGHT;
   GaitType gait = GAIT_CREEP;
 
+  // Autonomous maneuver distance tracking (mm)
+  float distanceWalkedMm = 0.0f;
+  void  resetDistanceWalked() { distanceWalkedMm = 0.0f; }
+  float getDistanceWalked() const { return distanceWalkedMm; }
+
   GaitController() {
     initFromSettings();
   }
@@ -625,9 +630,12 @@ public:
     }
 
     // distance travelled in the grab walk
+    float strideEff = (strideScale < 0.0f ? -1.0f : 1.0f) *
+                      smoothStep_k(fabsf(strideScale));
+    if (strideEff > 0.0f) {
+      distanceWalkedMm += effStepLength() * strideEff * dPhase;
+    }
     if (grabWalking) {
-      float strideEff = (strideScale < 0.0f ? -1.0f : 1.0f) *
-                        smoothStep_k(fabsf(strideScale));
       grabWalkedMm += GRAB_WALK_STEP_MM * strideEff * dPhase;
     }
 

@@ -30,6 +30,7 @@ struct LineSettings {
     float kd;
     float max_steer;
     float speed;
+    float junction_forward_mm; // Constant forward travel before 60° turn (mm)
 };
 
 struct WallSettings {
@@ -113,24 +114,26 @@ public:
     void loadLine() {
         Preferences prefs;
         prefs.begin("line_cfg", true);
-        line.kp        = validateFloat(prefs.getFloat("kp",    DEFAULT_LINE_KP),    0.0f, 1.0f, DEFAULT_LINE_KP);
-        line.ki        = validateFloat(prefs.getFloat("ki",    DEFAULT_LINE_KI),    0.0f, 1.0f, DEFAULT_LINE_KI);
-        line.kd        = validateFloat(prefs.getFloat("kd",    DEFAULT_LINE_KD),    0.0f, 1.0f, DEFAULT_LINE_KD);
-        line.max_steer = validateFloat(prefs.getFloat("steer", DEFAULT_LINE_STEER), 0.1f, 1.0f, DEFAULT_LINE_STEER);
-        line.speed     = validateFloat(prefs.getFloat("speed", DEFAULT_LINE_SPEED), 0.05f, 1.0f, DEFAULT_LINE_SPEED);
+        line.kp                  = validateFloat(prefs.getFloat("kp",       DEFAULT_LINE_KP),             0.0f, 1.0f, DEFAULT_LINE_KP);
+        line.ki                  = validateFloat(prefs.getFloat("ki",       DEFAULT_LINE_KI),             0.0f, 1.0f, DEFAULT_LINE_KI);
+        line.kd                  = validateFloat(prefs.getFloat("kd",       DEFAULT_LINE_KD),             0.0f, 1.0f, DEFAULT_LINE_KD);
+        line.max_steer           = validateFloat(prefs.getFloat("steer",    DEFAULT_LINE_STEER),          0.1f, 1.0f, DEFAULT_LINE_STEER);
+        line.speed               = validateFloat(prefs.getFloat("speed",    DEFAULT_LINE_SPEED),          0.05f, 1.0f, DEFAULT_LINE_SPEED);
+        line.junction_forward_mm = validateFloat(prefs.getFloat("junc_fwd", DEFAULT_JUNCTION_FORWARD_MM), 0.0f, 300.0f, DEFAULT_JUNCTION_FORWARD_MM);
         prefs.end();
-        Serial.printf("[SETTINGS] Line PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f\n",
-                      line.kp, line.ki, line.kd, line.max_steer, line.speed);
+        Serial.printf("[SETTINGS] Line PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f, JuncFwd=%.1fmm\n",
+                      line.kp, line.ki, line.kd, line.max_steer, line.speed, line.junction_forward_mm);
     }
 
     void saveLine() {
         Preferences prefs;
         prefs.begin("line_cfg", false);
-        prefs.putFloat("kp",    line.kp);
-        prefs.putFloat("ki",    line.ki);
-        prefs.putFloat("kd",    line.kd);
-        prefs.putFloat("steer", line.max_steer);
-        prefs.putFloat("speed", line.speed);
+        prefs.putFloat("kp",       line.kp);
+        prefs.putFloat("ki",       line.ki);
+        prefs.putFloat("kd",       line.kd);
+        prefs.putFloat("steer",    line.max_steer);
+        prefs.putFloat("speed",    line.speed);
+        prefs.putFloat("junc_fwd", line.junction_forward_mm);
         prefs.end();
         Serial.println("[SETTINGS] Line PID saved to NVS.");
     }
@@ -251,11 +254,12 @@ public:
         gait.lift_height   = DEFAULT_LIFT_HEIGHT;
         gait.stride        = DEFAULT_STRIDE;
 
-        line.kp            = DEFAULT_LINE_KP;
-        line.ki            = DEFAULT_LINE_KI;
-        line.kd            = DEFAULT_LINE_KD;
-        line.max_steer     = DEFAULT_LINE_STEER;
-        line.speed         = DEFAULT_LINE_SPEED;
+        line.kp                  = DEFAULT_LINE_KP;
+        line.ki                  = DEFAULT_LINE_KI;
+        line.kd                  = DEFAULT_LINE_KD;
+        line.max_steer           = DEFAULT_LINE_STEER;
+        line.speed               = DEFAULT_LINE_SPEED;
+        line.junction_forward_mm = DEFAULT_JUNCTION_FORWARD_MM;
 
         wall.kp            = DEFAULT_WALL_KP;
         wall.ki            = DEFAULT_WALL_KI;

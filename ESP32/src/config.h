@@ -131,6 +131,13 @@ constexpr float DEFAULT_LINE_KI       = 0.0072f;
 constexpr float DEFAULT_LINE_KD       = 0.0017f;
 constexpr float DEFAULT_LINE_STEER    = 0.6226f;
 constexpr float DEFAULT_LINE_SPEED    = 0.25f;
+constexpr float DEFAULT_JUNCTION_FORWARD_MM = 35.0f; // Constant forward distance before 60° turn (mm)
+
+// ── Autonomous IMU-Measured Turning Angles (deg) ─────────────────────────────
+constexpr float IMU_TURN_LEFT_90_DEG        = 90.0f; // Turn Left angle from IMU (deg)
+constexpr float IMU_TURN_RIGHT_90_DEG       = 90.0f; // Turn Right angle from IMU (deg)
+constexpr float IMU_TURN_LINE_PRE_DEG       = 60.0f; // Pre-turn angle before line acquisition (deg)
+constexpr float IMU_UTURN_DEG               = 120.0f;// U-Turn angle from IMU (deg)
 
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_WALL_KP       = 0.0150f;

@@ -104,6 +104,57 @@ struct ToFSnapshot {
     }
 };
 
+// ── 1-D Kalman Filter for Yaw Heading Integration with ZUPT ─────────────────
+struct KalmanYaw {
+    float angle = 0.0f;       // Filtered yaw heading (deg)
+    float bias  = 0.0f;       // Estimated gyro Z-axis bias (deg/s)
+    float P[2][2] = {{1.0f, 0.0f}, {0.0f, 1.0f}}; // Covariance
+    float Q_angle = 0.001f;   // Process noise for angle
+    float Q_bias  = 0.003f;   // Process noise for bias drift
+    float R_measure = 0.03f;  // Stationary measurement noise
+    uint32_t last_ms = 0;
+
+    void reset(float new_angle = 0.0f) {
+        angle = new_angle;
+        P[0][0] = 1.0f; P[0][1] = 0.0f;
+        P[1][0] = 0.0f; P[1][1] = 1.0f;
+        last_ms = millis();
+    }
+
+    void update(float gz_dps, uint32_t now_ms) {
+        if (last_ms == 0) {
+            last_ms = now_ms;
+            return;
+        }
+        float dt = (float)(now_ms - last_ms) / 1000.0f;
+        last_ms = now_ms;
+        if (dt <= 0.0f || dt > 0.5f) return;
+
+        // Predict step
+        float rate = gz_dps - bias;
+        angle += rate * dt;
+
+        // Covariance extrapolation
+        P[0][0] += dt * (dt * P[1][1] - P[0][1] - P[1][0] + Q_angle);
+        P[0][1] -= dt * P[1][1];
+        P[1][0] -= dt * P[1][1];
+        P[1][1] += Q_bias * dt;
+
+        // Zero-velocity update (ZUPT): when robot is stationary/near rest, clamp gyro drift
+        if (fabsf(gz_dps) < 0.25f) {
+            float S = P[0][0] + R_measure;
+            float K0 = P[0][0] / S;
+            float K1 = P[1][0] / S;
+
+            bias += K1 * (gz_dps * dt);
+            P[0][0] -= K0 * P[0][0];
+            P[0][1] -= K0 * P[0][1];
+            P[1][0] -= K1 * P[0][0];
+            P[1][1] -= K1 * P[0][1];
+        }
+    }
+};
+
 // ── Bosch BMI160 6-Axis IMU Data (Fast I2C0, e.g. 50-100 Hz) ─────────────────
 struct IMUSnapshot {
     uint32_t timestamp_ms = 0;
@@ -112,6 +163,7 @@ struct IMUSnapshot {
     int16_t  gx = 0, gy = 0, gz = 0; // Gyroscope in milli-deg/s
     int16_t  pitch_deg    = 0;        // Pitch angle in integer degrees (-180..+180)
     int16_t  roll_deg     = 0;        // Roll angle in integer degrees  (-180..+180)
+    float    yaw_deg      = 0.0f;     // Kalman-filtered continuous yaw heading (deg)
 };
 
 // ── Optical Dual Reflective Color Sensor Data (Slow / On-Demand) ─────────────
@@ -158,6 +210,10 @@ public:
     ToFSnapshot   tof;
     IMUSnapshot   imu;
     ColorSnapshot color;
+    KalmanYaw     kalmanYaw;
+
+    float getYaw() const { return imu.yaw_deg; }
+    void  resetYaw(float angle = 0.0f) { kalmanYaw.reset(angle); imu.yaw_deg = angle; }
 
     /**
      * Initialize all hardware buses and sensors.
@@ -428,6 +484,11 @@ private:
             float az_f = (float)imu.az;
             imu.pitch_deg = (int16_t)(atan2f(-ax_f, sqrtf(ay_f * ay_f + az_f * az_f)) * 57.29578f);
             imu.roll_deg  = (int16_t)(atan2f(ay_f, az_f) * 57.29578f);
+
+            // Kalman filter yaw integration (gz in milli-deg/s -> deg/s)
+            float gz_dps = (float)imu.gz / 1000.0f;
+            kalmanYaw.update(gz_dps, imu.timestamp_ms);
+            imu.yaw_deg = kalmanYaw.angle;
         }
     }
 
@@ -472,8 +533,31 @@ private:
         Wire.write(0x02);
         Wire.endTransmission();
 
+        // Zero-rate calibration for Gyro Z (average 80 samples)
+        int32_t gz_sum = 0;
+        int valid_cnt = 0;
+        for (int i = 0; i < 80; i++) {
+            Wire.beginTransmission(_bmi160_addr);
+            Wire.write(BMI160_REG_DATA_0);
+            if (Wire.endTransmission() == 0 && Wire.requestFrom(_bmi160_addr, (uint8_t)6) == 6) {
+                Wire.read(); Wire.read(); // gx
+                Wire.read(); Wire.read(); // gy
+                int16_t raw_z = (int16_t)(Wire.read() | (Wire.read() << 8));
+                gz_sum += raw_z;
+                valid_cnt++;
+            }
+            delay(4);
+        }
+        if (valid_cnt > 0) {
+            float gz_bias_dps = ((float)gz_sum / (float)valid_cnt) / 65.536f;
+            kalmanYaw.bias = gz_bias_dps;
+        }
+        kalmanYaw.reset(0.0f);
+        imu.yaw_deg = 0.0f;
+
         imu.ok = true;
-        Serial.printf("[OK] BMI160 IMU initialized at 0x%02X on I2C0.\n", _bmi160_addr);
+        Serial.printf("[OK] BMI160 IMU initialized at 0x%02X on I2C0 (bias: %.3f deg/s).\n",
+                      _bmi160_addr, kalmanYaw.bias);
         return true;
     }
 
@@ -538,3 +622,5 @@ inline bool           sensors_get_pitch_roll(int16_t &p, int16_t &r) {
 }
 inline JunctionType sensors_get_junction()        { return sensors.line.junction; }
 inline const char*  sensors_get_junction_name()   { return junctionToString(sensors.line.junction); }
+inline float        sensors_get_yaw()             { return sensors.getYaw(); }
+inline void         sensors_reset_yaw(float a = 0.0f) { sensors.resetYaw(a); }
