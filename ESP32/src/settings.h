@@ -177,14 +177,14 @@ public:
     }
 
     // -------------------------------------------------------------------------
-    //  4. ToF Distance Sensor Calibration Offsets (-300mm to +300mm)
+    //  4. ToF Distance Sensor Calibration Offsets (Front: -500 to +100mm, Sides: -300 to +300mm)
     // -------------------------------------------------------------------------
     void loadToF() {
         Preferences prefs;
         prefs.begin("tof_cfg", true);
-        tof.front_offset_mm = constrain((int16_t)prefs.getShort("f_off", 0), -300, 300);
-        tof.left_offset_mm  = constrain((int16_t)prefs.getShort("l_off", 0), -300, 300);
-        tof.right_offset_mm = constrain((int16_t)prefs.getShort("r_off", 0), -300, 300);
+        tof.front_offset_mm = constrain((int16_t)prefs.getShort("f_off", 0), (int16_t)-500, (int16_t)100);
+        tof.left_offset_mm  = constrain((int16_t)prefs.getShort("l_off", 0), (int16_t)-300, (int16_t)300);
+        tof.right_offset_mm = constrain((int16_t)prefs.getShort("r_off", 0), (int16_t)-300, (int16_t)300);
         tof.lpf_alpha       = validateFloat(prefs.getFloat("alpha", DEFAULT_TOF_LPF_ALPHA), 0.01f, 1.0f, DEFAULT_TOF_LPF_ALPHA);
         prefs.end();
         Serial.printf("[SETTINGS] ToF: Offsets=[%+d, %+d, %+d]mm, Alpha=%.2f\n",

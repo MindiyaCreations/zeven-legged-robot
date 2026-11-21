@@ -695,8 +695,6 @@ void resetWallFollowState() {
 }
 
 void executeWallFollow(ControlMode mode) {
-  uint16_t dF_raw = sensors.tof.front_raw_mm;
-  uint16_t dF_lpf = sensors.tof.front_lpf_mm;
   uint16_t dL_wall = sensors.tof.left_wall_mm;
   uint16_t dR_wall = sensors.tof.right_wall_mm;
 
@@ -708,30 +706,14 @@ void executeWallFollow(ControlMode mode) {
 
   // Check if left/right wall is present using dedicated wall follow reading
   // (valid strictly in [WALL_FOLLOW_MIN, WALL_FOLLOW_MAX], else 0xFFFF)
+  // Front sensor detection is disabled for wall follow
   bool leftHasWall = (dL_wall != 0xFFFF);
   bool rightHasWall = (dR_wall != 0xFFFF);
-  bool frontObstacle = sensors.tof.front_ok &&
-                       ((dF_raw >= 10 && dF_raw <= WALL_FRONT_OBSTACLE_MM) ||
-                        (dF_lpf >= 10 && dF_lpf <= WALL_FRONT_OBSTACLE_MM));
 
   float steer = 0.0f;
   float stride = 1.0f;
 
-  if (frontObstacle) {
-    // Front obstacle avoidance: steer away from blocked path
-    if (mode == ControlMode::WALL_FOLLOW_LEFT ||
-        (leftHasWall && !rightHasWall)) {
-      steer = maxSteer; // Steer right away from left obstacle
-    } else if (mode == ControlMode::WALL_FOLLOW_RIGHT ||
-               (!leftHasWall && rightHasWall)) {
-      steer = -maxSteer; // Steer left away from right obstacle
-    } else {
-      steer = (sensors.tof.left_raw_mm > sensors.tof.right_raw_mm) ? -maxSteer
-                                                                   : maxSteer;
-    }
-    stride = 0.4f;
-    s_wallImuLocked = false;
-  } else if (!leftHasWall && !rightHasWall) {
+  if (!leftHasWall && !rightHasWall) {
     // If both walls are absent: move forward holding heading with the IMU
     // Kalman filter
     if (!s_wallImuLocked) {
@@ -1130,10 +1112,10 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
                                                    (int16_t)-500, (int16_t)100);
       if (!doc["left_offset"].isNull())
         g_settings.tof.left_offset_mm =
-            constrain((int16_t)doc["left_offset"], (int16_t)-500, (int16_t)100);
+            constrain((int16_t)doc["left_offset"], (int16_t)-300, (int16_t)300);
       if (!doc["right_offset"].isNull())
         g_settings.tof.right_offset_mm = constrain((int16_t)doc["right_offset"],
-                                                   (int16_t)-500, (int16_t)100);
+                                                   (int16_t)-300, (int16_t)300);
       if (!doc["lpf_alpha"].isNull())
         g_settings.tof.lpf_alpha =
             constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
@@ -1290,10 +1272,10 @@ void setupRestApi() {
                 (int16_t)t["front_offset"], (int16_t)-500, (int16_t)100);
           if (!t["left_offset"].isNull())
             g_settings.tof.left_offset_mm = constrain(
-                (int16_t)t["left_offset"], (int16_t)-500, (int16_t)100);
+                (int16_t)t["left_offset"], (int16_t)-300, (int16_t)300);
           if (!t["right_offset"].isNull())
             g_settings.tof.right_offset_mm = constrain(
-                (int16_t)t["right_offset"], (int16_t)-500, (int16_t)100);
+                (int16_t)t["right_offset"], (int16_t)-300, (int16_t)300);
           if (!t["lpf_alpha"].isNull())
             g_settings.tof.lpf_alpha =
                 constrain((float)t["lpf_alpha"], 0.01f, 1.0f);
@@ -1468,10 +1450,10 @@ void setupRestApi() {
               (int16_t)doc["front_offset"], (int16_t)-500, (int16_t)100);
         if (!doc["left_offset"].isNull())
           g_settings.tof.left_offset_mm = constrain(
-              (int16_t)doc["left_offset"], (int16_t)-500, (int16_t)100);
+              (int16_t)doc["left_offset"], (int16_t)-300, (int16_t)300);
         if (!doc["right_offset"].isNull())
           g_settings.tof.right_offset_mm = constrain(
-              (int16_t)doc["right_offset"], (int16_t)-500, (int16_t)100);
+              (int16_t)doc["right_offset"], (int16_t)-300, (int16_t)300);
         if (!doc["lpf_alpha"].isNull())
           g_settings.tof.lpf_alpha =
               constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);

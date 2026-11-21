@@ -1113,19 +1113,19 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div class="slider-group">
           <div class="slider-item">
             <div class="slider-label"><span>Front ToF Offset (mm)</span><span id="val_tof_front">0 mm</span></div>
-            <input type="range" id="p_tof_front" min="-300" max="300" step="1" value="0" oninput="updateCalLabel('tof_front', this.value, ' mm')">
+            <input type="range" id="p_tof_front" min="-500" max="100" step="1" value="0" oninput="updateCalLabel('tof_front', this.value, ' mm')" onchange="applyTofCal(false)">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Left ToF Offset (mm)</span><span id="val_tof_left">0 mm</span></div>
-            <input type="range" id="p_tof_left" min="-300" max="300" step="1" value="0" oninput="updateCalLabel('tof_left', this.value, ' mm')">
+            <input type="range" id="p_tof_left" min="-300" max="300" step="1" value="0" oninput="updateCalLabel('tof_left', this.value, ' mm')" onchange="applyTofCal(false)">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Right ToF Offset (mm)</span><span id="val_tof_right">0 mm</span></div>
-            <input type="range" id="p_tof_right" min="-300" max="300" step="1" value="0" oninput="updateCalLabel('tof_right', this.value, ' mm')">
+            <input type="range" id="p_tof_right" min="-300" max="300" step="1" value="0" oninput="updateCalLabel('tof_right', this.value, ' mm')" onchange="applyTofCal(false)">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>LPF Alpha Filter Coefficient</span><span id="val_tof_alpha">0.25</span></div>
-            <input type="range" id="p_tof_alpha" min="0.01" max="1.00" step="0.01" value="0.25" oninput="updateCalLabel('tof_alpha', this.value, '')">
+            <input type="range" id="p_tof_alpha" min="0.01" max="1.00" step="0.01" value="0.25" oninput="updateCalLabel('tof_alpha', this.value, '')" onchange="applyTofCal(false)">
           </div>
         </div>
         <button class="primary" style="margin-top: 6px;" onclick="applyTofCal(true)">💾 SAVE TOF CALIBRATION TO FLASH</button>
@@ -1519,7 +1519,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       lpf_alpha: parseFloat(document.getElementById('p_tof_alpha').value),
       save: save
     };
-    sendApiOrWs('/api/settings/tof', payload, save ? '💾 ToF Offsets saved via REST/WS' : 'ToF Offsets applied');
+    sendApiOrWs('/api/settings/tof', payload, save ? '💾 ToF Offsets saved via REST/WS' : null);
   }
 
   function applyGripperCal(save = false) {
@@ -2033,14 +2033,22 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       }
     }
     if (cfg.tof) {
-      document.getElementById('p_tof_front').value = cfg.tof.front_offset;
-      updateCalLabel('tof_front', cfg.tof.front_offset, ' mm');
-      document.getElementById('p_tof_left').value = cfg.tof.left_offset;
-      updateCalLabel('tof_left', cfg.tof.left_offset, ' mm');
-      document.getElementById('p_tof_right').value = cfg.tof.right_offset;
-      updateCalLabel('tof_right', cfg.tof.right_offset, ' mm');
-      document.getElementById('p_tof_alpha').value = cfg.tof.lpf_alpha;
-      updateCalLabel('tof_alpha', cfg.tof.lpf_alpha, '');
+      if (document.activeElement !== document.getElementById('p_tof_front')) {
+        document.getElementById('p_tof_front').value = cfg.tof.front_offset;
+        updateCalLabel('tof_front', cfg.tof.front_offset, ' mm');
+      }
+      if (document.activeElement !== document.getElementById('p_tof_left')) {
+        document.getElementById('p_tof_left').value = cfg.tof.left_offset;
+        updateCalLabel('tof_left', cfg.tof.left_offset, ' mm');
+      }
+      if (document.activeElement !== document.getElementById('p_tof_right')) {
+        document.getElementById('p_tof_right').value = cfg.tof.right_offset;
+        updateCalLabel('tof_right', cfg.tof.right_offset, ' mm');
+      }
+      if (document.activeElement !== document.getElementById('p_tof_alpha')) {
+        document.getElementById('p_tof_alpha').value = cfg.tof.lpf_alpha;
+        updateCalLabel('tof_alpha', cfg.tof.lpf_alpha, '');
+      }
     }
     if (cfg.gripper) {
       document.getElementById('p_grip_home').value = cfg.gripper.home;
