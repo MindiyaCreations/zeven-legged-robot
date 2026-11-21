@@ -23,14 +23,12 @@ constexpr uint32_t IMU_LOOP_US          = 1000000 / IMU_LOOP_HZ;    // 2,000 µs
 constexpr uint32_t CONTROL_LOOP_HZ      = 50;                       // 50 Hz Servo motors & gait kinematics
 constexpr uint32_t CONTROL_LOOP_US      = 1000000 / CONTROL_LOOP_HZ; // 20,000 µs (20 ms)
 constexpr uint32_t CONTROL_LOOP_MS      = 1000 / CONTROL_LOOP_HZ;   // 20 ms
-constexpr uint32_t TICK_MS              = CONTROL_LOOP_MS;          // Period in ms
 
 constexpr uint32_t SENSOR_LOOP_HZ       = 30;                       // 30 Hz Line tracker & ToF sensors
 constexpr uint32_t SENSOR_LOOP_US       = 1000000 / SENSOR_LOOP_HZ; // 33,333 µs (33.3 ms)
 
 constexpr uint32_t TELEMETRY_HZ         = 10;                       // 10 Hz telemetry push
 constexpr uint32_t TELEMETRY_US         = 1000000 / TELEMETRY_HZ;   // 100,000 µs (100 ms)
-constexpr uint32_t TELEMETRY_MS         = 1000 / TELEMETRY_HZ;     // 100 ms
 constexpr uint32_t CMD_TIMEOUT_MS       = 500;                      // Failsafe stop timeout
 
 // =============================================================================
@@ -54,14 +52,8 @@ constexpr uint8_t EXTRA_SERVO_PIN = 41;  // Channel 9: Auxiliary Servo
 
 // PWM Timing Specification (50 Hz RC Servos)
 constexpr uint32_t SERVO_PWM_FREQ = 50;   // 50 Hz
-constexpr uint32_t SERVO_MIN_US   = 500;  // 0 deg full CCW
-constexpr uint32_t SERVO_MID_US   = 1500; // 90 deg neutral
+constexpr uint32_t SERVO_MIN_US   = 500;  // 0 deg full CCW (1500 us = 90 deg neutral)
 constexpr uint32_t SERVO_MAX_US   = 2500; // 180 deg full CW
-constexpr float    SERVO_MAX_RAD  = 1.5708f; // ±π/2 clamp
-
-// Kinematic symmetry
-constexpr bool INVERT_LEFT_MOTORS  = false;
-constexpr bool INVERT_RIGHT_MOTORS = true; // Right side mirrored
 
 // =============================================================================
 //  4. 5-Bar Linkage Robot Geometry (mm)
@@ -72,7 +64,6 @@ constexpr float HALF_MOTOR_DIST  = 12.0f;  // Half motor separation (base = 24mm
 
 // Motion Slew Rate Limits
 constexpr float    MAX_SERVO_DEG_PER_MS = 0.40f; // 400 deg/s slew rate limit
-constexpr uint32_t SOFT_RAMP_MS         = 500;   // Soft-start ramp duration
 
 // Kinematic Bounds & Constraints (for runtime validation)
 constexpr float GROUND_DISTANCE_MIN     = 50.0f;
@@ -81,8 +72,6 @@ constexpr float LIFT_HEIGHT_MIN         = 10.0f;
 constexpr float LIFT_HEIGHT_MAX         = 60.0f;
 constexpr float STRIDE_MIN              = 50.0f;
 constexpr float STRIDE_MAX              = 150.0f;
-constexpr float TURN_STRIDE_MIN         = 50.0f;
-constexpr float TURN_STRIDE_MAX         = 150.0f;
 
 // =============================================================================
 //  5. Dual I2C Bus & Sensor Pinout
@@ -167,7 +156,6 @@ constexpr float DEFAULT_WALL_KD         = 0.0020f;
 constexpr float DEFAULT_WALL_STEER      = 0.5000f;
 constexpr float DEFAULT_WALL_SPEED      = 0.20f;
 constexpr float WALL_IMU_KP             = 0.035f; // Heading hold proportional gain when both walls absent
-constexpr uint16_t WALL_FRONT_OBSTACLE_MM = 100;  // Front ToF obstacle collision avoidance threshold (mm)
 
 // ── Gripper & Ball Mechanism Defaults (deg & mm) ─────────────────────────────
 constexpr float DEFAULT_GRAB_HOME_ANGLE    = 75.0f; // Neutral resting angle (deg)
@@ -175,6 +163,4 @@ constexpr float DEFAULT_GRAB_ANGLE         = 20.0f; // Ball capture angle (deg)
 constexpr float DEFAULT_RELEASE_ANGLE      = 140.0f;// Ball release angle (deg)
 constexpr float RELEASE_FRONT_DROP         = 25.0f; // Front body height drop during release (mm)
 constexpr float RELEASE_BACK_LIFT          = 25.0f; // Rear body height increase during release (mm)
-constexpr uint8_t DEFAULT_UTURN_CYCLES     = 6;     // Gait cycles for 180 deg pivot turn
-
 

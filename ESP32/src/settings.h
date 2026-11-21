@@ -3,14 +3,14 @@
 //  settings.h – Persistent Robot Settings & NVS Flash Storage Manager
 //  Robot: EN2533 Zeven Quadruped (ESP32-S3)
 //
-//  Manages runtime-tunable configurations and persists them in NVS Flash:
-//    1. Gait Configuration     (Namespace: "gait_cfg")
-//    2. Line Following PID     (Namespace: "line_cfg")
-//    3. Wall Following PID     (Namespace: "wall_cfg")
-//    4. Servo Angular Trims    (Namespace: "trims")
+//  Runtime-tunable settings in six groups, each one NVS namespace and one
+//  JSON object. A single field table (RobotSettings::forEach) lists every
+//  setting's NVS key, JSON key, default and valid range; it drives loading,
+//  saving, factory reset, bounds checking and JSON input/output.
 // =============================================================================
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <Preferences.h>
 #include <cmath>
 #include "config.h"
@@ -25,18 +25,14 @@ struct GaitSettings {
 };
 
 struct LineSettings {
-    float kp;
-    float ki;
-    float kd;
+    float kp, ki, kd;
     float max_steer;
     float speed;
     float junction_forward_mm; // Constant forward travel before 60° turn (mm)
 };
 
 struct WallSettings {
-    float kp;
-    float ki;
-    float kd;
+    float kp, ki, kd;
     float max_steer;
     float speed;
     float target_dist_mm; // Desired distance from wall (mm)
@@ -44,19 +40,36 @@ struct WallSettings {
     float max_dist_mm;    // WALL_FOLLOW_MAX (mm)
 };
 
-// ── ToF Calibration Offsets & LPF Alpha ──────────────────────────────────────
 struct ToFSettings {
-    int16_t front_offset_mm = 0; // Front ToF mounting offset in mm (-300..+300)
-    int16_t left_offset_mm  = 0; // Left ToF mounting offset in mm  (-300..+300)
-    int16_t right_offset_mm = 0; // Right ToF mounting offset in mm (-300..+300)
-    float   lpf_alpha       = DEFAULT_TOF_LPF_ALPHA; // Low-pass filter weight (0.01..1.0)
+    int16_t front_offset_mm; // Front ToF mounting offset (mm)
+    int16_t left_offset_mm;  // Left ToF mounting offset (mm)
+    int16_t right_offset_mm; // Right ToF mounting offset (mm)
+    float   lpf_alpha;       // Low-pass filter weight (0.01..1.0)
 };
 
-// ── Gripper Calibration Settings (NVS namespace: "grip_cfg") ────────────────
 struct GripperSettings {
-    float home_angle    = DEFAULT_GRAB_HOME_ANGLE;   // Neutral resting angle (0..180 deg)
-    float grab_angle    = DEFAULT_GRAB_ANGLE;        // Ball capture angle (0..180 deg)
-    float release_angle = DEFAULT_RELEASE_ANGLE;     // Ball release angle (0..180 deg)
+    float home_angle;    // Neutral resting angle (deg)
+    float grab_angle;    // Ball capture angle (deg)
+    float release_angle; // Ball release angle (deg)
+};
+
+enum class SettingsGroup : uint8_t { GAIT, LINE, WALL, TOF, GRIPPER, TRIMS };
+constexpr SettingsGroup ALL_SETTINGS_GROUPS[] = {SettingsGroup::GAIT, SettingsGroup::LINE,
+                                                 SettingsGroup::WALL, SettingsGroup::TOF,
+                                                 SettingsGroup::GRIPPER, SettingsGroup::TRIMS};
+
+// NVS namespace and JSON object name of each group (indexed by SettingsGroup)
+constexpr const char *SETTINGS_NVS_NS[]    = {"gait_cfg", "line_cfg", "wall_cfg", "tof_cfg", "grip_cfg", "trims"};
+constexpr const char *SETTINGS_JSON_NAME[] = {"gait", "line", "wall", "tof", "gripper", "trims"};
+
+// One setting: where it lives (float or int16), its keys, default and range
+struct SettingField {
+    SettingsGroup group;
+    const char *nvsKey;
+    const char *jsonKey; // nullptr: not a key of the group's JSON object (trims are an array)
+    float      *f;       // exactly one of f / s is set
+    int16_t    *s;
+    float def, lo, hi;
 };
 
 // -----------------------------------------------------------------------------
@@ -71,316 +84,138 @@ public:
     GripperSettings gripper;
     float           servo_trim[8];
 
-    /**
-     * Load all settings from NVS Flash.
-     * Falls back to FactoryDefaults if keys do not exist or are invalid (NaN).
-     */
-    void loadAll() {
-        loadGait();
-        loadLine();
-        loadWall();
-        loadToF();
-        loadGripper();
-        loadTrims();
+    // Load one group from NVS (missing keys -> defaults), then bounds-check it
+    void load(SettingsGroup g) {
+        Preferences prefs;
+        prefs.begin(ns(g), true);
+        forEach(g, [&](const SettingField &f) {
+            if (f.s) *f.s = prefs.getShort(f.nvsKey, (int16_t)f.def);
+            else     *f.f = prefs.getFloat(f.nvsKey, f.def);
+        });
+        prefs.end();
+        sanitize(g);
+        Serial.printf("[SETTINGS] %s:", SETTINGS_JSON_NAME[(int)g]);
+        forEach(g, [](const SettingField &f) {
+            Serial.printf(" %s=%.4g", f.nvsKey, f.s ? (double)*f.s : (double)*f.f);
+        });
+        Serial.println();
     }
 
-    // -------------------------------------------------------------------------
-    //  1. Gait Settings
-    // -------------------------------------------------------------------------
-    // Bounds for every setting live in the sanitize*() functions below. They
-    // run after loading from NVS and after every runtime edit (web/REST), so
-    // a value behaves the same before and after a reboot.
-    void sanitizeGait() {
-        gait.ground_height = validateFloat(gait.ground_height, GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX, DEFAULT_GROUND_HEIGHT);
-        gait.lift_height   = validateFloat(gait.lift_height,   LIFT_HEIGHT_MIN,     LIFT_HEIGHT_MAX,     DEFAULT_LIFT_HEIGHT);
-        gait.stride        = validateFloat(gait.stride,        STRIDE_MIN,          STRIDE_MAX,          DEFAULT_STRIDE);
+    void save(SettingsGroup g) {
+        Preferences prefs;
+        prefs.begin(ns(g), false);
+        forEach(g, [&](const SettingField &f) {
+            if (f.s) prefs.putShort(f.nvsKey, *f.s);
+            else     prefs.putFloat(f.nvsKey, *f.f);
+        });
+        prefs.end();
+        Serial.printf("[SETTINGS] %s saved to NVS.\n", SETTINGS_JSON_NAME[(int)g]);
     }
 
-    void sanitizeLine() {
-        line.kp                  = validateFloat(line.kp,                  0.0f,  1.0f,   DEFAULT_LINE_KP);
-        line.ki                  = validateFloat(line.ki,                  0.0f,  1.0f,   DEFAULT_LINE_KI);
-        line.kd                  = validateFloat(line.kd,                  0.0f,  1.0f,   DEFAULT_LINE_KD);
-        line.max_steer           = validateFloat(line.max_steer,           0.1f,  1.0f,   DEFAULT_LINE_STEER);
-        line.speed               = validateFloat(line.speed,               0.05f, 1.0f,   DEFAULT_LINE_SPEED);
-        line.junction_forward_mm = validateFloat(line.junction_forward_mm, 0.0f,  300.0f, DEFAULT_JUNCTION_FORWARD_MM);
-    }
-
-    void sanitizeWall() {
-        wall.kp             = validateFloat(wall.kp,             0.0f,  1.0f,   DEFAULT_WALL_KP);
-        wall.ki             = validateFloat(wall.ki,             0.0f,  1.0f,   DEFAULT_WALL_KI);
-        wall.kd             = validateFloat(wall.kd,             0.0f,  1.0f,   DEFAULT_WALL_KD);
-        wall.max_steer      = validateFloat(wall.max_steer,      0.1f,  1.0f,   DEFAULT_WALL_STEER);
-        wall.speed          = validateFloat(wall.speed,          0.05f, 1.0f,   DEFAULT_WALL_SPEED);
-        wall.target_dist_mm = validateFloat(wall.target_dist_mm, 30.0f, 300.0f, DEFAULT_WALL_TARGET_MM);
-        wall.min_dist_mm    = validateFloat(wall.min_dist_mm,    10.0f, 300.0f, DEFAULT_WALL_FOLLOW_MIN);
-        wall.max_dist_mm    = validateFloat(wall.max_dist_mm,    30.0f, 600.0f, DEFAULT_WALL_FOLLOW_MAX);
+    // Clamp a group to its valid ranges (NaN/inf -> default). Runs after every
+    // load and runtime edit, so a value behaves the same before and after reboot.
+    void sanitize(SettingsGroup g) {
+        forEach(g, [](const SettingField &f) {
+            if (f.s) {
+                *f.s = (int16_t)constrain(*f.s, (int16_t)f.lo, (int16_t)f.hi);
+            } else if (isnan(*f.f) || isinf(*f.f)) {
+                *f.f = f.def;
+            } else {
+                *f.f = constrain(*f.f, f.lo, f.hi);
+            }
+        });
         // The valid wall window must be non-empty, else no wall is ever seen
-        if (wall.max_dist_mm < wall.min_dist_mm + 10.0f) {
+        if (g == SettingsGroup::WALL && wall.max_dist_mm < wall.min_dist_mm + 10.0f) {
             wall.max_dist_mm = wall.min_dist_mm + 10.0f;
         }
     }
 
-    void sanitizeToF() {
-        tof.front_offset_mm = constrain(tof.front_offset_mm, (int16_t)-500, (int16_t)100);
-        tof.left_offset_mm  = constrain(tof.left_offset_mm,  (int16_t)-300, (int16_t)300);
-        tof.right_offset_mm = constrain(tof.right_offset_mm, (int16_t)-300, (int16_t)300);
-        tof.lpf_alpha       = validateFloat(tof.lpf_alpha, 0.01f, 1.0f, DEFAULT_TOF_LPF_ALPHA);
+    // Write a group's values into a JSON object (not used for trims)
+    void toJson(SettingsGroup g, JsonObject obj) {
+        forEach(g, [&](const SettingField &f) {
+            if (!f.jsonKey) return;
+            if (f.s) obj[f.jsonKey] = *f.s;
+            else     obj[f.jsonKey] = *f.f;
+        });
     }
 
-    void sanitizeGripper() {
-        gripper.home_angle    = validateFloat(gripper.home_angle,    0.0f, 180.0f, DEFAULT_GRAB_HOME_ANGLE);
-        gripper.grab_angle    = validateFloat(gripper.grab_angle,    0.0f, 180.0f, DEFAULT_GRAB_ANGLE);
-        gripper.release_angle = validateFloat(gripper.release_angle, 0.0f, 180.0f, DEFAULT_RELEASE_ANGLE);
+    // Copy the fields present in a JSON object into a group (JSON key, or the
+    // NVS key as a legacy alias), then bounds-check the group
+    void fromJson(SettingsGroup g, JsonVariantConst obj) {
+        forEach(g, [&](const SettingField &f) {
+            const char *key = (f.jsonKey && !obj[f.jsonKey].isNull()) ? f.jsonKey
+                              : !obj[f.nvsKey].isNull()                ? f.nvsKey
+                                                                       : nullptr;
+            if (!key) return;
+            if (f.s) *f.s = (int16_t)constrain(obj[key].as<int>(), -32768, 32767);
+            else     *f.f = obj[key].as<float>();
+        });
+        sanitize(g);
     }
 
-    void sanitizeTrims() {
-        for (int i = 0; i < 8; i++) {
-            servo_trim[i] = validateFloat(servo_trim[i], -15.0f, 15.0f, 0.0f);
-        }
-    }
+    void loadAll() { for (SettingsGroup g : ALL_SETTINGS_GROUPS) load(g); }
+    void saveAll() { for (SettingsGroup g : ALL_SETTINGS_GROUPS) save(g); }
 
-    void sanitizeAll() {
-        sanitizeGait();
-        sanitizeLine();
-        sanitizeWall();
-        sanitizeToF();
-        sanitizeGripper();
-        sanitizeTrims();
-    }
-
-    void loadGait() {
-        Preferences prefs;
-        prefs.begin("gait_cfg", true);
-        gait.ground_height = prefs.getFloat("ground", DEFAULT_GROUND_HEIGHT);
-        gait.lift_height   = prefs.getFloat("lift",   DEFAULT_LIFT_HEIGHT);
-        gait.stride        = prefs.getFloat("stride", DEFAULT_STRIDE);
-        prefs.end();
-        sanitizeGait();
-        Serial.printf("[SETTINGS] Gait: Height=%.1fmm, Lift=%.1fmm, Stride=%.1fmm\n",
-                      gait.ground_height, gait.lift_height, gait.stride);
-    }
-
-    void saveGait() {
-        Preferences prefs;
-        prefs.begin("gait_cfg", false);
-        prefs.putFloat("ground", gait.ground_height);
-        prefs.putFloat("lift",   gait.lift_height);
-        prefs.putFloat("stride", gait.stride);
-        prefs.end();
-        Serial.println("[SETTINGS] Gait saved to NVS.");
-    }
-
-    // -------------------------------------------------------------------------
-    //  2. Line Following Settings
-    // -------------------------------------------------------------------------
-    void loadLine() {
-        Preferences prefs;
-        prefs.begin("line_cfg", true);
-        line.kp                  = prefs.getFloat("kp",       DEFAULT_LINE_KP);
-        line.ki                  = prefs.getFloat("ki",       DEFAULT_LINE_KI);
-        line.kd                  = prefs.getFloat("kd",       DEFAULT_LINE_KD);
-        line.max_steer           = prefs.getFloat("steer",    DEFAULT_LINE_STEER);
-        line.speed               = prefs.getFloat("speed",    DEFAULT_LINE_SPEED);
-        line.junction_forward_mm = prefs.getFloat("junc_fwd", DEFAULT_JUNCTION_FORWARD_MM);
-        prefs.end();
-        sanitizeLine();
-        Serial.printf("[SETTINGS] Line PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f, JuncFwd=%.1fmm\n",
-                      line.kp, line.ki, line.kd, line.max_steer, line.speed, line.junction_forward_mm);
-    }
-
-    void saveLine() {
-        Preferences prefs;
-        prefs.begin("line_cfg", false);
-        prefs.putFloat("kp",       line.kp);
-        prefs.putFloat("ki",       line.ki);
-        prefs.putFloat("kd",       line.kd);
-        prefs.putFloat("steer",    line.max_steer);
-        prefs.putFloat("speed",    line.speed);
-        prefs.putFloat("junc_fwd", line.junction_forward_mm);
-        prefs.end();
-        Serial.println("[SETTINGS] Line PID saved to NVS.");
-    }
-
-    // -------------------------------------------------------------------------
-    //  3. Wall Following Settings
-    // -------------------------------------------------------------------------
-    void loadWall() {
-        Preferences prefs;
-        prefs.begin("wall_cfg", true);
-        wall.kp             = prefs.getFloat("kp",       DEFAULT_WALL_KP);
-        wall.ki             = prefs.getFloat("ki",       DEFAULT_WALL_KI);
-        wall.kd             = prefs.getFloat("kd",       DEFAULT_WALL_KD);
-        wall.max_steer      = prefs.getFloat("steer",    DEFAULT_WALL_STEER);
-        wall.speed          = prefs.getFloat("speed",    DEFAULT_WALL_SPEED);
-        wall.target_dist_mm = prefs.getFloat("target",   DEFAULT_WALL_TARGET_MM);
-        wall.min_dist_mm    = prefs.getFloat("min_dist", DEFAULT_WALL_FOLLOW_MIN);
-        wall.max_dist_mm    = prefs.getFloat("max_dist", DEFAULT_WALL_FOLLOW_MAX);
-        prefs.end();
-        sanitizeWall();
-        Serial.printf("[SETTINGS] Wall PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f, Target=%.1f mm, Bounds=[%.1f, %.1f] mm\n",
-                      wall.kp, wall.ki, wall.kd, wall.max_steer, wall.speed,
-                      wall.target_dist_mm, wall.min_dist_mm, wall.max_dist_mm);
-    }
-
-    void saveWall() {
-        Preferences prefs;
-        prefs.begin("wall_cfg", false);
-        prefs.putFloat("kp",       wall.kp);
-        prefs.putFloat("ki",       wall.ki);
-        prefs.putFloat("kd",       wall.kd);
-        prefs.putFloat("steer",    wall.max_steer);
-        prefs.putFloat("speed",    wall.speed);
-        prefs.putFloat("target",   wall.target_dist_mm);
-        prefs.putFloat("min_dist", wall.min_dist_mm);
-        prefs.putFloat("max_dist", wall.max_dist_mm);
-        prefs.end();
-        Serial.println("[SETTINGS] Wall PID & Distance Bounds saved to NVS.");
-    }
-
-    // -------------------------------------------------------------------------
-    //  4. ToF Distance Sensor Calibration Offsets (Front: -500 to +100mm, Sides: -300 to +300mm)
-    // -------------------------------------------------------------------------
-    void loadToF() {
-        Preferences prefs;
-        prefs.begin("tof_cfg", true);
-        tof.front_offset_mm = prefs.getShort("f_off", 0);
-        tof.left_offset_mm  = prefs.getShort("l_off", 0);
-        tof.right_offset_mm = prefs.getShort("r_off", 0);
-        tof.lpf_alpha       = prefs.getFloat("alpha", DEFAULT_TOF_LPF_ALPHA);
-        prefs.end();
-        sanitizeToF();
-        Serial.printf("[SETTINGS] ToF: Offsets=[%+d, %+d, %+d]mm, Alpha=%.2f\n",
-                      tof.front_offset_mm, tof.left_offset_mm, tof.right_offset_mm, tof.lpf_alpha);
-    }
-
-    void saveToF() {
-        Preferences prefs;
-        prefs.begin("tof_cfg", false);
-        prefs.putShort("f_off", tof.front_offset_mm);
-        prefs.putShort("l_off", tof.left_offset_mm);
-        prefs.putShort("r_off", tof.right_offset_mm);
-        prefs.putFloat("alpha", tof.lpf_alpha);
-        prefs.end();
-        Serial.println("[SETTINGS] ToF Offsets & LPF saved to NVS.");
-    }
-
-    // -------------------------------------------------------------------------
-    //  5. Gripper Angles Settings
-    // -------------------------------------------------------------------------
-    void loadGripper() {
-        Preferences prefs;
-        prefs.begin("grip_cfg", true);
-        gripper.home_angle    = prefs.getFloat("home",    DEFAULT_GRAB_HOME_ANGLE);
-        gripper.grab_angle    = prefs.getFloat("grab",    DEFAULT_GRAB_ANGLE);
-        gripper.release_angle = prefs.getFloat("release", DEFAULT_RELEASE_ANGLE);
-        prefs.end();
-        sanitizeGripper();
-        Serial.printf("[SETTINGS] Gripper: Home=%.1f deg, Grab=%.1f deg, Release=%.1f deg\n",
-                      gripper.home_angle, gripper.grab_angle, gripper.release_angle);
-    }
-
-    void saveGripper() {
-        Preferences prefs;
-        prefs.begin("grip_cfg", false);
-        prefs.putFloat("home",    gripper.home_angle);
-        prefs.putFloat("grab",    gripper.grab_angle);
-        prefs.putFloat("release", gripper.release_angle);
-        prefs.end();
-        Serial.println("[SETTINGS] Gripper angles saved to NVS.");
-    }
-
-    // -------------------------------------------------------------------------
-    //  6. Servo Trims Settings
-    // -------------------------------------------------------------------------
-    void loadTrims() {
-        Preferences prefs;
-        prefs.begin("trims", true);
-        for (int i = 0; i < 8; i++) {
-            char k[8];
-            snprintf(k, sizeof(k), "t%d", i);
-            servo_trim[i] = prefs.getFloat(k, 0.0f);
-        }
-        prefs.end();
-        sanitizeTrims();
-        Serial.printf("[SETTINGS] Trims: [%.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f, %.1f]\n",
-                      servo_trim[0], servo_trim[1], servo_trim[2], servo_trim[3],
-                      servo_trim[4], servo_trim[5], servo_trim[6], servo_trim[7]);
-    }
-
-    void saveTrims() {
-        Preferences prefs;
-        prefs.begin("trims", false);
-        for (int i = 0; i < 8; i++) {
-            char k[8];
-            snprintf(k, sizeof(k), "t%d", i);
-            prefs.putFloat(k, servo_trim[i]);
-        }
-        prefs.end();
-        Serial.println("[SETTINGS] Trims saved to NVS.");
-    }
-
-    // -------------------------------------------------------------------------
-    //  7. Reset Everything to Factory Defaults
-    // -------------------------------------------------------------------------
     void resetToFactory() {
-        gait.ground_height = DEFAULT_GROUND_HEIGHT;
-        gait.lift_height   = DEFAULT_LIFT_HEIGHT;
-        gait.stride        = DEFAULT_STRIDE;
-
-        line.kp                  = DEFAULT_LINE_KP;
-        line.ki                  = DEFAULT_LINE_KI;
-        line.kd                  = DEFAULT_LINE_KD;
-        line.max_steer           = DEFAULT_LINE_STEER;
-        line.speed               = DEFAULT_LINE_SPEED;
-        line.junction_forward_mm = DEFAULT_JUNCTION_FORWARD_MM;
-
-        wall.kp             = DEFAULT_WALL_KP;
-        wall.ki             = DEFAULT_WALL_KI;
-        wall.kd             = DEFAULT_WALL_KD;
-        wall.max_steer      = DEFAULT_WALL_STEER;
-        wall.speed          = DEFAULT_WALL_SPEED;
-        wall.target_dist_mm = DEFAULT_WALL_TARGET_MM;
-        wall.min_dist_mm    = DEFAULT_WALL_FOLLOW_MIN;
-        wall.max_dist_mm    = DEFAULT_WALL_FOLLOW_MAX;
-
-        tof.front_offset_mm = 0;
-        tof.left_offset_mm  = 0;
-        tof.right_offset_mm = 0;
-        tof.lpf_alpha       = DEFAULT_TOF_LPF_ALPHA;
-
-        gripper.home_angle    = DEFAULT_GRAB_HOME_ANGLE;
-        gripper.grab_angle    = DEFAULT_GRAB_ANGLE;
-        gripper.release_angle = DEFAULT_RELEASE_ANGLE;
-
-        for (int i = 0; i < 8; i++) {
-            servo_trim[i] = 0.0f;
+        for (SettingsGroup g : ALL_SETTINGS_GROUPS) {
+            forEach(g, [](const SettingField &f) {
+                if (f.s) *f.s = (int16_t)f.def;
+                else     *f.f = f.def;
+            });
         }
-
-        saveGait();
-        saveLine();
-        saveWall();
-        saveToF();
-        saveGripper();
-        saveTrims();
+        saveAll();
         Serial.println("[SETTINGS] Reset to Factory Defaults and saved to NVS.");
     }
 
-    void saveAll() {
-        saveGait();
-        saveLine();
-        saveWall();
-        saveToF();
-        saveGripper();
-        saveTrims();
-        Serial.println("[SETTINGS] All settings saved to NVS.");
-    }
-
 private:
-    static float validateFloat(float val, float minVal, float maxVal, float fallback) {
-        if (isnan(val) || isinf(val)) return fallback;
-        if (val < minVal) return minVal;
-        if (val > maxVal) return maxVal;
-        return val;
+    static const char *ns(SettingsGroup g) { return SETTINGS_NVS_NS[(int)g]; }
+
+    // The field table: every setting's group, NVS key, JSON key, storage,
+    // default and valid range
+    template <typename Fn> void forEach(SettingsGroup g, Fn fn) {
+        using G = SettingsGroup;
+        const SettingField fields[] = {
+            {G::GAIT, "ground",   "ground",              &gait.ground_height,       nullptr, DEFAULT_GROUND_HEIGHT,       GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
+            {G::GAIT, "lift",     "lift",                &gait.lift_height,         nullptr, DEFAULT_LIFT_HEIGHT,         LIFT_HEIGHT_MIN,     LIFT_HEIGHT_MAX},
+            {G::GAIT, "stride",   "stride",              &gait.stride,              nullptr, DEFAULT_STRIDE,              STRIDE_MIN,          STRIDE_MAX},
+
+            {G::LINE, "kp",       "kp",                  &line.kp,                  nullptr, DEFAULT_LINE_KP,             0.0f,   1.0f},
+            {G::LINE, "ki",       "ki",                  &line.ki,                  nullptr, DEFAULT_LINE_KI,             0.0f,   1.0f},
+            {G::LINE, "kd",       "kd",                  &line.kd,                  nullptr, DEFAULT_LINE_KD,             0.0f,   1.0f},
+            {G::LINE, "steer",    "max_steer",           &line.max_steer,           nullptr, DEFAULT_LINE_STEER,          0.1f,   1.0f},
+            {G::LINE, "speed",    "speed",               &line.speed,               nullptr, DEFAULT_LINE_SPEED,          0.05f,  1.0f},
+            {G::LINE, "junc_fwd", "junction_forward_mm", &line.junction_forward_mm, nullptr, DEFAULT_JUNCTION_FORWARD_MM, 0.0f,   300.0f},
+
+            {G::WALL, "kp",       "kp",                  &wall.kp,                  nullptr, DEFAULT_WALL_KP,             0.0f,   1.0f},
+            {G::WALL, "ki",       "ki",                  &wall.ki,                  nullptr, DEFAULT_WALL_KI,             0.0f,   1.0f},
+            {G::WALL, "kd",       "kd",                  &wall.kd,                  nullptr, DEFAULT_WALL_KD,             0.0f,   1.0f},
+            {G::WALL, "steer",    "max_steer",           &wall.max_steer,           nullptr, DEFAULT_WALL_STEER,          0.1f,   1.0f},
+            {G::WALL, "speed",    "speed",               &wall.speed,               nullptr, DEFAULT_WALL_SPEED,          0.05f,  1.0f},
+            {G::WALL, "target",   "target_dist",         &wall.target_dist_mm,      nullptr, DEFAULT_WALL_TARGET_MM,      30.0f,  300.0f},
+            {G::WALL, "min_dist", "min_dist",            &wall.min_dist_mm,         nullptr, DEFAULT_WALL_FOLLOW_MIN,     10.0f,  300.0f},
+            {G::WALL, "max_dist", "max_dist",            &wall.max_dist_mm,         nullptr, DEFAULT_WALL_FOLLOW_MAX,     30.0f,  600.0f},
+
+            {G::TOF,  "f_off",    "front_offset",        nullptr, &tof.front_offset_mm,      0.0f,                        -500.0f, 100.0f},
+            {G::TOF,  "l_off",    "left_offset",         nullptr, &tof.left_offset_mm,       0.0f,                        -300.0f, 300.0f},
+            {G::TOF,  "r_off",    "right_offset",        nullptr, &tof.right_offset_mm,      0.0f,                        -300.0f, 300.0f},
+            {G::TOF,  "alpha",    "lpf_alpha",           &tof.lpf_alpha,            nullptr, DEFAULT_TOF_LPF_ALPHA,       0.01f,  1.0f},
+
+            {G::GRIPPER, "home",    "home",              &gripper.home_angle,       nullptr, DEFAULT_GRAB_HOME_ANGLE,     0.0f,   180.0f},
+            {G::GRIPPER, "grab",    "grab",              &gripper.grab_angle,       nullptr, DEFAULT_GRAB_ANGLE,          0.0f,   180.0f},
+            {G::GRIPPER, "release", "release",           &gripper.release_angle,    nullptr, DEFAULT_RELEASE_ANGLE,       0.0f,   180.0f},
+
+            {G::TRIMS, "t0", nullptr, &servo_trim[0], nullptr, 0.0f, -15.0f, 15.0f},
+            {G::TRIMS, "t1", nullptr, &servo_trim[1], nullptr, 0.0f, -15.0f, 15.0f},
+            {G::TRIMS, "t2", nullptr, &servo_trim[2], nullptr, 0.0f, -15.0f, 15.0f},
+            {G::TRIMS, "t3", nullptr, &servo_trim[3], nullptr, 0.0f, -15.0f, 15.0f},
+            {G::TRIMS, "t4", nullptr, &servo_trim[4], nullptr, 0.0f, -15.0f, 15.0f},
+            {G::TRIMS, "t5", nullptr, &servo_trim[5], nullptr, 0.0f, -15.0f, 15.0f},
+            {G::TRIMS, "t6", nullptr, &servo_trim[6], nullptr, 0.0f, -15.0f, 15.0f},
+            {G::TRIMS, "t7", nullptr, &servo_trim[7], nullptr, 0.0f, -15.0f, 15.0f},
+        };
+        for (const SettingField &f : fields) {
+            if (f.group == g) fn(f);
+        }
     }
 };
 

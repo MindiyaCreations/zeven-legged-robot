@@ -33,9 +33,8 @@
 #include <string.h>
 
 // -----------------------------------------------------------------------------
-//  Types and Data Structures
+//  Types, Channels & Geometry
 // -----------------------------------------------------------------------------
-
 #define NUM_SERVOS 9
 
 // Absolute joint angles in degrees (0..180, 90 = neutral mid position)
@@ -44,24 +43,6 @@ struct JointTargets {
                              90.0f, 90.0f, 90.0f, 90.0f};
 };
 
-// Per-leg debug info (for WebSocket telemetry)
-struct LegInfo {
-  float x_mm = 0; // foot x in mm (fwd +)
-  float y_mm = 0; // foot z in mm (up  +), stored here as y for compat
-  bool stance = false;
-  float d1_deg = 0; // servo 1 angle delta from 90 (deg)
-  float d2_deg = 0; // servo 2 angle delta from 90 (deg)
-
-  LegInfo() = default;
-  LegInfo(float x, float y, bool s, float d1, float d2)
-      : x_mm(x), y_mm(y), stance(s), d1_deg(d1), d2_deg(d2) {}
-};
-
-enum class Action { STOP, WALK_FWD, WALK_BWD, TURN_LEFT, TURN_RIGHT, U_TURN };
-
-// -----------------------------------------------------------------------------
-//  Hardware Channels & Robot Geometry
-// -----------------------------------------------------------------------------
 enum Channel {
   CH_FL1 = 0,
   CH_FL2 = 1,
@@ -78,95 +59,55 @@ struct LegDef {
   bool left;
   uint8_t ch1;
   uint8_t ch2;
-  const char *name;
 };
 
 // Order: FL, FR, RL, RR (matches gait offsets)
-constexpr LegDef LEGS[4] = {{true, CH_FL1, CH_FL2, "FL"},
-                            {false, CH_FR1, CH_FR2, "FR"},
-                            {true, CH_RL1, CH_RL2, "RL"},
-                            {false, CH_RR1, CH_RR2, "RR"}};
+constexpr LegDef LEGS[4] = {{true, CH_FL1, CH_FL2},
+                            {false, CH_FR1, CH_FR2},
+                            {true, CH_RL1, CH_RL2},
+                            {false, CH_RR1, CH_RR2}};
 
-constexpr float HIGHT_LOW = 80.0f; // mm, start-up ramp only
-constexpr float MOTOR_ANGLE = 0.0f; // deg, motor centre position down from horizontal
-
-// ---- Movement range (start values, changeable at runtime, always clamped)
-// ----
-constexpr float STEP_LENGTH_START = DEFAULT_STRIDE; // mm, foot travel per step
-constexpr float STEP_LENGTH_MIN = STRIDE_MIN;
-constexpr float STEP_LENGTH_MAX = STRIDE_MAX;
-
-constexpr float STEP_HEIGHT_START = DEFAULT_LIFT_HEIGHT; // mm, foot lift height
-constexpr float STEP_HEIGHT_MIN = LIFT_HEIGHT_MIN;
-constexpr float STEP_HEIGHT_MAX = LIFT_HEIGHT_MAX;
-
-constexpr float BODY_HEIGHT_START = DEFAULT_GROUND_HEIGHT; // mm, leg length standing. Lower = more stable
-constexpr float BODY_HEIGHT_MIN = GROUND_DISTANCE_MIN;     // 50.0 mm
-constexpr float BODY_HEIGHT_MAX = GROUND_DISTANCE_MAX;     // 150.0 mm
-constexpr float BODY_HEIGHT_RATE = 50.0f;                  // mm per second
-
-constexpr float BALANCE_START = 8.0f; // mm, bigger = more weight on front legs
-constexpr float BALANCE_MIN = -10.0f;
-constexpr float BALANCE_MAX = 30.0f;
-
-constexpr float COM_SHIFT_START = 15.0f; // mm, creep CoM body sway
-constexpr float COM_SHIFT_MIN = 0.0f;
-constexpr float COM_SHIFT_MAX = 30.0f;
-constexpr float SWAY_GAIN = 2.0f; // creep: reach full sway sooner
-
-constexpr float TURN_STEP_FACTOR =
-    0.6f; // pivot turn uses this fraction of the step length
-
-constexpr uint32_t RAMP_MS =
-    500; // time to ramp step length / lift in or out (soft-start prevents current surges)
+constexpr float HIGHT_LOW = 80.0f;   // mm, start-up ramp only
+constexpr float MOTOR_ANGLE = 0.0f;  // deg, motor centre position down from horizontal
+constexpr float BODY_HEIGHT_RATE = 50.0f; // mm per second
+constexpr float BALANCE_START = 8.0f;     // mm, bigger = more weight on front legs
+constexpr float COM_SHIFT_START = 15.0f;  // mm, creep CoM body sway
+constexpr float SWAY_GAIN = 2.0f;         // creep: reach full sway sooner
+constexpr float TURN_STEP_FACTOR = 0.6f;  // pivot turn uses this fraction of the step length
+constexpr uint32_t RAMP_MS = 500; // ramp step length / lift in or out (soft start, no current surges)
 
 // ---- Ball grab mechanism ----
-constexpr float GRAB_HOME_ANGLE = 75.0f; // deg, rest position of the grab servo
-constexpr float GRAB_ANGLE_START = 20.0f; // deg, servo angle while grabbing
-constexpr float RELEASE_ANGLE_START =
-    140.0f;                             // deg, servo angle while releasing
-constexpr float GRAB_ANGLE_STEP = 5.0f; // deg per key press
-constexpr float GRAB_ANGLE_MIN = 0.0f;
-constexpr float GRAB_ANGLE_MAX = 180.0f;
-constexpr float GRAB_BODY_DROP =
-    35.0f; // mm, body lowered by this while grabbing
-constexpr uint32_t GRAB_WAIT_MS = 2000; // ms, wait while grabbing / releasing
-constexpr float GRAB_SWEEP_DPS = 30.0f; // deg per second, slow grab servo sweep
-constexpr float GRAB_WALK_MM =
-    5.0f; // mm, small forward walk while the body is low
-constexpr float GRAB_WALK_STEP_MM =
-    10.0f; // mm, step length for this small walk
+constexpr float GRAB_BODY_DROP = 35.0f;    // mm, body lowered by this while grabbing
+constexpr uint32_t GRAB_WAIT_MS = 2000;    // ms, wait while grabbing / releasing
+constexpr float GRAB_SWEEP_DPS = 30.0f;    // deg per second, slow grab servo sweep
+constexpr float GRAB_WALK_MM = 5.0f;       // mm, small forward walk while the body is low
+constexpr float GRAB_WALK_STEP_MM = 10.0f; // mm, step length for this small walk
 constexpr float GRAB_WALK_LIFT_MM = 10.0f; // mm, foot lift for this small walk
 
 // -----------------------------------------------------------------------------
 //  Gaits
 // -----------------------------------------------------------------------------
 enum GaitType { GAIT_TROT = 0, GAIT_CREEP = 1 };
-using Gait = GaitType;
 
 struct GaitDef {
   const char *name;
   float swing;
   float offset[4];
   uint16_t cycleStart;
-  uint16_t cycleMin;
-  uint16_t cycleMax;
-  uint16_t cycleStep;
   bool comShift;
 };
 
-// Gait cycle limits. update() advances the phase by at most MAX_DPHASE per
-// control tick, so the fastest real cycle is CONTROL_LOOP_MS / MAX_DPHASE.
+// Gait cycle limits. update() advances the phase by at most GAIT_MAX_DPHASE
+// per control tick, so the fastest real cycle is CONTROL_LOOP_MS / GAIT_MAX_DPHASE.
 constexpr float    GAIT_MAX_DPHASE   = 0.05f;
 constexpr uint16_t GAIT_CYCLE_MIN_MS = (uint16_t)(CONTROL_LOOP_MS / GAIT_MAX_DPHASE + 0.5f); // 400 ms at 50 Hz
 constexpr uint16_t GAIT_CYCLE_MAX_MS = 4000;
 
 constexpr GaitDef GAITS[2] = {
-    // trot : diagonal pairs FL+RR and FR+RL together. Fastest gait (down to
-    // GAIT_CYCLE_MIN_MS)
-    {"trot", 0.30f, {0.0f, 0.5f, 0.5f, 0.0f}, 800, GAIT_CYCLE_MIN_MS, 2000, 50, false},
+    // trot : diagonal pairs FL+RR and FR+RL together (fastest gait)
+    {"trot", 0.30f, {0.0f, 0.5f, 0.5f, 0.0f}, 800, false},
     // creep: one leg at a time, order FL -> RR -> FR -> RL. Stable
-    {"creep", 0.20f, {0.0f, 0.5f, 0.25f, 0.75f}, 1600, 600, 4000, 100, true}};
+    {"creep", 0.20f, {0.0f, 0.5f, 0.25f, 0.75f}, 1600, true}};
 
 enum GrabState {
   GRAB_IDLE = 0,
@@ -275,7 +216,6 @@ static inline void footPath(float p, float swing, float S, float lift, float &x,
 class GaitController {
 public:
   uint8_t gaitNow = GAIT_TROT;
-  Action action = Action::STOP;
 
   float phase = 0.0f;
   float strideScale = 0.0f; // -1 (backward) .. 1 (forward)
@@ -286,7 +226,7 @@ public:
   float turnTarget = 0.0f;
   float steerTarget = 0.0f;
   float steer = 0.0f; // -1.0 left .. +1.0 right
-  uint16_t cycleMs = 800; // Trot gait default cycle
+  uint16_t cycleMs = GAITS[GAIT_TROT].cycleStart;
   bool poseSent = false;
 
   // Movement tuning values
@@ -312,45 +252,27 @@ public:
   float releasePitchNow = 0.0f;    // 0.0 = level, 1.0 = full forward down tilt
   float releasePitchTarget = 0.0f;
 
-  // U-turn cycle tracking
-  uint8_t _uTurnCyclesRemaining = 0;
-
   // Smooth angle state (eliminates discrete stepping and servo buzz)
   float currentAngles[8] = {90.0f, 90.0f, 90.0f, 90.0f,
                             90.0f, 90.0f, 90.0f, 90.0f};
   bool anglesInitialized = false;
-
-  // Compatibility fields
-  float stride = DEFAULT_STRIDE;
-  float strideTurnMin = 50.0f;
-  float strideTurnMax = 150.0f;
-  float groundHeight = DEFAULT_GROUND_HEIGHT;
-  GaitType gait = GAIT_TROT;
 
   // Autonomous maneuver distance tracking (mm)
   float distanceWalkedMm = 0.0f;
   void  resetDistanceWalked() { distanceWalkedMm = 0.0f; }
   float getDistanceWalked() const { return distanceWalkedMm; }
 
-  GaitController() {
-    initFromSettings();
-  }
-
+  // Re-read gait & gripper settings (call after g_settings is loaded)
   void initFromSettings() {
     stepLength       = g_settings.gait.stride;
     stepHeight       = g_settings.gait.lift_height;
     bodyHeightNow    = g_settings.gait.ground_height;
     bodyHeightTarget = g_settings.gait.ground_height;
-    groundHeight     = bodyHeightTarget;
-    stride           = stepLength;
-
-    // Load gripper angles from centralized NVS settings
     grabAngle        = g_settings.gripper.grab_angle;
     releaseAngle     = g_settings.gripper.release_angle;
     grabServoNow     = g_settings.gripper.home_angle;
     grabServoTarget  = g_settings.gripper.home_angle;
     gaitNow          = GAIT_TROT;
-    gait             = GAIT_TROT;
     cycleMs          = GAITS[GAIT_TROT].cycleStart;
   }
 
@@ -371,26 +293,29 @@ public:
     return grabWalking ? GRAB_WALK_LIFT_MM : stepHeight;
   }
 
+  // Body height at leg i (0,1 = front), including the forward release tilt
+  float legHeight(uint8_t i) const {
+    return bodyHeightNow +
+           (i < 2 ? -RELEASE_FRONT_DROP : RELEASE_BACK_LIFT) * releasePitchNow;
+  }
+
+  // Signed ramp amplitude with smooth start/stop
+  static float signedSmooth(float v) {
+    return (v < 0.0f ? -1.0f : 1.0f) * smoothStep_k(fabsf(v));
+  }
+
   void setGroundDistance(float distance) {
-    bodyHeightTarget = clampf_k(distance, BODY_HEIGHT_MIN, BODY_HEIGHT_MAX);
-    groundHeight = bodyHeightTarget;
+    bodyHeightTarget = clampf_k(distance, GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
     poseSent = false;
   }
 
-  float getGroundDistance() const { return bodyHeightTarget; }
-
   void setStepHeight(float height) {
-    stepHeight = clampf_k(height, STEP_HEIGHT_MIN, STEP_HEIGHT_MAX);
+    stepHeight = clampf_k(height, LIFT_HEIGHT_MIN, LIFT_HEIGHT_MAX);
   }
-
-  float getStepHeight() const { return stepHeight; }
 
   void standPose(JointTargets &out) {
     for (uint8_t i = 0; i < 4; i++) {
-      bool isFront = (i < 2);
-      float effHeight = bodyHeightNow + (isFront ? (-RELEASE_FRONT_DROP * releasePitchNow)
-                                                 : (+RELEASE_BACK_LIFT * releasePitchNow));
-      calcLegAngles(LEGS[i], 0.0f, 0.0f, effHeight, balanceShift,
+      calcLegAngles(LEGS[i], 0.0f, 0.0f, legHeight(i), balanceShift,
                     out.angle[LEGS[i].ch1], out.angle[LEGS[i].ch2]);
       currentAngles[LEGS[i].ch1] = out.angle[LEGS[i].ch1];
       currentAngles[LEGS[i].ch2] = out.angle[LEGS[i].ch2];
@@ -402,10 +327,8 @@ public:
   void computeFeet(float x[4], float z[4]) {
     const GaitDef &g = GAITS[gaitNow];
 
-    float strideEff =
-        (strideScale < 0.0f ? -1.0f : 1.0f) * smoothStep_k(fabsf(strideScale));
-    float turnEff =
-        (turnScale < 0.0f ? -1.0f : 1.0f) * smoothStep_k(fabsf(turnScale));
+    float strideEff = signedSmooth(strideScale);
+    float turnEff = signedSmooth(turnScale);
     float liftEff = smoothStep_k(liftScale);
 
     // steering: shorten the step on the side we turn towards
@@ -413,9 +336,7 @@ public:
     float rightFactor = (steer > 0.0f) ? (1.0f - steer) : 1.0f;
 
     // creep: sway the body so the centre of mass stays above the three feet on
-    // the ground.
-    //   front leg in the air -> body backward, rear leg in the air -> body
-    //   forward.
+    // the ground (front leg in the air -> body backward, rear leg -> forward).
     float sway = 0.0f;
     if (g.comShift) {
       sway = -comShiftAmp * liftEff *
@@ -580,11 +501,7 @@ public:
   }
 
   // ---- main update ----
-  void update(unsigned long dtMs, JointTargets &out,
-              LegInfo legOut[4] = nullptr) {
-    // Sync gait enum
-    gaitNow = (uint8_t)gait;
-
+  void update(unsigned long dtMs, JointTargets &out) {
     // Ball grab sequence (non-blocking)
     grabUpdate();
     grabSweepUpdate(dtMs);
@@ -601,17 +518,11 @@ public:
                              BODY_HEIGHT_RATE * (float)dtMs / 1000.0f);
 
     if (robotAtRest()) {
-      if (!poseSent || bodyHeightNow != bodyHeightGoal() || releasePitchNow != releasePitchTarget) {
+      const bool settled = bodyHeightNow == bodyHeightGoal() &&
+                           releasePitchNow == releasePitchTarget;
+      if (!poseSent || !settled) {
         standPose(out);
-        if (bodyHeightNow == bodyHeightGoal() && releasePitchNow == releasePitchTarget) {
-          poseSent = true;
-        }
-      }
-      if (legOut) {
-        for (int i = 0; i < 4; i++) {
-          legOut[i] = {0.0f, 0.0f, true, out.angle[LEGS[i].ch1] - 90.0f,
-                       out.angle[LEGS[i].ch2] - 90.0f};
-        }
+        poseSent = settled;
       }
       return;
     }
@@ -619,80 +530,43 @@ public:
 
     // Advance gait phase with safety clamping: at most GAIT_MAX_DPHASE per tick,
     // i.e. cycles shorter than GAIT_CYCLE_MIN_MS (400 ms at 50 Hz) run at 400 ms
-    float dPhase = (float)dtMs / (float)cycleMs;
-    if (dPhase > GAIT_MAX_DPHASE)
-      dPhase = GAIT_MAX_DPHASE;
+    float dPhase = fminf((float)dtMs / (float)cycleMs, GAIT_MAX_DPHASE);
     phase += dPhase;
-    if (phase >= 1.0f) {
+    if (phase >= 1.0f)
       phase -= 1.0f;
-      // Decrement U-turn cycles upon each full gait cycle
-      if (action == Action::U_TURN && _uTurnCyclesRemaining > 0) {
-        _uTurnCyclesRemaining--;
-        if (_uTurnCyclesRemaining == 0) {
-          stop();
-          Serial.println(F("[GAIT] U-Turn completed."));
-        }
-      }
-    }
 
-    // distance travelled in the grab walk
-    float strideEff = (strideScale < 0.0f ? -1.0f : 1.0f) *
-                      smoothStep_k(fabsf(strideScale));
-    if (strideEff > 0.0f) {
+    // distance travelled (maneuvers) and in the grab walk
+    float strideEff = signedSmooth(strideScale);
+    if (strideEff > 0.0f)
       distanceWalkedMm += effStepLength() * strideEff * dPhase;
-    }
-    if (grabWalking) {
+    if (grabWalking)
       grabWalkedMm += GRAB_WALK_STEP_MM * strideEff * dPhase;
-    }
 
     float x[4], z[4];
     computeFeet(x, z);
 
-    // Servo tracking speed: 400 deg/sec = 0.40 deg/ms (smooth ramp avoids brownout surges)
-    float maxStep = 0.40f * (float)dtMs;
-    float alpha = clampf_k((float)dtMs / 20.0f, 0.4f, 1.0f);
+    // Slew-rate limit (MAX_SERVO_DEG_PER_MS avoids brownout surges) plus
+    // exponential smoothing on each joint
+    const float maxStep = MAX_SERVO_DEG_PER_MS * (float)dtMs;
+    const float alpha = clampf_k((float)dtMs / 20.0f, 0.4f, 1.0f);
 
     for (uint8_t i = 0; i < 4; i++) {
-      float raw1, raw2;
-      bool isFront = (i < 2);
-      float effHeight = bodyHeightNow + (isFront ? (-RELEASE_FRONT_DROP * releasePitchNow)
-                                                 : (+RELEASE_BACK_LIFT * releasePitchNow));
-      calcLegAngles(LEGS[i], x[i], z[i], effHeight, balanceShift, raw1,
-                    raw2);
-
-      uint8_t ch1 = LEGS[i].ch1;
-      uint8_t ch2 = LEGS[i].ch2;
-
-      if (!anglesInitialized) {
-        currentAngles[ch1] = raw1;
-        currentAngles[ch2] = raw2;
-      } else {
-        // Slew-rate limiter & exponential smoothing filter
-        float delta1 = clampf_k(raw1 - currentAngles[ch1], -maxStep, maxStep);
-        currentAngles[ch1] += delta1 * alpha;
-
-        float delta2 = clampf_k(raw2 - currentAngles[ch2], -maxStep, maxStep);
-        currentAngles[ch2] += delta2 * alpha;
-      }
-
-      out.angle[ch1] = currentAngles[ch1];
-      out.angle[ch2] = currentAngles[ch2];
-
-      if (legOut) {
-        legOut[i] = {x[i], z[i], (z[i] == 0.0f), out.angle[ch1] - 90.0f,
-                     out.angle[ch2] - 90.0f};
+      float raw[2];
+      calcLegAngles(LEGS[i], x[i], z[i], legHeight(i), balanceShift, raw[0],
+                    raw[1]);
+      const uint8_t ch[2] = {LEGS[i].ch1, LEGS[i].ch2};
+      for (uint8_t k = 0; k < 2; k++) {
+        float &cur = currentAngles[ch[k]];
+        cur = anglesInitialized
+                  ? cur + clampf_k(raw[k] - cur, -maxStep, maxStep) * alpha
+                  : raw[k];
+        out.angle[ch[k]] = cur;
       }
     }
     anglesInitialized = true;
   }
 
-  // Overload for legacy callers: compute(dtMs, out, legOut)
-  void compute(float dtMs, JointTargets &out, LegInfo legOut[4]) {
-    update((unsigned long)(dtMs + 0.5f), out, legOut);
-  }
-
   // ---- High-level movement controls (ignored while the grab sequence runs)
-  // ----
   bool blockedByGrab() const {
     if (grabBusy()) {
       Serial.println(F("grab sequence running, wait until it is done"));
@@ -701,39 +575,20 @@ public:
     return false;
   }
 
-  void walkForward() {
+  // Walk (stride -1..1) and/or pivot (turn -1 left .. 1 right) with feet lifted
+  void move(float stride, float turn) {
     if (blockedByGrab())
       return;
-    strideTarget = 1.0f;
-    turnTarget = 0.0f;
+    strideTarget = stride;
+    turnTarget = turn;
     liftTarget = 1.0f;
-    steerTarget = 0.0f;
-    steer = 0.0f;
-    action = Action::WALK_FWD;
+    steerTarget = steer = 0.0f;
     poseSent = false;
   }
-
-  void walkBackward() {
-    if (blockedByGrab())
-      return;
-    strideTarget = -1.0f;
-    turnTarget = 0.0f;
-    liftTarget = 1.0f;
-    steerTarget = 0.0f;
-    steer = 0.0f;
-    action = Action::WALK_BWD;
-    poseSent = false;
-  }
-
-  void idle() {
-    if (blockedByGrab())
-      return;
-    strideTarget = 0.0f;
-    turnTarget = 0.0f;
-    liftTarget = 1.0f;
-    steerTarget = 0.0f;
-    poseSent = false;
-  }
+  void walkForward() { move(1.0f, 0.0f); }
+  void walkBackward() { move(-1.0f, 0.0f); }
+  void turnLeft() { move(0.0f, -1.0f); }
+  void turnRight() { move(0.0f, 1.0f); }
 
   void stop() {
     if (grabBusy()) {
@@ -744,47 +599,6 @@ public:
     turnTarget = 0.0f;
     liftTarget = 0.0f;
     steerTarget = 0.0f;
-    action = Action::STOP;
-  }
-
-  // pivot turn on the spot
-  void turnLeft() {
-    if (blockedByGrab())
-      return;
-    strideTarget = 0.0f;
-    turnTarget = -1.0f;
-    liftTarget = 1.0f;
-    steerTarget = 0.0f;
-    steer = 0.0f;
-    action = Action::TURN_LEFT;
-    poseSent = false;
-  }
-
-  void turnRight() {
-    if (blockedByGrab())
-      return;
-    strideTarget = 0.0f;
-    turnTarget = 1.0f;
-    liftTarget = 1.0f;
-    steerTarget = 0.0f;
-    steer = 0.0f;
-    action = Action::TURN_RIGHT;
-    poseSent = false;
-  }
-
-  // Autonomous 180° U-turn on the spot
-  void uTurn(bool right = true, uint8_t cycles = DEFAULT_UTURN_CYCLES) {
-    if (blockedByGrab())
-      return;
-    strideTarget = 0.0f;
-    turnTarget = right ? 1.0f : -1.0f;
-    liftTarget = 1.0f;
-    steerTarget = 0.0f;
-    steer = 0.0f;
-    _uTurnCyclesRemaining = cycles;
-    action = Action::U_TURN;
-    poseSent = false;
-    Serial.printf("[GAIT] Starting U-Turn (%s, %u cycles)\n", right ? "RIGHT" : "LEFT", cycles);
   }
 
   // gait change only while standing
@@ -797,7 +611,6 @@ public:
       return;
     }
     gaitNow = newGait;
-    gait = (GaitType)newGait;
     cycleMs = GAITS[gaitNow].cycleStart;
     phase = 0.0f;
     poseSent = false;
