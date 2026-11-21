@@ -149,7 +149,7 @@ public:
         for (int i = 0; i < 8; i++) {
             writeAngle(i, 90.0f);
         }
-        writeAngle(CH_GRAB, GRAB_HOME_ANGLE);
+        writeAngle(CH_GRAB, g_settings.gripper.home_angle);
     }
 
     /**

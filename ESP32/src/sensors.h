@@ -87,6 +87,12 @@ struct ToFSnapshot {
     bool     left_ok      = false;
     bool     right_ok     = false;
 
+    // 5. Time (ms) of the read cycle that delivered each sensor's latest sample.
+    // Unchanged = no new sample since then (used to run PID once per sample).
+    uint32_t front_sample_ms = 0;
+    uint32_t left_sample_ms  = 0;
+    uint32_t right_sample_ms = 0;
+
     uint16_t get(int index) const {
         if (index == 0) return front_mm;
         if (index == 1) return left_mm;
@@ -109,21 +115,29 @@ struct ToFSnapshot {
     }
 };
 
-// ── 1-D Kalman Filter for Yaw Heading Integration with ZUPT ─────────────────
+// ── Gyro Yaw Integrator with Zero-Velocity Bias Tracking (ZUPT) ─────────────
+// Integrates the bias-corrected gyro Z rate. When the low-passed rate has stayed
+// near zero for STILL_SAMPLES samples the robot is standing still, so the gyro
+// output is pure bias: the bias estimate slowly tracks it and the heading is
+// held, which removes drift while standing and corrects calibration error.
+// (Name kept for compatibility; this is not a Kalman filter.)
 struct KalmanYaw {
-    float angle = 0.0f;       // Filtered yaw heading (deg)
-    float bias  = 0.0f;       // Estimated gyro Z-axis bias (deg/s)
-    float P[2][2] = {{1.0f, 0.0f}, {0.0f, 1.0f}}; // Covariance
-    float Q_angle = 0.001f;   // Process noise for angle
-    float Q_bias  = 0.003f;   // Process noise for bias drift
-    float R_measure = 0.03f;  // Stationary measurement noise
-    uint32_t last_us = 0;
+    float    angle      = 0.0f; // Yaw heading (deg), continuous (not wrapped)
+    float    bias       = 0.0f; // Estimated gyro Z-axis bias (deg/s)
+    float    rateLpf    = 0.0f; // Low-passed bias-corrected rate (deg/s), for stillness detection
+    uint16_t stillCount = 0;    // Consecutive samples judged still
+    uint32_t last_us    = 0;
+
+    static constexpr float    STILL_RATE_DPS = 0.5f;   // |filtered rate| below this counts as still
+    static constexpr uint16_t STILL_SAMPLES  = 250;    // ~0.5 s at 500 Hz before declaring still
+    static constexpr float    RATE_LPF_ALPHA = 0.05f;  // ~40 ms time constant at 500 Hz
+    static constexpr float    BIAS_GAIN      = 0.002f; // ~1 s bias tracking time constant at 500 Hz
 
     void reset(float new_angle = 0.0f) {
-        angle = new_angle;
-        P[0][0] = 1.0f; P[0][1] = 0.0f;
-        P[1][0] = 0.0f; P[1][1] = 1.0f;
-        last_us = micros();
+        angle      = new_angle;
+        rateLpf    = 0.0f;
+        stillCount = 0;
+        last_us    = micros();
     }
 
     void update(float gz_dps, uint32_t now_us) {
@@ -135,28 +149,20 @@ struct KalmanYaw {
         last_us = now_us;
         if (dt <= 0.0f || dt > 0.5f) return;
 
-        // Predict step
         float rate = gz_dps - bias;
-        angle += rate * dt;
+        rateLpf += RATE_LPF_ALPHA * (rate - rateLpf);
 
-        // Covariance extrapolation
-        P[0][0] += dt * (dt * P[1][1] - P[0][1] - P[1][0] + Q_angle);
-        P[0][1] -= dt * P[1][1];
-        P[1][0] -= dt * P[1][1];
-        P[1][1] += Q_bias * dt;
-
-        // Zero-velocity update (ZUPT): when robot is stationary/near rest, clamp gyro drift
-        if (fabsf(gz_dps) < 0.25f) {
-            float S = P[0][0] + R_measure;
-            float K0 = P[0][0] / S;
-            float K1 = P[1][0] / S;
-
-            bias += K1 * (gz_dps * dt);
-            P[0][0] -= K0 * P[0][0];
-            P[0][1] -= K0 * P[0][1];
-            P[1][0] -= K1 * P[0][0];
-            P[1][1] -= K1 * P[0][1];
+        if (fabsf(rateLpf) < STILL_RATE_DPS) {
+            if (stillCount < STILL_SAMPLES) stillCount++;
+        } else {
+            stillCount = 0;
         }
+
+        if (stillCount >= STILL_SAMPLES) {
+            bias += BIAS_GAIN * rate; // Standing still: learn bias, hold heading
+            return;
+        }
+        angle += rate * dt;
     }
 };
 
@@ -165,7 +171,7 @@ struct IMUSnapshot {
     uint32_t timestamp_ms = 0;
     bool     ok           = false;
     int16_t  ax = 0, ay = 0, az = 0; // Accelerometer in milli-g (1000 = 1g)
-    int16_t  gx = 0, gy = 0, gz = 0; // Gyroscope in milli-deg/s
+    int16_t  gx = 0, gy = 0, gz = 0; // Gyroscope in 0.1 deg/s (+/-5000 = +/-500 deg/s)
     int16_t  pitch_deg    = 0;        // Pitch angle in integer degrees (-180..+180)
     int16_t  roll_deg     = 0;        // Roll angle in integer degrees  (-180..+180)
     float    yaw_deg      = 0.0f;     // Kalman-filtered continuous yaw heading (deg)
@@ -572,22 +578,24 @@ private:
                     line.error_mm = (int16_t)((weighted_sum - (line.active_count >> 1)) / line.active_count);
                 }
 
-                // Junction Classification:
-                // 1. T-Junction: wide horizontal line spanning both wings (or 6+ sensors active)
-                if ((left_wing >= 2 && right_wing >= 2) || line.active_count >= 6) {
-                    line.junction = JunctionType::T_JUNCTION;
-                }
-                // 2. Left 90° Turn / Branch: strong left wing detection with no right wing
-                else if (left_wing >= 2 && right_wing == 0) {
+                // Junction Classification. The line itself covers up to
+                // LINE_MAX_SENSORS adjacent sensors, so only a wider pattern is a
+                // crossing line. A 90° branch reaches the outermost sensor on its
+                // side (0 = far left, 7 = far right) and joins the line under the
+                // centre sensors (3, 4). A plain line drifted to one edge (e.g.
+                // sensors 0-2 on a sharp curve) is NOT a junction.
+                const bool farLeft  = line.vals[0];
+                const bool farRight = line.vals[7];
+                if (line.active_count <= LINE_MAX_SENSORS) {
+                    line.junction = JunctionType::NONE;       // Plain line, anywhere under the array
+                } else if (farLeft && farRight) {
+                    line.junction = JunctionType::T_JUNCTION; // Spans the full width
+                } else if (farLeft && center > 0) {
                     line.junction = JunctionType::LEFT_TURN;
-                }
-                // 3. Right 90° Turn / Branch: strong right wing detection with no left wing
-                else if (right_wing >= 2 && left_wing == 0) {
+                } else if (farRight && center > 0) {
                     line.junction = JunctionType::RIGHT_TURN;
-                }
-                // 4. Normal line tracking (center tracking or gentle curve)
-                else {
-                    line.junction = JunctionType::NONE;
+                } else {
+                    line.junction = JunctionType::NONE;       // Wide but ambiguous (line at an angle)
                 }
             }
         }
@@ -596,9 +604,10 @@ private:
     // ── 2. ToF Distances Acquisition (I2C0 with NVS Offsets & Continuous + Wall LPF) ──
     void updateSingleToF(uint8_t idx, Adafruit_VL53L0X &sensor, bool ok, int16_t offset,
                          uint16_t &raw_mm, uint16_t &corr_mm, uint16_t &lpf_mm, uint16_t &wall_mm,
-                         int32_t alpha_pct) {
+                         int32_t alpha_pct, uint32_t cycle_ms, uint32_t &sample_ms) {
         if (!ok || !sensor.isRangeComplete()) return;
 
+        sample_ms = cycle_ms;
         uint16_t r = sensor.readRangeResult();
         if (r >= 10 && r < 8190) {
             raw_mm = r;
@@ -645,15 +654,19 @@ private:
 
     void readToF() {
         const int32_t alpha_pct = constrain((int32_t)(g_settings.tof.lpf_alpha * 100.0f + 0.5f), 1, 100);
-        tof.timestamp_ms = millis();
+        const uint32_t now_ms = millis();
+        tof.timestamp_ms = now_ms;
 
         uint16_t dummy_wall = 0xFFFF;
         updateSingleToF(0, _tofSensors[0], tof.front_ok, g_settings.tof.front_offset_mm,
-                        tof.front_raw_mm, tof.front_mm, tof.front_lpf_mm, dummy_wall, alpha_pct);
+                        tof.front_raw_mm, tof.front_mm, tof.front_lpf_mm, dummy_wall, alpha_pct,
+                        now_ms, tof.front_sample_ms);
         updateSingleToF(1, _tofSensors[1], tof.left_ok,  g_settings.tof.left_offset_mm,
-                        tof.left_raw_mm,  tof.left_mm,  tof.left_lpf_mm,  tof.left_wall_mm, alpha_pct);
+                        tof.left_raw_mm,  tof.left_mm,  tof.left_lpf_mm,  tof.left_wall_mm, alpha_pct,
+                        now_ms, tof.left_sample_ms);
         updateSingleToF(2, _tofSensors[2], tof.right_ok, g_settings.tof.right_offset_mm,
-                        tof.right_raw_mm, tof.right_mm, tof.right_lpf_mm, tof.right_wall_mm, alpha_pct);
+                        tof.right_raw_mm, tof.right_mm, tof.right_lpf_mm, tof.right_wall_mm, alpha_pct,
+                        now_ms, tof.right_sample_ms);
     }
 
     // ── 3. IMU Acquisition (I2C0, Pure Integer Math) ────────────────────────
@@ -757,6 +770,64 @@ private:
         return true;
     }
 
+    // ── Raw VL53L0X register access (before the Adafruit driver owns the chip)
+    static bool i2cProbe(uint8_t addr) {
+        Wire.beginTransmission(addr);
+        return Wire.endTransmission() == 0;
+    }
+
+    static bool vl53Write(uint8_t addr, uint8_t reg, uint8_t val) {
+        Wire.beginTransmission(addr);
+        Wire.write(reg);
+        Wire.write(val);
+        return Wire.endTransmission() == 0;
+    }
+
+    static int vl53Read(uint8_t addr, uint8_t reg) {
+        Wire.beginTransmission(addr);
+        Wire.write(reg);
+        if (Wire.endTransmission(false) != 0) return -1;
+        if (Wire.requestFrom(addr, (uint8_t)1) != 1) return -1;
+        return Wire.read();
+    }
+
+    // Poll IDENTIFICATION_MODEL_ID (0xC0) until it reads zero (wantZero) or
+    // non-zero, for at most timeoutMs
+    static bool vl53WaitModelId(uint8_t addr, bool wantZero, uint32_t timeoutMs) {
+        const uint32_t t0 = millis();
+        do {
+            const int id = vl53Read(addr, 0xC0);
+            if (id >= 0 && ((id == 0) == wantZero)) return true;
+            delay(1);
+        } while (millis() - t0 < timeoutMs);
+        return false;
+    }
+
+    // The front ToF has no XSHUT, so after an ESP32 reset that doesn't cut
+    // power (upload, crash, EN button) it is still at TOF_FRONT_ADDR and still
+    // ranging, while Adafruit begin() always starts at the default 0x29.
+    // Soft-reset it (same sequence as ST VL53L0X_ResetDevice: stops ranging,
+    // restores power-up registers, keeps the I2C address), then move it back to
+    // 0x29 so begin() can initialise it as on a cold boot. Left/right ToFs are
+    // held in reset by XSHUT here, so only the front sensor can answer.
+    void recoverFrontToFAddress() {
+        const uint8_t a = TOF_FRONT_ADDR;
+        if (!i2cProbe(a)) return; // Cold boot: the sensor is waiting at 0x29
+
+        Serial.printf("[ToF] Front sensor still at 0x%02X from before the reset -> soft reset to 0x29\n", a);
+        vl53Write(a, 0xBF, 0x00);          // SOFT_RESET_GO2_SOFT_RESET_N: enter reset
+        vl53WaitModelId(a, true, 50);
+        vl53Write(a, 0xBF, 0x01);          // Release reset
+        if (!vl53WaitModelId(a, false, 50)) {
+            if (!i2cProbe(0x29)) {
+                Serial.println("[WARN] Front ToF did not come back after soft reset");
+            }
+            return; // Either lost, or it already went back to 0x29
+        }
+        vl53Write(a, 0x8A, 0x29);          // I2C_SLAVE_DEVICE_ADDRESS (7-bit) -> default
+        delay(2);
+    }
+
     void initToF() {
         pinMode(PIN_TOFL_XSHUT, OUTPUT);
         pinMode(PIN_TOFR_XSHUT, OUTPUT);
@@ -765,10 +836,14 @@ private:
         delay(20);
 
         // 1. Front ToF (Remap from default 0x29 to 0x32)
+        recoverFrontToFAddress();
         tof.front_ok = _tofSensors[0].begin(TOF_FRONT_ADDR, false, &Wire);
         if (tof.front_ok) {
             _tofSensors[0].startRangeContinuous(33);
             Serial.printf("[OK] Front ToF remapped to 0x%02X\n", TOF_FRONT_ADDR);
+        } else {
+            Serial.println("[WARN] Front ToF init failed (power-cycle the robot; "
+                           "an XSHUT pin on the front sensor makes resets reliable)");
         }
 
         // 2. Left ToF (Wake pin 13, remap to 0x31)

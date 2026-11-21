@@ -1048,7 +1048,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Stride Length (mm)</span><span id="val_stride">75.0 mm</span></div>
-            <input type="range" id="p_stride" min="30" max="120" step="1" value="75" oninput="onGaitSliderInput('stride', this.value, ' mm')" onchange="applyGaitCal(false)">
+            <input type="range" id="p_stride" min="50" max="120" step="1" value="75" oninput="onGaitSliderInput('stride', this.value, ' mm')" onchange="applyGaitCal(false)">
           </div>
         </div>
         <button class="primary" style="margin-top: 6px;" onclick="applyGaitCal(true)">💾 SAVE GAIT TO FLASH</button>
@@ -1071,7 +1071,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Max Steering</span><span id="val_line_steer">1.0</span></div>
-            <input type="range" id="p_line_steer" min="0.2" max="1.5" step="0.05" value="1.0" oninput="updateCalLabel('line_steer', this.value, '')">
+            <input type="range" id="p_line_steer" min="0.2" max="1.0" step="0.05" value="1.0" oninput="updateCalLabel('line_steer', this.value, '')">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Junction Forward Distance (mm)</span><span id="val_line_junc_fwd">35.0 mm</span></div>
@@ -1354,6 +1354,19 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   let currentTrims = [0, 0, 0, 0, 0, 0, 0, 0];
   let lastAngles = [90, 90, 90, 90, 90, 90, 90, 90];
   let currentAction = 'stop';
+
+  // Manual-drive heartbeat: while a move is held the robot expects a message
+  // at least every 500 ms, otherwise it stops (Wi-Fi drop, tab closed).
+  let _moveHb = null;
+  function startMoveHeartbeat() {
+    stopMoveHeartbeat();
+    _moveHb = setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send('{"cmd":"hb"}');
+    }, 150);
+  }
+  function stopMoveHeartbeat() {
+    if (_moveHb) { clearInterval(_moveHb); _moveHb = null; }
+  }
   let _trimDebounce = null;
 
   function switchPage(p) {
@@ -1568,9 +1581,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ cmd: "action", action: act }));
     }
+    startMoveHeartbeat();
   }
 
   function stopMove() {
+    stopMoveHeartbeat();
     if (currentAction === 'stop') return;
     currentAction = 'stop';
     document.querySelectorAll('.dpad-key').forEach(b => b.classList.remove('active'));
@@ -1827,9 +1842,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   function renderTelemetry(d) {
     if (d.angles) {
       for (let i = 0; i < 8; i++) {
-        lastAngles[i] = d.angles[i];
+        // Telemetry angles already include the trim: keep the untrimmed command
+        // for the trim-slider preview, show the telemetry value as effective.
+        lastAngles[i] = d.angles[i] - currentTrims[i];
         const eff = document.getElementById('eff-' + i);
-        if (eff) eff.textContent = `Eff: ${(d.angles[i] + currentTrims[i]).toFixed(1)}°`;
+        if (eff) eff.textContent = `Eff: ${d.angles[i].toFixed(1)}°`;
       }
     }
 
@@ -2154,6 +2171,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     };
 
     ws.onclose = () => {
+      stopMoveHeartbeat();
       document.getElementById('connStatus').style.background = 'rgba(251, 191, 36, 0.15)';
       document.getElementById('connStatus').style.color = 'var(--accent-amber)';
       document.getElementById('connText').innerText = 'RECONNECTING...';

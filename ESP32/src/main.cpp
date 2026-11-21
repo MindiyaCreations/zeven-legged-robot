@@ -25,7 +25,9 @@
 // -----------------------------------------------------------------------------
 //  OLED Display on I2C0 & Physical Buttons
 // -----------------------------------------------------------------------------
-Adafruit_SSD1306 oled(OLED_WIDTH, OLED_HEIGHT, &Wire, -1);
+// clkAfter = 400 kHz: the library's default (100 kHz) would leave the shared
+// IMU/ToF bus at 100 kHz after every OLED transfer.
+Adafruit_SSD1306 oled(OLED_WIDTH, OLED_HEIGHT, &Wire, -1, 400000UL, 400000UL);
 bool g_oledOk = false;
 
 // -----------------------------------------------------------------------------
@@ -43,16 +45,14 @@ bool g_hasSpecificUdpTarget = false;
 ServoController servos;
 GaitController gaitCtrl;
 
-// PID Line-Following Controller State
+// PID Line-Following Controller State (gains live in g_settings.line)
 struct PIDState {
-  float kp = DEFAULT_LINE_KP;
-  float ki = DEFAULT_LINE_KI;
-  float kd = DEFAULT_LINE_KD;
-  float max_steering = DEFAULT_LINE_STEER;
   float speed = DEFAULT_LINE_SPEED;
 
-  float integral = 0.0f;
-  float last_error = 0.0f;
+  float integral = 0.0f;        // mm*s
+  float last_error = 0.0f;      // mm
+  bool have_prev = false;       // last_error valid (false after reset / line lost)
+  uint32_t last_sample_ms = 0;  // line tracker sample the PID last ran on
   float error_mm = 0.0f;
   bool on_line = false;
 } pid;
@@ -92,11 +92,13 @@ enum class CmdType {
   READ_COLOR,
   CALIBRATE_IMU,
   RESET_TRIMS,
-  APPLY_SETTINGS
+  APPLY_SETTINGS,
+  CLIENT_LOST // A WebSocket client disconnected
 };
 
 struct RobotCommand {
   CmdType type;
+  bool viaWs; // Sent by a WebSocket client (manual drive needs its heartbeat)
   char text[32];
   struct {
     float kp, ki, kd;
@@ -118,20 +120,26 @@ static SemaphoreHandle_t g_wsMutex = NULL;
 
 volatile bool flag_readColor = false;
 
+// Manual-drive failsafe: the web UI sends {"cmd":"hb"} every 150 ms while a
+// move is held. Manual motion started over WebSocket stops if no WebSocket
+// message arrives for CMD_TIMEOUT_MS (Wi-Fi drop, tab closed, browser froze).
+volatile uint32_t g_lastWsRxMs = 0; // Written by the AsyncTCP task
+bool g_manualViaWs = false;         // Current MANUAL motion came from WebSocket
+
+// IMU calibration requested: runs once the robot is standing still
+bool g_imuCalPending = false;
+
 JointTargets currentTargets;
 LegInfo currentLegInfo[4];
 
 // Forward Declarations
 void resetWallFollowState();
+void resetLineFollowState();
 
 // -----------------------------------------------------------------------------
 //  Settings Sync Helper
 // -----------------------------------------------------------------------------
 void applyAllSettings() {
-  pid.kp = g_settings.line.kp;
-  pid.ki = g_settings.line.ki;
-  pid.kd = g_settings.line.kd;
-  pid.max_steering = g_settings.line.max_steer;
   pid.speed = g_settings.line.speed;
 
   groundDistance = g_settings.gait.ground_height;
@@ -139,6 +147,14 @@ void applyAllSettings() {
   gaitCtrl.setGroundDistance(groundDistance);
   gaitCtrl.setStepHeight(legLiftHeight);
   gaitCtrl.stepLength = g_settings.gait.stride;
+
+  // Gripper calibration: grab/release angles are used by the next sequence;
+  // a new home angle is swept to now if no sequence is running.
+  gaitCtrl.grabAngle = g_settings.gripper.grab_angle;
+  gaitCtrl.releaseAngle = g_settings.gripper.release_angle;
+  if (!gaitCtrl.grabBusy()) {
+    gaitCtrl.grabServoTarget = g_settings.gripper.home_angle;
+  }
 }
 
 String serializeSettingsJson() {
@@ -249,6 +265,10 @@ struct ManeuverController {
   bool isActive() const { return type != ManeuverType::NONE; }
 
   void start(ManeuverType m, ControlMode resumeMode = ControlMode::STOP) {
+    if (gaitCtrl.grabBusy()) {
+      Serial.println(F("[MANEUVER] Ignored: grab/release sequence running"));
+      return;
+    }
     gaitCtrl.setGait(GAIT_TROT);
     type = m;
     returnMode = resumeMode;
@@ -343,6 +363,15 @@ struct ManeuverController {
     currentMode = returnMode;
   }
 
+  // Drop a running maneuver without touching the gait or mode: the caller
+  // (a new manual/mode command) takes over the legs.
+  void cancel() {
+    if (isActive())
+      Serial.println(F("[MANEUVER] Cancelled by new command"));
+    type = ManeuverType::NONE;
+    state = ManeuverSubState::IDLE;
+  }
+
   void update(uint8_t irMask, float currentYaw) {
     if (!isActive())
       return;
@@ -407,8 +436,7 @@ struct ManeuverController {
                          "Maneuver complete."));
         type = ManeuverType::NONE;
         state = ManeuverSubState::IDLE;
-        pid.integral = 0.0f;
-        pid.last_error = 0.0f;
+        resetLineFollowState();
         currentMode = returnMode;
         if (currentMode == ControlMode::STOP) {
           gaitCtrl.stop();
@@ -433,10 +461,12 @@ void processCommand(const RobotCommand &cmd) {
   switch (cmd.type) {
   case CmdType::ACTION:
     if (strcmp(cmd.text, "front") == 0 || strcmp(cmd.text, "fwd") == 0) {
+      g_maneuver.cancel();
       currentMode = ControlMode::MANUAL;
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.walkForward();
     } else if (strcmp(cmd.text, "back") == 0 || strcmp(cmd.text, "bwd") == 0) {
+      g_maneuver.cancel();
       currentMode = ControlMode::MANUAL;
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.walkBackward();
@@ -455,10 +485,12 @@ void processCommand(const RobotCommand &cmd) {
       // Autonomous Turn Right Line: forward NVS mm -> 60° IMU turn -> line seek
       g_maneuver.start(ManeuverType::TURN_RIGHT_LINE, ControlMode::STOP);
     } else if (strcmp(cmd.text, "left") == 0) {
+      g_maneuver.cancel();
       currentMode = ControlMode::MANUAL;
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.turnLeft();
     } else if (strcmp(cmd.text, "right") == 0) {
+      g_maneuver.cancel();
       currentMode = ControlMode::MANUAL;
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.turnRight();
@@ -469,11 +501,13 @@ void processCommand(const RobotCommand &cmd) {
       // Autonomous 180° U-turn from IMU
       g_maneuver.start(ManeuverType::UTURN_180, ControlMode::STOP);
     } else {
+      // Soft stop: gait amplitudes ramp to zero over RAMP_MS (no leg snap)
       g_maneuver.stop();
       currentMode = ControlMode::STOP;
       gaitCtrl.stop();
-      gaitCtrl.standPose(currentTargets);
-      servos.write(currentTargets);
+    }
+    if (currentMode == ControlMode::MANUAL) {
+      g_manualViaWs = cmd.viaWs;
     }
     lastCmdMs = millis();
     break;
@@ -484,19 +518,28 @@ void processCommand(const RobotCommand &cmd) {
     break;
 
   case CmdType::MODE:
+    // The grab/release sequence owns the legs until it finishes (stop aborts it)
+    if (gaitCtrl.grabBusy()) {
+      Serial.println(F("[CMD] Mode change ignored: grab/release sequence running"));
+      break;
+    }
     if (strcmp(cmd.text, "follow_line") == 0) {
+      g_maneuver.cancel();
       currentMode = ControlMode::LINE_FOLLOW;
+      resetLineFollowState();
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.walkForward();
     } else if (strcmp(cmd.text, "follow_line_90") == 0) {
+      g_maneuver.cancel();
       currentMode = ControlMode::LINE_FOLLOW_90;
+      resetLineFollowState();
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.walkForward();
     } else if (strcmp(cmd.text, "follow_wall_auto") == 0 ||
                strcmp(cmd.text, "follow_wall") == 0 ||
                strcmp(cmd.text, "wall_auto") == 0 ||
                strcmp(cmd.text, "wall") == 0) {
-      g_maneuver.stop();
+      g_maneuver.cancel();
       currentMode = ControlMode::WALL_FOLLOW_AUTO;
       resetWallFollowState();
       gaitCtrl.setGait(GAIT_TROT);
@@ -504,7 +547,7 @@ void processCommand(const RobotCommand &cmd) {
       gaitCtrl.walkForward();
     } else if (strcmp(cmd.text, "follow_wall_left") == 0 ||
                strcmp(cmd.text, "wall_left") == 0) {
-      g_maneuver.stop();
+      g_maneuver.cancel();
       currentMode = ControlMode::WALL_FOLLOW_LEFT;
       resetWallFollowState();
       gaitCtrl.setGait(GAIT_TROT);
@@ -512,7 +555,7 @@ void processCommand(const RobotCommand &cmd) {
       gaitCtrl.walkForward();
     } else if (strcmp(cmd.text, "follow_wall_right") == 0 ||
                strcmp(cmd.text, "wall_right") == 0) {
-      g_maneuver.stop();
+      g_maneuver.cancel();
       currentMode = ControlMode::WALL_FOLLOW_RIGHT;
       resetWallFollowState();
       gaitCtrl.setGait(GAIT_TROT);
@@ -523,6 +566,7 @@ void processCommand(const RobotCommand &cmd) {
     } else if (strcmp(cmd.text, "creep") == 0) {
       gaitCtrl.setGait(GAIT_CREEP);
     } else if (strcmp(cmd.text, "walk") == 0) {
+      g_maneuver.cancel();
       gaitCtrl.setGait(GAIT_TROT);
       gaitCtrl.walkForward();
     }
@@ -530,12 +574,13 @@ void processCommand(const RobotCommand &cmd) {
     break;
 
   case CmdType::PARAMS:
+    // Live (unsaved) line PID gains, same bounds as RobotSettings::loadLine()
     if (cmd.params.has_kp)
-      pid.kp = cmd.params.kp;
+      g_settings.line.kp = constrain(cmd.params.kp, 0.0f, 1.0f);
     if (cmd.params.has_ki)
-      pid.ki = cmd.params.ki;
+      g_settings.line.ki = constrain(cmd.params.ki, 0.0f, 1.0f);
     if (cmd.params.has_kd)
-      pid.kd = cmd.params.kd;
+      g_settings.line.kd = constrain(cmd.params.kd, 0.0f, 1.0f);
     if (cmd.params.has_stride)
       gaitCtrl.stepLength = cmd.params.stride;
     if (cmd.params.has_ground) {
@@ -547,7 +592,8 @@ void processCommand(const RobotCommand &cmd) {
       gaitCtrl.setStepHeight(legLiftHeight);
     }
     if (cmd.params.has_cycle_ms)
-      gaitCtrl.cycleMs = cmd.params.cycle_ms;
+      gaitCtrl.cycleMs = constrain(cmd.params.cycle_ms, (int)GAIT_CYCLE_MIN_MS,
+                                   (int)GAIT_CYCLE_MAX_MS);
     if (cmd.params.has_speed) {
       pid.speed = cmd.params.speed * DEFAULT_LINE_SPEED;
     }
@@ -555,7 +601,9 @@ void processCommand(const RobotCommand &cmd) {
 
   case CmdType::TRIMS:
     for (int i = 0; i < 8; i++) {
-      servos.servoTrim[i] = cmd.trims.values[i];
+      float t = cmd.trims.values[i];
+      // Same bounds as RobotSettings::loadTrims()
+      servos.servoTrim[i] = isnan(t) ? 0.0f : constrain(t, -15.0f, 15.0f);
     }
     if (cmd.trims.save) {
       g_settings.saveTrims();
@@ -599,9 +647,8 @@ void processCommand(const RobotCommand &cmd) {
     if (gaitCtrl.grabBusy()) {
       gaitCtrl.abortGrab();
     } else {
+      // Soft stop: gait amplitudes ramp to zero over RAMP_MS (no leg snap)
       gaitCtrl.stop();
-      gaitCtrl.standPose(currentTargets);
-      servos.write(currentTargets);
     }
     lastCmdMs = millis();
     break;
@@ -611,7 +658,15 @@ void processCommand(const RobotCommand &cmd) {
     break;
 
   case CmdType::CALIBRATE_IMU:
-    sensors.calibrateIMU(500);
+    // The bias is only valid if measured standing still: stop any motion
+    // (a running grab finishes first) and calibrate once at rest.
+    if (!gaitCtrl.grabBusy()) {
+      g_maneuver.stop();
+      currentMode = ControlMode::STOP;
+      gaitCtrl.stop();
+    }
+    g_imuCalPending = true;
+    Serial.println(F("[IMU] Calibration requested; runs once the robot stands still."));
     break;
 
   case CmdType::RESET_TRIMS:
@@ -619,7 +674,6 @@ void processCommand(const RobotCommand &cmd) {
       servos.servoTrim[i] = 0.0f;
     }
     g_settings.saveTrims();
-    gaitCtrl.standPose(currentTargets);
     servos.write(currentTargets);
     sendAllSettingsWs();
     lastCmdMs = millis();
@@ -628,62 +682,144 @@ void processCommand(const RobotCommand &cmd) {
   case CmdType::APPLY_SETTINGS:
     applyAllSettings();
     break;
+
+  case CmdType::CLIENT_LOST:
+    if (currentMode == ControlMode::MANUAL && g_manualViaWs &&
+        !g_maneuver.isActive()) {
+      Serial.println(F("[FAILSAFE] WebSocket client lost -> stopping manual drive"));
+      currentMode = ControlMode::STOP;
+      gaitCtrl.stop();
+    }
+    break;
   }
 }
 
 // -----------------------------------------------------------------------------
 //  Line Following Controllers (With and Without 90° Junctions)
 // -----------------------------------------------------------------------------
-void executeLineFollow(bool handle90Turns) {
-  float err = (float)sensors.line.error_mm;
-  uint8_t irMask = sensors.line.raw_mask;
-  JunctionType junc = sensors.line.junction;
-  bool onLine = sensors.line.on_line;
+// Junction debouncer (LINE_FOLLOW_90): a turn starts only after the same
+// direction is seen on JUNCTION_CONFIRM_SAMPLES consecutive line samples.
+// Direction: -1 = left (LEFT_TURN or T_JUNCTION), +1 = right, 0 = none.
+static int8_t s_juncDir = 0;
+static uint8_t s_juncCount = 0;
+static uint32_t s_juncSampleMs = 0;
 
-  // -------------------------------------------------------------
-  // Mode A: Standard Line Follow WITHOUT 90° turns (Smooth curves)
-  // -------------------------------------------------------------
-  if (!handle90Turns) {
-    if (!onLine) {
-      gaitCtrl.strideTarget = 0.4f;
-      gaitCtrl.liftTarget = 1.0f;
+static int8_t junctionDir(JunctionType j) {
+  if (j == JunctionType::LEFT_TURN || j == JunctionType::T_JUNCTION) return -1;
+  if (j == JunctionType::RIGHT_TURN) return +1;
+  return 0;
+}
+
+// Feeds new line samples to the debouncer; returns the confirmed direction.
+static int8_t confirmedJunctionDir() {
+  const LineSnapshot &ln = sensors.line;
+  if (ln.timestamp_ms != s_juncSampleMs) {
+    s_juncSampleMs = ln.timestamp_ms;
+    const int8_t dir = junctionDir(ln.junction);
+    if (dir != 0 && dir == s_juncDir) {
+      if (s_juncCount < 255) s_juncCount++;
     } else {
-      float steering = g_settings.line.kp * err;
-      float maxSteer = g_settings.line.max_steer;
-      gaitCtrl.steerTarget = fmaxf(-maxSteer, fminf(maxSteer, steering));
+      s_juncDir = dir;
+      s_juncCount = (dir != 0) ? 1 : 0;
+    }
+  }
+  return (s_juncCount >= JUNCTION_CONFIRM_SAMPLES) ? s_juncDir : 0;
+}
+
+// Reset line PID and junction debouncer (entering line follow, after a
+// junction maneuver)
+void resetLineFollowState() {
+  pid.integral = 0.0f;
+  pid.last_error = 0.0f;
+  pid.have_prev = false;
+  pid.last_sample_ms = sensors.line.timestamp_ms;
+  s_juncDir = 0;
+  s_juncCount = 0;
+  s_juncSampleMs = sensors.line.timestamp_ms;
+}
+
+// Full PID on the line error (mm) using g_settings.line gains. Runs once per
+// new line tracker sample (~30 Hz) with the real sample interval; between
+// samples, and while the line is lost, the last steer target is held.
+void updateLinePid() {
+  const LineSnapshot &ln = sensors.line;
+  if (ln.timestamp_ms == pid.last_sample_ms)
+    return; // No new sample since the last PID step
+  const float dt = (float)(ln.timestamp_ms - pid.last_sample_ms) / 1000.0f;
+  pid.last_sample_ms = ln.timestamp_ms;
+
+  if (!ln.on_line) {
+    pid.have_prev = false; // No derivative kick when the line comes back
+    return;                // Integral frozen while lost
+  }
+
+  const float err = (float)ln.error_mm;
+  const float kp = g_settings.line.kp;
+  const float ki = g_settings.line.ki;
+  const float kd = g_settings.line.kd;
+  const float maxSteer = g_settings.line.max_steer;
+
+  float deriv = 0.0f;
+  if (pid.have_prev) {
+    const float h = constrain(dt, 0.01f, 0.2f);
+    pid.integral += err * h;
+    deriv = (err - pid.last_error) / h;
+  }
+  // Anti-windup: the I term alone can never exceed max steer
+  if (ki > 0.0f) {
+    const float lim = maxSteer / ki;
+    pid.integral = constrain(pid.integral, -lim, lim);
+  } else {
+    pid.integral = 0.0f;
+  }
+  pid.last_error = err;
+  pid.have_prev = true;
+
+  const float steering = kp * err + ki * pid.integral + kd * deriv;
+  gaitCtrl.steerTarget = constrain(steering, -maxSteer, maxSteer);
+}
+
+void executeLineFollow(bool handle90Turns) {
+  const bool onLine = sensors.line.on_line;
+
+  // Mode B: Autonomous Line Follow WITH 90° Junction Handling
+  if (handle90Turns) {
+    const int8_t dir = confirmedJunctionDir();
+    if (dir < 0) {
+      Serial.println(F("[LINE 90] Confirmed Left/T Junction -> Initiating Turn "
+                       "Left Line maneuver"));
+      g_maneuver.start(ManeuverType::TURN_LEFT_LINE,
+                       ControlMode::LINE_FOLLOW_90);
+      return;
+    } else if (dir > 0) {
+      Serial.println(F("[LINE 90] Confirmed Right Junction -> Initiating Turn "
+                       "Right Line maneuver"));
+      g_maneuver.start(ManeuverType::TURN_RIGHT_LINE,
+                       ControlMode::LINE_FOLLOW_90);
+      return;
+    }
+    if (s_juncCount > 0) {
+      // Possible junction under the array, not yet confirmed: walk on with the
+      // current steer and keep the junction-skewed centroid out of the PID.
+      pid.last_sample_ms = sensors.line.timestamp_ms;
+      pid.have_prev = false;
       gaitCtrl.strideTarget = 1.0f;
       gaitCtrl.turnTarget = 0.0f;
       gaitCtrl.liftTarget = 1.0f;
+      return;
     }
-    return;
   }
 
-  // -------------------------------------------------------------
-  // Mode B: Autonomous Line Follow WITH 90° Junction Handling
-  // -------------------------------------------------------------
-  if (junc == JunctionType::LEFT_TURN || junc == JunctionType::T_JUNCTION) {
-    Serial.println(F("[LINE 90] Detected Left/T Junction -> Initiating Turn "
-                     "Left Line maneuver"));
-    g_maneuver.start(ManeuverType::TURN_LEFT_LINE, ControlMode::LINE_FOLLOW_90);
-    return;
-  } else if (junc == JunctionType::RIGHT_TURN) {
-    Serial.println(F("[LINE 90] Detected Right Junction -> Initiating Turn "
-                     "Right Line maneuver"));
-    g_maneuver.start(ManeuverType::TURN_RIGHT_LINE,
-                     ControlMode::LINE_FOLLOW_90);
-    return;
-  }
-
-  // Normal tracking PID when on line
+  // Mode A (smooth curves) and Mode B tracking share the same PID
+  updateLinePid();
   if (onLine) {
-    float steering = g_settings.line.kp * err;
-    float maxSteer = g_settings.line.max_steer;
-    gaitCtrl.steerTarget = fmaxf(-maxSteer, fminf(maxSteer, steering));
     gaitCtrl.strideTarget = 1.0f;
     gaitCtrl.turnTarget = 0.0f;
     gaitCtrl.liftTarget = 1.0f;
   } else {
-    gaitCtrl.strideTarget = 0.5f;
+    // Line lost: slow down, keep the last steer to swing back onto the line
+    gaitCtrl.strideTarget = handle90Turns ? 0.5f : 0.4f;
+    gaitCtrl.liftTarget = 1.0f;
   }
 }
 
@@ -692,19 +828,59 @@ void executeLineFollow(bool handle90Turns) {
 // -----------------------------------------------------------------------------
 static float s_wallTargetYaw = 0.0f;
 static bool s_wallImuLocked = false;
+
+// ToF wall PID state. It belongs to one error source (1=left, 2=right,
+// 3=dual, 0=none); switching source resets it so the derivative never
+// differences two different error definitions.
+static uint8_t s_wallPidSrc = 0;
+static bool s_wallHavePrev = false;
+static uint32_t s_wallLastSampleMs = 0;
 static float s_wallPrevErr = 0.0f;
 static float s_wallIntegral = 0.0f;
+static float s_wallPidOut = 0.0f;
 
 // Active wall following telemetry state
 // wallSource: 0=NONE, 1=LEFT_TOF, 2=RIGHT_TOF, 3=DUAL_TOF, 4=IMU_HOLD
 uint8_t g_wallSource = 0;
 int16_t g_wallErr = 0; // 0.1 mm precision for ToF (1,2,3), 0.1 deg precision for IMU (4)
 
+static void resetWallPid(uint8_t src) {
+  s_wallPidSrc = src;
+  s_wallHavePrev = false;
+  s_wallLastSampleMs = 0;
+  s_wallPrevErr = 0.0f;
+  s_wallIntegral = 0.0f;
+  s_wallPidOut = 0.0f;
+}
+
+// One PID step per new ToF sample (~30 Hz) using the real sample interval.
+// Between samples the last output is held, so the 50 Hz control loop never
+// sees a zero-then-spike derivative from repeated readings.
+static float wallPidStep(uint8_t src, float err, uint32_t sampleMs, float kp,
+                         float ki, float kd) {
+  if (src != s_wallPidSrc)
+    resetWallPid(src);
+  if (s_wallHavePrev && sampleMs == s_wallLastSampleMs)
+    return s_wallPidOut;
+
+  float deriv = 0.0f;
+  if (s_wallHavePrev) {
+    const float dt =
+        constrain((float)(sampleMs - s_wallLastSampleMs) / 1000.0f, 0.01f, 0.2f);
+    s_wallIntegral = constrain(s_wallIntegral + err * dt, -50.0f, 50.0f);
+    deriv = (err - s_wallPrevErr) / dt;
+  }
+  s_wallPrevErr = err;
+  s_wallLastSampleMs = sampleMs;
+  s_wallHavePrev = true;
+  s_wallPidOut = err * kp + s_wallIntegral * ki + deriv * kd;
+  return s_wallPidOut;
+}
+
 void resetWallFollowState() {
   s_wallTargetYaw = sensors.getYaw();
   s_wallImuLocked = false;
-  s_wallPrevErr = 0.0f;
-  s_wallIntegral = 0.0f;
+  resetWallPid(0);
   g_wallSource = 0;
   g_wallErr = 0;
 }
@@ -734,8 +910,7 @@ void executeWallFollow(ControlMode mode) {
     if (!s_wallImuLocked) {
       s_wallTargetYaw = sensors.getYaw();
       s_wallImuLocked = true;
-      s_wallIntegral = 0.0f;
-      s_wallPrevErr = 0.0f;
+      resetWallPid(0);
       Serial.printf("[WALL] Both walls absent -> Locking IMU heading hold at "
                     "yaw = %.1f°\n",
                     s_wallTargetYaw);
@@ -767,13 +942,11 @@ void executeWallFollow(ControlMode mode) {
          !rightHasWall)) {
       if (leftHasWall) {
         err = (float)dL_wall - targetWall;
-        s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
-        float deriv = (err - s_wallPrevErr) / 0.02f;
-        s_wallPrevErr = err;
-        steer = -(err * kp + s_wallIntegral * ki + deriv * kd);
+        steer = -wallPidStep(1, err, sensors.tof.left_sample_ms, kp, ki, kd);
         g_wallSource = 1; // LEFT_TOF
         g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
       } else {
+        resetWallPid(0);
         steer = -0.2f;
         g_wallSource = 1; // LEFT_TOF seeking
         g_wallErr = 0;
@@ -783,13 +956,11 @@ void executeWallFollow(ControlMode mode) {
                 !leftHasWall)) {
       if (rightHasWall) {
         err = (float)dR_wall - targetWall;
-        s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
-        float deriv = (err - s_wallPrevErr) / 0.02f;
-        s_wallPrevErr = err;
-        steer = (err * kp + s_wallIntegral * ki + deriv * kd);
+        steer = wallPidStep(2, err, sensors.tof.right_sample_ms, kp, ki, kd);
         g_wallSource = 2; // RIGHT_TOF
         g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
       } else {
+        resetWallPid(0);
         steer = 0.2f;
         g_wallSource = 2; // RIGHT_TOF seeking
         g_wallErr = 0;
@@ -798,10 +969,11 @@ void executeWallFollow(ControlMode mode) {
                rightHasWall) {
       // Corridor centering: err = dL_wall - dR_wall
       err = (float)dL_wall - (float)dR_wall;
-      s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
-      float deriv = (err - s_wallPrevErr) / 0.02f;
-      s_wallPrevErr = err;
-      steer = -(err * (kp * 0.75f) + s_wallIntegral * ki + deriv * kd);
+      // Both sides come from the same read cycle; a new sample on either side
+      // advances the PID once.
+      const uint32_t sampleMs =
+          max(sensors.tof.left_sample_ms, sensors.tof.right_sample_ms);
+      steer = -wallPidStep(3, err, sampleMs, kp * 0.75f, ki, kd);
       g_wallSource = 3; // DUAL_TOF
       g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
     }
@@ -819,6 +991,15 @@ void executeWallFollow(ControlMode mode) {
 //  Subsystem Update Handlers (Single-Loop Cooperative Execution)
 // -----------------------------------------------------------------------------
 
+// Wrap an angle to [-180, +180) deg (for display / 16-bit telemetry; the
+// controllers keep using the continuous yaw)
+static float wrapDeg180(float deg) {
+  deg = fmodf(deg + 180.0f, 360.0f);
+  if (deg < 0.0f)
+    deg += 360.0f;
+  return deg - 180.0f;
+}
+
 // Helper to convert current control mode to display string
 const char* getModeDisplayStr(ControlMode mode) {
   switch (mode) {
@@ -833,40 +1014,53 @@ const char* getModeDisplayStr(ControlMode mode) {
   }
 }
 
-// Update OLED Display (10 Hz cooperative refresh)
+// Update OLED Display (called at 4 Hz). A full frame is ~24 ms of blocking
+// I2C on the IMU/ToF bus, so the frame is only pushed when the text changed.
 void updateOLED() {
   if (!g_oledOk) return;
 
-  oled.clearDisplay();
-  oled.setTextColor(SSD1306_WHITE);
-
   // Line 1: WiFi status in 1 character + IP / Network Header
   // 'S' = Station connected, 'A' = SoftAP active, 'D' = Disconnected
-  char wifiChar = (WiFi.status() == WL_CONNECTED) ? 'S' : ((WiFi.getMode() & WIFI_AP) ? 'A' : 'D');
-  oled.setTextSize(1);
-  oled.setCursor(0, 0);
-  oled.printf("[%c] %s", wifiChar, (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString().c_str() : "Zeven_AP");
+  const bool staOk = (WiFi.status() == WL_CONNECTED);
+  char wifiChar = staOk ? 'S' : ((WiFi.getMode() & WIFI_AP) ? 'A' : 'D');
+  char l1[32], l3[32], l4[32];
+  snprintf(l1, sizeof(l1), "[%c] %s", wifiChar,
+           staOk ? WiFi.localIP().toString().c_str() : "Zeven_AP");
 
   // Line 2: Running Mode Display (large, prominent)
-  oled.setTextSize(2);
-  oled.setCursor(0, 16);
-  oled.print(getModeDisplayStr(currentMode));
+  const char *l2 = getModeDisplayStr(currentMode);
 
-  // Line 3: Key Telemetry Summary (Yaw & Battery/Height/ToF)
-  oled.setTextSize(1);
-  oled.setCursor(0, 38);
-  oled.printf("Yaw:%+5.1f  B:%dmm", sensors.getYaw(), (int)groundDistance);
+  // Line 3: Key Telemetry Summary (Yaw & body height)
+  snprintf(l3, sizeof(l3), "Yaw:%+6.1f B:%dmm", wrapDeg180(sensors.getYaw()), (int)groundDistance);
 
-  // Line 4: ToF or Line Error
-  oled.setCursor(0, 50);
+  // Line 4: Wall source/error, line error, or hint
   if (currentMode == ControlMode::WALL_FOLLOW_AUTO || currentMode == ControlMode::WALL_FOLLOW_LEFT || currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
-    oled.printf("W:%s E:%+.1f", (g_wallSource == 4 ? "IMU" : (g_wallSource == 1 ? "L" : (g_wallSource == 2 ? "R" : "D"))), (float)g_wallErr / 10.0f);
+    snprintf(l4, sizeof(l4), "W:%s E:%+.1f", (g_wallSource == 4 ? "IMU" : (g_wallSource == 1 ? "L" : (g_wallSource == 2 ? "R" : "D"))), (float)g_wallErr / 10.0f);
   } else if (currentMode == ControlMode::LINE_FOLLOW || currentMode == ControlMode::LINE_FOLLOW_90) {
-    oled.printf("Line Err: %+.1fmm", sensors.line.error_mm);
+    snprintf(l4, sizeof(l4), "Line Err: %+dmm", (int)sensors.line.error_mm);
   } else {
-    oled.printf("Btn0:Start/Stop");
+    snprintf(l4, sizeof(l4), "Btn0:Start/Stop");
   }
 
+  static char lastFrame[4 * 32] = "";
+  char frame[4 * 32];
+  snprintf(frame, sizeof(frame), "%s|%s|%s|%s", l1, l2, l3, l4);
+  if (strcmp(frame, lastFrame) == 0) return; // Nothing changed: skip the transfer
+  strcpy(lastFrame, frame);
+
+  oled.clearDisplay();
+  oled.setTextColor(SSD1306_WHITE);
+  oled.setTextSize(1);
+  oled.setCursor(0, 0);
+  oled.print(l1);
+  oled.setTextSize(2);
+  oled.setCursor(0, 16);
+  oled.print(l2);
+  oled.setTextSize(1);
+  oled.setCursor(0, 38);
+  oled.print(l3);
+  oled.setCursor(0, 50);
+  oled.print(l4);
   oled.display();
 }
 
@@ -959,6 +1153,19 @@ void updateServos() {
     processCommand(cmd);
   }
 
+  // A2. Manual-drive failsafe: stop if the WebSocket heartbeat goes quiet.
+  // Read the shared timestamp before millis() and compare signed, so an
+  // update from the AsyncTCP task in between can't look like a huge gap.
+  if (currentMode == ControlMode::MANUAL && g_manualViaWs &&
+      !g_maneuver.isActive()) {
+    const uint32_t lastRx = g_lastWsRxMs;
+    if ((int32_t)(millis() - lastRx) > (int32_t)CMD_TIMEOUT_MS) {
+      Serial.println(F("[FAILSAFE] No WebSocket heartbeat -> stopping manual drive"));
+      currentMode = ControlMode::STOP;
+      g_manualViaWs = false;
+    }
+  }
+
   // B. Closed-Loop Autonomous Maneuvers & Steering
   if (g_maneuver.isActive()) {
     g_maneuver.update(sensors.line.raw_mask, sensors.getYaw());
@@ -979,10 +1186,19 @@ void updateServos() {
   // C. Update kinematics & drive hardware servos
   gaitCtrl.update(CONTROL_LOOP_MS, currentTargets, currentLegInfo);
   servos.write(currentTargets);
+
+  // D. Deferred IMU calibration: only once fully at rest in the stand pose
+  // (blocks ~2.2 s; servos hold the stand pose meanwhile)
+  if (g_imuCalPending && gaitCtrl.robotAtRest() && !gaitCtrl.grabBusy() &&
+      gaitCtrl.poseSent) {
+    g_imuCalPending = false;
+    sensors.calibrateIMU(500);
+  }
 }
 
 // -----------------------------------------------------------------------------
-//  Compact Binary Telemetry Packet (61 bytes, zero heap overhead)
+//  Compact Binary Telemetry Packet (73 bytes, zero heap overhead)
+//  Layout must match the DataView decoder in web_ui.h and test_udp_telemetry.py
 // -----------------------------------------------------------------------------
 struct __attribute__((packed)) BinaryTelemetryPacket {
   uint8_t magic;         // 0xAA (1 byte)
@@ -996,10 +1212,10 @@ struct __attribute__((packed)) BinaryTelemetryPacket {
   uint16_t tofRawMm[3];  // Front, Left, Right raw mm        -> 6 bytes
   uint16_t tofLpfMm[3];  // Front, Left, Right LPF mm        -> 6 bytes
   int16_t ax, ay, az;    // mg (-2000..+2000)                -> 6 bytes
-  int16_t gx, gy, gz;    // mdeg/s                           -> 6 bytes
+  int16_t gx, gy, gz;    // 0.1 deg/s                        -> 6 bytes
   int16_t pitch_deg;     // deg (-180..+180)                 -> 2 bytes
   int16_t roll_deg;      // deg (-180..+180)                 -> 2 bytes
-  int16_t yaw_deg;       // 0.1 deg continuous yaw heading   -> 2 bytes
+  int16_t yaw_deg;       // 0.1 deg, wrapped to -1800..+1799 -> 2 bytes
   uint8_t colorId;       // Sensor 1: 0=Red, 1=Green, 2=Blue -> 1 byte
   uint16_t colorRgb[3];  // Sensor 1: R, G, B intensities    -> 6 bytes
   uint8_t color2Id;      // Sensor 2: 0=Red, 1=Green, 2=Blue -> 1 byte
@@ -1008,22 +1224,31 @@ struct __attribute__((packed)) BinaryTelemetryPacket {
   uint8_t wallSource;    // 0=NONE, 1=LEFT_TOF, 2=RIGHT_TOF, 3=DUAL_TOF, 4=IMU_HOLD -> 1 byte
   int16_t wallErr;       // 0.1 mm precision (ToF) or 0.1 deg (IMU) -> 2 bytes
 };
+static_assert(sizeof(BinaryTelemetryPacket) == 73,
+              "Telemetry layout changed: update web_ui.h decoder and test_udp_telemetry.py");
 
 // 4. 10 Hz Telemetry Broadcast (Raw Binary UDP Port 8888 & WebSocket /ws)
 void updateTelemetry() {
-  // A. Check for incoming UDP registration/ping packets
-  int packetSize = udpTelemetry.parsePacket();
-  if (packetSize > 0) {
-    char rxBuf[32];
-    int len = udpTelemetry.read(rxBuf, sizeof(rxBuf) - 1);
-    if (len > 0) {
-      rxBuf[len] = '\0';
-      g_targetUdpIp = udpTelemetry.remoteIP();
-      g_targetUdpPort = udpTelemetry.remotePort();
+  // A. UDP registration: a client sends "PING" to port 8888 to receive unicast
+  // telemetry. Any other packet is ignored, e.g. another robot's broadcast
+  // telemetry on the same port, which used to steal the stream. Drain several
+  // packets per tick so a busy network can't build up a backlog.
+  for (int i = 0; i < 8; i++) {
+    if (udpTelemetry.parsePacket() <= 0)
+      break;
+    char rxBuf[8];
+    const int len = udpTelemetry.read(rxBuf, sizeof(rxBuf));
+    if (len < 4 || memcmp(rxBuf, "PING", 4) != 0)
+      continue;
+    const IPAddress ip = udpTelemetry.remoteIP();
+    const uint16_t port = udpTelemetry.remotePort();
+    if (!g_hasSpecificUdpTarget || ip != g_targetUdpIp ||
+        port != g_targetUdpPort) {
+      g_targetUdpIp = ip;
+      g_targetUdpPort = port;
       g_hasSpecificUdpTarget = true;
-      Serial.printf(
-          "[UDP] Telemetry client auto-registered from %s:%u (payload: %s)\n",
-          g_targetUdpIp.toString().c_str(), g_targetUdpPort, rxBuf);
+      Serial.printf("[UDP] Telemetry client registered: %s:%u\n",
+                    ip.toString().c_str(), port);
     }
   }
 
@@ -1059,7 +1284,9 @@ void updateTelemetry() {
 
   pkt.pitch_deg = sensors.imu.pitch_deg;
   pkt.roll_deg = sensors.imu.roll_deg;
-  pkt.yaw_deg = (int16_t)roundf(sensors.imu.yaw_deg * 10.0f);
+  // Wrapped: the continuous yaw would overflow int16 after ~9 full turns
+  pkt.yaw_deg = (int16_t)constrain(
+      (int32_t)roundf(wrapDeg180(sensors.imu.yaw_deg) * 10.0f), -1800, 1799);
 
   pkt.colorId = sensors.color.s1.color_id;
   pkt.colorRgb[0] = sensors.color.s1.r;
@@ -1115,12 +1342,18 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
     if (err)
       return;
 
+    // Any valid message (including "hb") keeps manual drive alive
+    g_lastWsRxMs = millis();
+
     const char *cmd = doc["cmd"] | "";
 
     RobotCommand rcmd;
     memset(&rcmd, 0, sizeof(rcmd));
+    rcmd.viaWs = true;
 
-    if (strcmp(cmd, "uturn") == 0) {
+    if (strcmp(cmd, "hb") == 0) {
+      // Heartbeat only (sent by the UI while a move is held)
+    } else if (strcmp(cmd, "uturn") == 0) {
       rcmd.type = CmdType::U_TURN;
       xQueueSend(g_cmdQueue, &rcmd, 0);
     } else if (strcmp(cmd, "action") == 0) {
@@ -1161,7 +1394,9 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
         rcmd.params.has_lift = true;
       }
       if (!doc["cycle_ms"].isNull()) {
-        rcmd.params.cycle_ms = constrain((int)doc["cycle_ms"], 240, 4000);
+        rcmd.params.cycle_ms = constrain((int)doc["cycle_ms"],
+                                         (int)GAIT_CYCLE_MIN_MS,
+                                         (int)GAIT_CYCLE_MAX_MS);
         rcmd.params.has_cycle_ms = true;
       }
       if (!doc["speed"].isNull()) {
@@ -1194,6 +1429,7 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
       if (!doc["stride"].isNull())
         g_settings.gait.stride =
             constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX);
+      g_settings.sanitizeGait();
       if (doc["save"] | false)
         g_settings.saveGait();
       rcmd.type = CmdType::APPLY_SETTINGS;
@@ -1216,6 +1452,7 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
       else if (!doc["junc_fwd"].isNull())
         g_settings.line.junction_forward_mm =
             constrain((float)doc["junc_fwd"], 0.0f, 300.0f);
+      g_settings.sanitizeLine();
       if (doc["save"] | false)
         g_settings.saveLine();
       rcmd.type = CmdType::APPLY_SETTINGS;
@@ -1244,6 +1481,7 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
       if (!doc["max_dist"].isNull())
         g_settings.wall.max_dist_mm =
             constrain((float)doc["max_dist"], 30.0f, 600.0f);
+      g_settings.sanitizeWall();
       if (doc["save"] | false)
         g_settings.saveWall();
       rcmd.type = CmdType::APPLY_SETTINGS;
@@ -1262,6 +1500,7 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
       if (!doc["lpf_alpha"].isNull())
         g_settings.tof.lpf_alpha =
             constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
+      g_settings.sanitizeToF();
       if (doc["save"] | false)
         g_settings.saveToF();
       sendAllSettingsWs();
@@ -1275,8 +1514,11 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
       if (!doc["release"].isNull())
         g_settings.gripper.release_angle =
             constrain((float)doc["release"], 0.0f, 180.0f);
+      g_settings.sanitizeGripper();
       if (doc["save"] | false)
         g_settings.saveGripper();
+      rcmd.type = CmdType::APPLY_SETTINGS;
+      xQueueSend(g_cmdQueue, &rcmd, 0);
       sendAllSettingsWs();
     } else if (strcmp(cmd, "trims") == 0) {
       JsonArray arr = doc["trims"].as<JsonArray>();
@@ -1325,6 +1567,9 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
     sendAllSettingsWs(client);
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("[WS] Client #%u disconnected\n", client->id());
+    RobotCommand rcmd{};
+    rcmd.type = CmdType::CLIENT_LOST;
+    xQueueSend(g_cmdQueue, &rcmd, 0);
   } else if (type == WS_EVT_DATA) {
     handleWebSocketMessage(arg, data, len);
   }
@@ -1333,6 +1578,75 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
 // -----------------------------------------------------------------------------
 //  HTTP / REST API Setup
 // -----------------------------------------------------------------------------
+// AsyncWebServer can deliver a POST body in several chunks (index/total).
+// A single-chunk body is used in place; a split one is assembled in
+// request->_tempObject, which the server frees when the request ends.
+// Returns true with body/bodyLen set once the whole body has arrived.
+constexpr size_t REST_MAX_BODY = 4096;
+
+static bool collectBody(AsyncWebServerRequest *request, uint8_t *data,
+                        size_t len, size_t index, size_t total,
+                        const uint8_t *&body, size_t &bodyLen) {
+  if (index == 0 && len == total) {
+    body = data;
+    bodyLen = len;
+    return true;
+  }
+  const bool last = (index + len >= total);
+  if (total > REST_MAX_BODY) {
+    if (last)
+      request->send(413, "application/json",
+                    "{\"status\":\"error\",\"message\":\"Body too large\"}");
+    return false;
+  }
+  if (index == 0)
+    request->_tempObject = malloc(total);
+  if (request->_tempObject == nullptr) {
+    if (last)
+      request->send(500, "application/json",
+                    "{\"status\":\"error\",\"message\":\"Out of memory\"}");
+    return false;
+  }
+  if (index < total)
+    memcpy((uint8_t *)request->_tempObject + index, data,
+           min(len, total - index));
+  if (!last)
+    return false;
+  body = (const uint8_t *)request->_tempObject;
+  bodyLen = total;
+  return true;
+}
+
+using JsonPostHandler = void (*)(AsyncWebServerRequest *, JsonDocument &);
+
+// Registers a JSON POST endpoint: assembles the body, answers 400 for an
+// empty body or invalid JSON, otherwise calls handler with the parsed doc.
+static void onJsonPost(const char *uri, JsonPostHandler handler) {
+  server.on(
+      uri, HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        // The body callback never runs for an empty body, so answer here
+        if (request->contentLength() == 0)
+          request->send(400, "application/json",
+                        "{\"status\":\"error\",\"message\":\"Empty body\"}");
+      },
+      NULL,
+      [handler](AsyncWebServerRequest *request, uint8_t *data, size_t len,
+                size_t index, size_t total) {
+        const uint8_t *body = nullptr;
+        size_t bodyLen = 0;
+        if (!collectBody(request, data, len, index, total, body, bodyLen))
+          return;
+        JsonDocument doc;
+        if (deserializeJson(doc, body, bodyLen)) {
+          request->send(400, "application/json",
+                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+          return;
+        }
+        handler(request, doc);
+      });
+}
+
 void setupRestApi() {
   // 1. GET /api/settings - Retrieve all calibration constants
   server.on("/api/settings", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -1340,18 +1654,8 @@ void setupRestApi() {
   });
 
   // 2. POST /api/settings - Update and save all settings
-  server.on(
-      "/api/settings", HTTP_POST, [](AsyncWebServerRequest *request) {}, NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        DeserializationError err = deserializeJson(doc, data, len);
-        if (err) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
-
+  onJsonPost(
+      "/api/settings", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         if (doc["gait"].is<JsonObject>()) {
           JsonObject g = doc["gait"];
           if (!g["ground"].isNull())
@@ -1438,16 +1742,17 @@ void setupRestApi() {
         if (doc["trims"].is<JsonArray>()) {
           JsonArray arr = doc["trims"];
           for (int i = 0; i < 8 && i < (int)arr.size(); i++) {
-            g_settings.servo_trim[i] = arr[i].as<float>();
-            servos.servoTrim[i] = g_settings.servo_trim[i];
+            g_settings.servo_trim[i] =
+                constrain(arr[i].as<float>(), -15.0f, 15.0f);
           }
         }
 
+        g_settings.sanitizeAll();
         bool save = doc["save"] | true;
         if (save)
           g_settings.saveAll();
 
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::APPLY_SETTINGS;
         xQueueSend(g_cmdQueue, &rcmd, 0);
 
@@ -1458,17 +1763,8 @@ void setupRestApi() {
       });
 
   // 3. POST /api/settings/gait - Calibrate Gait Kinematics
-  server.on(
-      "/api/settings/gait", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/settings/gait", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         if (!doc["ground"].isNull())
           g_settings.gait.ground_height = constrain(
               (float)doc["ground"], GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX);
@@ -1478,10 +1774,11 @@ void setupRestApi() {
         if (!doc["stride"].isNull())
           g_settings.gait.stride =
               constrain((float)doc["stride"], STRIDE_MIN, STRIDE_MAX);
+        g_settings.sanitizeGait();
         if (doc["save"] | true)
           g_settings.saveGait();
 
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::APPLY_SETTINGS;
         xQueueSend(g_cmdQueue, &rcmd, 0);
         sendAllSettingsWs();
@@ -1491,17 +1788,8 @@ void setupRestApi() {
       });
 
   // 4. POST /api/settings/line - Calibrate Line Following PID
-  server.on(
-      "/api/settings/line", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/settings/line", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         if (!doc["kp"].isNull())
           g_settings.line.kp = doc["kp"];
         if (!doc["ki"].isNull())
@@ -1518,10 +1806,11 @@ void setupRestApi() {
         else if (!doc["junc_fwd"].isNull())
           g_settings.line.junction_forward_mm =
               constrain((float)doc["junc_fwd"], 0.0f, 300.0f);
+        g_settings.sanitizeLine();
         if (doc["save"] | true)
           g_settings.saveLine();
 
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::APPLY_SETTINGS;
         xQueueSend(g_cmdQueue, &rcmd, 0);
         sendAllSettingsWs();
@@ -1531,17 +1820,8 @@ void setupRestApi() {
       });
 
   // 5. POST /api/settings/wall - Calibrate Wall Following PID & Distances
-  server.on(
-      "/api/settings/wall", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/settings/wall", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         if (!doc["kp"].isNull())
           g_settings.wall.kp = doc["kp"];
         if (!doc["ki"].isNull())
@@ -1564,10 +1844,11 @@ void setupRestApi() {
         if (!doc["max_dist"].isNull())
           g_settings.wall.max_dist_mm =
               constrain((float)doc["max_dist"], 30.0f, 600.0f);
+        g_settings.sanitizeWall();
         if (doc["save"] | true)
           g_settings.saveWall();
 
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::APPLY_SETTINGS;
         xQueueSend(g_cmdQueue, &rcmd, 0);
         sendAllSettingsWs();
@@ -1577,17 +1858,8 @@ void setupRestApi() {
       });
 
   // 6. POST /api/settings/tof - Calibrate ToF Offsets & LPF Alpha
-  server.on(
-      "/api/settings/tof", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/settings/tof", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         if (!doc["front_offset"].isNull())
           g_settings.tof.front_offset_mm = constrain(
               (int16_t)doc["front_offset"], (int16_t)-500, (int16_t)100);
@@ -1600,6 +1872,7 @@ void setupRestApi() {
         if (!doc["lpf_alpha"].isNull())
           g_settings.tof.lpf_alpha =
               constrain((float)doc["lpf_alpha"], 0.01f, 1.0f);
+        g_settings.sanitizeToF();
         if (doc["save"] | true)
           g_settings.saveToF();
 
@@ -1610,17 +1883,8 @@ void setupRestApi() {
       });
 
   // 7. POST /api/settings/gripper - Calibrate Gripper Angles
-  server.on(
-      "/api/settings/gripper", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/settings/gripper", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         if (!doc["home"].isNull())
           g_settings.gripper.home_angle =
               constrain((float)doc["home"], 0.0f, 180.0f);
@@ -1630,9 +1894,13 @@ void setupRestApi() {
         if (!doc["release"].isNull())
           g_settings.gripper.release_angle =
               constrain((float)doc["release"], 0.0f, 180.0f);
+        g_settings.sanitizeGripper();
         if (doc["save"] | true)
           g_settings.saveGripper();
 
+        RobotCommand rcmd{};
+        rcmd.type = CmdType::APPLY_SETTINGS;
+        xQueueSend(g_cmdQueue, &rcmd, 0);
         sendAllSettingsWs();
         request->send(
             200, "application/json",
@@ -1640,23 +1908,22 @@ void setupRestApi() {
       });
 
   // 8. POST /api/settings/trims - Calibrate Servo Trims
-  server.on(
-      "/api/settings/trims", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len) || !doc["trims"].is<JsonArray>()) {
+  onJsonPost(
+      "/api/settings/trims", [](AsyncWebServerRequest *request, JsonDocument &doc) {
+        if (!doc["trims"].is<JsonArray>()) {
           request->send(
               400, "application/json",
               "{\"status\":\"error\",\"message\":\"Invalid trims array\"}");
           return;
         }
         JsonArray arr = doc["trims"];
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::TRIMS;
-        for (int i = 0; i < 8 && i < (int)arr.size(); i++) {
-          rcmd.trims.values[i] = arr[i].as<float>();
+        // Channels missing from a short array keep their current trim
+        for (int i = 0; i < 8; i++) {
+          rcmd.trims.values[i] = (i < (int)arr.size())
+                                     ? arr[i].as<float>()
+                                     : g_settings.servo_trim[i];
         }
         rcmd.trims.save = doc["save"] | true;
         xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1681,7 +1948,7 @@ void setupRestApi() {
   server.on("/api/settings/reload", HTTP_POST,
             [](AsyncWebServerRequest *request) {
               g_settings.loadAll();
-              RobotCommand rcmd;
+              RobotCommand rcmd{};
               rcmd.type = CmdType::APPLY_SETTINGS;
               xQueueSend(g_cmdQueue, &rcmd, 0);
               sendAllSettingsWs();
@@ -1694,7 +1961,7 @@ void setupRestApi() {
   server.on(
       "/api/settings/reset", HTTP_POST, [](AsyncWebServerRequest *request) {
         g_settings.resetToFactory();
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::APPLY_SETTINGS;
         xQueueSend(g_cmdQueue, &rcmd, 0);
         sendAllSettingsWs();
@@ -1769,27 +2036,23 @@ void setupRestApi() {
   });
 
   // 13. POST /api/imu/calibrate - Calibrate IMU in standing pose
+  // Queued to the main loop (never touch I2C from the AsyncTCP task); the
+  // robot stops and calibrates once it is standing still.
   server.on("/api/imu/calibrate", HTTP_POST,
             [](AsyncWebServerRequest *request) {
-              sensors.calibrateIMU(500);
-              request->send(200, "application/json",
-                            "{\"status\":\"ok\",\"bias\":" +
-                                String(sensors.kalmanYaw.bias, 4) + "}");
+              RobotCommand rcmd{};
+              rcmd.type = CmdType::CALIBRATE_IMU;
+              xQueueSend(g_cmdQueue, &rcmd, 0);
+              request->send(202, "application/json",
+                            "{\"status\":\"queued\",\"message\":\"IMU "
+                            "calibration runs once the robot stands still\"}");
             });
 
   // 14. POST /api/action - Motion execution
-  server.on(
-      "/api/action", HTTP_POST, [](AsyncWebServerRequest *request) {}, NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/action", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         const char *act = doc["action"] | "stop";
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::ACTION;
         strncpy(rcmd.text, act, sizeof(rcmd.text) - 1);
         xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1797,18 +2060,10 @@ void setupRestApi() {
       });
 
   // 14. POST /api/mode - Mode selection
-  server.on(
-      "/api/mode", HTTP_POST, [](AsyncWebServerRequest *request) {}, NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/mode", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         const char *m = doc["mode"] | "stop";
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::MODE;
         strncpy(rcmd.text, m, sizeof(rcmd.text) - 1);
         xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1817,7 +2072,7 @@ void setupRestApi() {
 
   // 14a. POST /api/stop - Emergency halt and neutral stance
   server.on("/api/stop", HTTP_POST, [](AsyncWebServerRequest *request) {
-    RobotCommand rcmd;
+    RobotCommand rcmd{};
     rcmd.type = CmdType::STOP;
     xQueueSend(g_cmdQueue, &rcmd, 0);
     request->send(200, "application/json",
@@ -1826,19 +2081,10 @@ void setupRestApi() {
 
   // 14b. POST /api/line_follow - Trigger Line Following with or without 90 deg
   // turns
-  server.on(
-      "/api/line_follow", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/line_follow", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         bool enable90 = doc["enable_90"] | false;
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::MODE;
         strncpy(rcmd.text, enable90 ? "follow_line_90" : "follow_line",
                 sizeof(rcmd.text) - 1);
@@ -1850,19 +2096,10 @@ void setupRestApi() {
       });
 
   // 14b2. POST /api/wall_follow - Trigger Wall Follow Mode (auto, left, right)
-  server.on(
-      "/api/wall_follow", HTTP_POST, [](AsyncWebServerRequest *request) {},
-      NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/wall_follow", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         const char *wmode = doc["mode"] | "auto";
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         rcmd.type = CmdType::MODE;
         if (strcmp(wmode, "left") == 0)
           strncpy(rcmd.text, "follow_wall_left", sizeof(rcmd.text) - 1);
@@ -1872,13 +2109,14 @@ void setupRestApi() {
           strncpy(rcmd.text, "follow_wall_auto", sizeof(rcmd.text) - 1);
         xQueueSend(g_cmdQueue, &rcmd, 0);
         request->send(200, "application/json",
-                      "{\"status\":\"ok\",\"mode\":rcmd.text}");
+                      String("{\"status\":\"ok\",\"mode\":\"") +
+                          rcmd.text + "\"}");
       });
 
   // 14c. POST /api/turn/left - Autonomous 90° Turn Left (Right pos, Left neg
   // stride, IMU Kalman)
   server.on("/api/turn/left", HTTP_POST, [](AsyncWebServerRequest *request) {
-    RobotCommand rcmd;
+    RobotCommand rcmd{};
     rcmd.type = CmdType::ACTION;
     strncpy(rcmd.text, "turn_left", sizeof(rcmd.text) - 1);
     xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1889,7 +2127,7 @@ void setupRestApi() {
   // 14d. POST /api/turn/right - Autonomous 90° Turn Right (Left pos, Right neg
   // stride, IMU Kalman)
   server.on("/api/turn/right", HTTP_POST, [](AsyncWebServerRequest *request) {
-    RobotCommand rcmd;
+    RobotCommand rcmd{};
     rcmd.type = CmdType::ACTION;
     strncpy(rcmd.text, "turn_right", sizeof(rcmd.text) - 1);
     xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1901,7 +2139,7 @@ void setupRestApi() {
   // center line)
   server.on("/api/turn/left_line", HTTP_POST,
             [](AsyncWebServerRequest *request) {
-              RobotCommand rcmd;
+              RobotCommand rcmd{};
               rcmd.type = CmdType::ACTION;
               strncpy(rcmd.text, "turn_left_line", sizeof(rcmd.text) - 1);
               xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1913,7 +2151,7 @@ void setupRestApi() {
   // center line)
   server.on("/api/turn/right_line", HTTP_POST,
             [](AsyncWebServerRequest *request) {
-              RobotCommand rcmd;
+              RobotCommand rcmd{};
               rcmd.type = CmdType::ACTION;
               strncpy(rcmd.text, "turn_right_line", sizeof(rcmd.text) - 1);
               xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1923,7 +2161,7 @@ void setupRestApi() {
 
   // 14g. POST /api/turn/uturn - Autonomous 180° U-Turn (IMU Kalman)
   server.on("/api/turn/uturn", HTTP_POST, [](AsyncWebServerRequest *request) {
-    RobotCommand rcmd;
+    RobotCommand rcmd{};
     rcmd.type = CmdType::ACTION;
     strncpy(rcmd.text, "uturn", sizeof(rcmd.text) - 1);
     xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1935,7 +2173,7 @@ void setupRestApi() {
   // line lock)
   server.on("/api/turn/uturn_line", HTTP_POST,
             [](AsyncWebServerRequest *request) {
-              RobotCommand rcmd;
+              RobotCommand rcmd{};
               rcmd.type = CmdType::ACTION;
               strncpy(rcmd.text, "uturn_line", sizeof(rcmd.text) - 1);
               xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1944,18 +2182,10 @@ void setupRestApi() {
             });
 
   // 15. POST /api/gripper - Gripper triggers
-  server.on(
-      "/api/gripper", HTTP_POST, [](AsyncWebServerRequest *request) {}, NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/gripper", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         const char *c = doc["cmd"] | "";
-        RobotCommand rcmd;
+        RobotCommand rcmd{};
         if (strcmp(c, "grab") == 0)
           rcmd.type = CmdType::GRAB;
         else if (strcmp(c, "release") == 0)
@@ -1973,16 +2203,8 @@ void setupRestApi() {
 
   // 16. POST /api/udp/target - Register client IP/port for dedicated UDP
   // streaming
-  server.on(
-      "/api/udp/target", HTTP_POST, [](AsyncWebServerRequest *request) {}, NULL,
-      [](AsyncWebServerRequest *request, uint8_t *data, size_t len,
-         size_t index, size_t total) {
-        JsonDocument doc;
-        if (deserializeJson(doc, data, len)) {
-          request->send(400, "application/json",
-                        "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
-          return;
-        }
+  onJsonPost(
+      "/api/udp/target", [](AsyncWebServerRequest *request, JsonDocument &doc) {
         const char *ipStr = doc["ip"] | "";
         uint16_t port = doc["port"] | TELEMETRY_UDP_PORT;
         IPAddress ip;
@@ -2040,6 +2262,8 @@ void setup() {
   // 1. Load NVS Flash Settings & Apply to System
   Serial.println("[INIT] Loading NVS Settings from Flash...");
   g_settings.loadAll();
+  // gaitCtrl was constructed before NVS was loaded: re-read gait & gripper
+  gaitCtrl.initFromSettings();
   applyAllSettings();
 
   // 2. Initialize Direct ESP32-S3 PWM Servos
@@ -2191,7 +2415,13 @@ void loop() {
   if ((uint32_t)(nowUs - lastTelemUs) >= TELEMETRY_US) {
     lastTelemUs = nowUs;
     updateTelemetry();
-    updateOLED(); // Refresh OLED display at 10 Hz
+  }
+
+  // 4a. OLED status display (4 Hz; frame pushed only when the text changed)
+  static uint32_t lastOledMs = 0;
+  if (nowMs - lastOledMs >= 250) {
+    lastOledMs = nowMs;
+    updateOLED();
   }
 
   // 4b. Physical Push Buttons (Button 0 on GPIO 39, Button 1 on GPIO 40)

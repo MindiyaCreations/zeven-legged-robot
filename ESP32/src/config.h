@@ -116,6 +116,8 @@ constexpr uint8_t I2C1_SDA = 16;
 constexpr uint8_t I2C1_SCL = 15;
 constexpr uint8_t YAHBOOM_I2C_ADDR = 0x12;
 constexpr uint8_t YAHBOOM_REG_ADDR = 0x30;
+constexpr uint8_t LINE_MAX_SENSORS = 3;         // A plain line covers up to this many adjacent sensors
+constexpr uint8_t JUNCTION_CONFIRM_SAMPLES = 3; // Consecutive line samples (~33 ms each) before a junction triggers a turn
 
 // =============================================================================
 //  6. Optical Color Sensors, Indicator LED & Buzzer

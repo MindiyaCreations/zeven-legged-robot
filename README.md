@@ -195,7 +195,7 @@ The firmware uses a **deterministic single-loop architecture** (`loop()`) with n
    - Reads 3× VL53L0X laser distance sensors in continuous mode over I2C Bus 0 (`Wire` @ 400 kHz).
    - Updates optical line error ($\text{error\_mm}$) and wall follow distance buffers with gap rejection.
 4. **10 Hz Binary UDP & WebSocket Telemetry ($\Delta t = 100\,000\ \mu\text{s}$):**
-   - Streams 70-byte packed binary telemetry packets over UDP (Port 8888) and WebSocket (`/ws`).
+   - Streams 73-byte packed binary telemetry packets over UDP (Port 8888) and WebSocket (`/ws`).
    - Handles client auto-registration, WebSocket client table housekeeping, and diagnostic heartbeats.
 
 ---
@@ -204,7 +204,7 @@ The firmware uses a **deterministic single-loop architecture** (`loop()`) with n
 
 To eliminate JSON serialization bottlenecks and minimize latency, Zeven streams **pure raw binary packets** (not serialized strings) over **UDP Port 8888** and over **WebSocket (`/ws`)**.
 
-### Packed Binary Telemetry Frame (`BinaryTelemetryPacket`, 70 Bytes)
+### Packed Binary Telemetry Frame (`BinaryTelemetryPacket`, 73 Bytes)
 The struct is transmitted directly from ESP32-S3 memory using `__attribute__((packed))` little-endian layout:
 
 | Byte Offset | Type | Field | Scaling / Precision | Description |
@@ -220,15 +220,19 @@ The struct is transmitted directly from ESP32-S3 memory using `__attribute__((pa
 | `25..30` | `uint16[3]` | `tofRawMm[3]` | $1\text{ mm}$ | Uncorrected Front, Left, Right distances |
 | `31..36` | `uint16[3]` | `tofLpfMm[3]` | $1\text{ mm}$ | NVS offset-corrected + LPF filtered distances |
 | `37..42` | `int16[3]` | `ax, ay, az` | $1\text{ mg}$ | Accelerometer forces ($1000 = 1g$) |
-| `43..48` | `int16[3]` | `gx, gy, gz` | $1\text{ m}^\circ/\text{s}$ | Gyroscope angular rates |
+| `43..48` | `int16[3]` | `gx, gy, gz` | $0.1^\circ/\text{s}$ (val / 10.0) | Gyroscope angular rates |
 | `49..50` | `int16` | `pitch_deg` | $1^\circ$ | Estimated body pitch angle ($-180..+180^\circ$) |
 | `51..52` | `int16` | `roll_deg` | $1^\circ$ | Estimated body roll angle ($-180..+180^\circ$) |
-| `53..54` | `int16` | `yaw_deg` | $0.1^\circ$ (val / 10.0) | Continuous Kalman-filtered yaw heading |
+| `53..54` | `int16` | `yaw_deg` | $0.1^\circ$ (val / 10.0) | Gyro yaw heading, wrapped to $-180..+180^\circ$ |
 | `55` | `uint8` | `colorId` | `0..2` | Sensor 1 color ($0=\text{Red}, 1=\text{Green}, 2=\text{Blue}$) |
 | `56..61` | `uint16[3]` | `colorRgb[3]` | Delta ADC | Sensor 1 reflected optical intensities ($R, G, B$) |
 | `62` | `uint8` | `color2Id` | `0..2` | Sensor 2 color ($0=\text{Red}, 1=\text{Green}, 2=\text{Blue}$) |
 | `63..68` | `uint16[3]` | `color2Rgb[3]` | Delta ADC | Sensor 2 reflected optical intensities ($R, G, B$) |
 | `69` | `uint8` | `ctrlMode` | `0..6` | Active control mode enum |
+| `70` | `uint8` | `wallSource` | `0..4` | Wall-follow source (`NONE`, `LEFT`, `RIGHT`, `DUAL`, `IMU`) |
+| `71..72` | `int16` | `wallErr` | $0.1\text{ mm}$ or $0.1^\circ$ | Wall-follow error (mm for ToF sources, deg for IMU hold) |
+
+Telemetry is broadcast by default. To receive it as unicast, send the ASCII payload `PING` to UDP port 8888 (the companion script does this when given the robot IP); other packets on that port are ignored.
 
 A companion Python receiver script is provided at `ESP32/test_udp_telemetry.py`:
 ```bash

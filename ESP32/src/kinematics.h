@@ -155,10 +155,16 @@ struct GaitDef {
   bool comShift;
 };
 
+// Gait cycle limits. update() advances the phase by at most MAX_DPHASE per
+// control tick, so the fastest real cycle is CONTROL_LOOP_MS / MAX_DPHASE.
+constexpr float    GAIT_MAX_DPHASE   = 0.05f;
+constexpr uint16_t GAIT_CYCLE_MIN_MS = (uint16_t)(CONTROL_LOOP_MS / GAIT_MAX_DPHASE + 0.5f); // 400 ms at 50 Hz
+constexpr uint16_t GAIT_CYCLE_MAX_MS = 4000;
+
 constexpr GaitDef GAITS[2] = {
-    // trot : diagonal pairs FL+RR and FR+RL together. Blazing fast (down to
-    // 300ms cycle = theoretical max)
-    {"trot", 0.30f, {0.0f, 0.5f, 0.5f, 0.0f}, 800, 300, 2000, 50, false},
+    // trot : diagonal pairs FL+RR and FR+RL together. Fastest gait (down to
+    // GAIT_CYCLE_MIN_MS)
+    {"trot", 0.30f, {0.0f, 0.5f, 0.5f, 0.0f}, 800, GAIT_CYCLE_MIN_MS, 2000, 50, false},
     // creep: one leg at a time, order FL -> RR -> FR -> RL. Stable
     {"creep", 0.20f, {0.0f, 0.5f, 0.25f, 0.75f}, 1600, 600, 4000, 100, true}};
 
@@ -540,7 +546,7 @@ public:
       if (millis() - grabTimerMs >= GRAB_WAIT_MS) {
         grabDrop = 0.0f;
         poseSent = false;
-        grabServoTarget = GRAB_HOME_ANGLE;
+        grabServoTarget = g_settings.gripper.home_angle;
         grabState = GRAB_RAISE;
         Serial.println(F("getting up, servo sweeping back"));
       }
@@ -611,13 +617,11 @@ public:
     }
     poseSent = false;
 
-    // Advance gait phase with safety clamping (allows theoretical max down to
-    // 200ms cycle)
+    // Advance gait phase with safety clamping: at most GAIT_MAX_DPHASE per tick,
+    // i.e. cycles shorter than GAIT_CYCLE_MIN_MS (400 ms at 50 Hz) run at 400 ms
     float dPhase = (float)dtMs / (float)cycleMs;
-    constexpr float MAX_DPHASE = 0.05f; // Max 5.0% phase jump per tick (allows
-                                        // fast cycles down to 200ms)
-    if (dPhase > MAX_DPHASE)
-      dPhase = MAX_DPHASE;
+    if (dPhase > GAIT_MAX_DPHASE)
+      dPhase = GAIT_MAX_DPHASE;
     phase += dPhase;
     if (phase >= 1.0f) {
       phase -= 1.0f;
