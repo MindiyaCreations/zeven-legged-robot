@@ -138,4 +138,12 @@ constexpr float DEFAULT_WALL_KD       = 0.0020f;
 constexpr float DEFAULT_WALL_STEER    = 0.5000f;
 constexpr float DEFAULT_WALL_SPEED    = 0.20f;
 
+// ── Gripper & Ball Mechanism Defaults (deg & mm) ─────────────────────────────
+constexpr float DEFAULT_GRAB_HOME_ANGLE    = 75.0f; // Neutral resting angle (deg)
+constexpr float DEFAULT_GRAB_ANGLE         = 20.0f; // Ball capture angle (deg)
+constexpr float DEFAULT_RELEASE_ANGLE      = 140.0f;// Ball release angle (deg)
+constexpr float RELEASE_FRONT_DROP         = 25.0f; // Front body height drop during release (mm)
+constexpr float RELEASE_BACK_LIFT          = 25.0f; // Rear body height increase during release (mm)
+constexpr uint8_t DEFAULT_UTURN_CYCLES     = 6;     // Gait cycles for 180 deg pivot turn
+
 

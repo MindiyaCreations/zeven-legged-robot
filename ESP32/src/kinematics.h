@@ -57,14 +57,7 @@ struct LegInfo {
       : x_mm(x), y_mm(y), stance(s), d1_deg(d1), d2_deg(d2) {}
 };
 
-// Joystick input
-struct JoyInput {
-  float vx = 0.0f; // -1..+1  forward/backward
-  float vz = 0.0f; // -1..+1  turn left/right
-  bool active = false;
-};
-
-enum class Action { STOP, WALK_FWD, WALK_BWD, TURN_LEFT, TURN_RIGHT, JOY };
+enum class Action { STOP, WALK_FWD, WALK_BWD, TURN_LEFT, TURN_RIGHT, U_TURN };
 
 // -----------------------------------------------------------------------------
 //  Hardware Channels & Robot Geometry
@@ -299,16 +292,23 @@ public:
   float balanceShift     = BALANCE_START;
   float comShiftAmp      = COM_SHIFT_START;
 
-  // Ball grab state
+  // Ball grab & release state
   GrabState grabState = GRAB_IDLE;
   unsigned long grabTimerMs = 0;
   float grabDrop = 0.0f; // mm, body lowered by this amount (grab only)
   bool grabWalking = false;
   float grabWalkedMm = 0.0f;
-  float grabServoNow = GRAB_HOME_ANGLE;
-  float grabServoTarget = GRAB_HOME_ANGLE;
-  float grabAngle = GRAB_ANGLE_START;
-  float releaseAngle = RELEASE_ANGLE_START;
+  float grabServoNow = DEFAULT_GRAB_HOME_ANGLE;
+  float grabServoTarget = DEFAULT_GRAB_HOME_ANGLE;
+  float grabAngle = DEFAULT_GRAB_ANGLE;
+  float releaseAngle = DEFAULT_RELEASE_ANGLE;
+
+  // Release pitch posture: front reduces height, back increases height
+  float releasePitchNow = 0.0f;    // 0.0 = level, 1.0 = full forward down tilt
+  float releasePitchTarget = 0.0f;
+
+  // U-turn cycle tracking
+  uint8_t _uTurnCyclesRemaining = 0;
 
   // Smooth angle state (eliminates discrete stepping and servo buzz)
   float currentAngles[8] = {90.0f, 90.0f, 90.0f, 90.0f,
@@ -333,6 +333,12 @@ public:
     bodyHeightTarget = g_settings.gait.ground_height;
     groundHeight     = bodyHeightTarget;
     stride           = stepLength;
+
+    // Load gripper angles from centralized NVS settings
+    grabAngle        = g_settings.gripper.grab_angle;
+    releaseAngle     = g_settings.gripper.release_angle;
+    grabServoNow     = g_settings.gripper.home_angle;
+    grabServoTarget  = g_settings.gripper.home_angle;
   }
 
   // ---- state helpers ----
@@ -368,7 +374,10 @@ public:
 
   void standPose(JointTargets &out) {
     for (uint8_t i = 0; i < 4; i++) {
-      calcLegAngles(LEGS[i], 0.0f, 0.0f, bodyHeightNow, balanceShift,
+      bool isFront = (i < 2);
+      float effHeight = bodyHeightNow + (isFront ? (-RELEASE_FRONT_DROP * releasePitchNow)
+                                                 : (+RELEASE_BACK_LIFT * releasePitchNow));
+      calcLegAngles(LEGS[i], 0.0f, 0.0f, effHeight, balanceShift,
                     out.angle[LEGS[i].ch1], out.angle[LEGS[i].ch2]);
       currentAngles[LEGS[i].ch1] = out.angle[LEGS[i].ch1];
       currentAngles[LEGS[i].ch2] = out.angle[LEGS[i].ch2];
@@ -455,11 +464,12 @@ public:
     if (!grabReady())
       return;
     grabServoJump(releaseAngle);
+    releasePitchTarget = 1.0f; // Tilt forward down (front lowers, back raises)
+    poseSent = false;
     grabTimerMs = millis();
     grabState = RELEASE_WAIT;
-    Serial.print(F("releasing: servo "));
-    Serial.print(releaseAngle);
-    Serial.println(F(" deg"));
+    Serial.printf("[GRAB] Releasing: servo %.1f deg, forward tilt (front -%.0fmm, back +%.0fmm)\n",
+                  releaseAngle, RELEASE_FRONT_DROP, RELEASE_BACK_LIFT);
   }
 
   // 's' during the grab: stop walking, arm back, body up
@@ -472,7 +482,8 @@ public:
     liftTarget = 0.0f;
     grabWalking = false;
     grabDrop = 0.0f;
-    grabServoTarget = GRAB_HOME_ANGLE;
+    releasePitchTarget = 0.0f;
+    grabServoTarget = g_settings.gripper.home_angle;
     poseSent = false;
     grabState = GRAB_RAISE;
     Serial.println(F("grab aborted, arm back and body up"));
@@ -537,9 +548,11 @@ public:
 
     case RELEASE_WAIT:
       if (millis() - grabTimerMs >= GRAB_WAIT_MS) {
-        grabServoJump(GRAB_HOME_ANGLE);
+        grabServoJump(g_settings.gripper.home_angle);
+        releasePitchTarget = 0.0f; // Level body back out
+        poseSent = false;
         grabState = GRAB_IDLE;
-        Serial.println(F("release done"));
+        Serial.println(F("[GRAB] Release completed, chassis leveled"));
       }
       break;
     }
@@ -570,13 +583,14 @@ public:
     turnScale = rampTo_k(turnScale, turnTarget, rampStep);
     liftScale = rampTo_k(liftScale, liftTarget, rampStep);
     steer = rampTo_k(steer, steerTarget, rampStep);
+    releasePitchNow = rampTo_k(releasePitchNow, releasePitchTarget, rampStep);
     bodyHeightNow = rampTo_k(bodyHeightNow, bodyHeightGoal(),
                              BODY_HEIGHT_RATE * (float)dtMs / 1000.0f);
 
     if (robotAtRest()) {
-      if (!poseSent || bodyHeightNow != bodyHeightGoal()) {
+      if (!poseSent || bodyHeightNow != bodyHeightGoal() || releasePitchNow != releasePitchTarget) {
         standPose(out);
-        if (bodyHeightNow == bodyHeightGoal()) {
+        if (bodyHeightNow == bodyHeightGoal() && releasePitchNow == releasePitchTarget) {
           poseSent = true;
         }
       }
@@ -598,8 +612,17 @@ public:
     if (dPhase > MAX_DPHASE)
       dPhase = MAX_DPHASE;
     phase += dPhase;
-    if (phase >= 1.0f)
+    if (phase >= 1.0f) {
       phase -= 1.0f;
+      // Decrement U-turn cycles upon each full gait cycle
+      if (action == Action::U_TURN && _uTurnCyclesRemaining > 0) {
+        _uTurnCyclesRemaining--;
+        if (_uTurnCyclesRemaining == 0) {
+          stop();
+          Serial.println(F("[GAIT] U-Turn completed."));
+        }
+      }
+    }
 
     // distance travelled in the grab walk
     if (grabWalking) {
@@ -617,7 +640,10 @@ public:
 
     for (uint8_t i = 0; i < 4; i++) {
       float raw1, raw2;
-      calcLegAngles(LEGS[i], x[i], z[i], bodyHeightNow, balanceShift, raw1,
+      bool isFront = (i < 2);
+      float effHeight = bodyHeightNow + (isFront ? (-RELEASE_FRONT_DROP * releasePitchNow)
+                                                 : (+RELEASE_BACK_LIFT * releasePitchNow));
+      calcLegAngles(LEGS[i], x[i], z[i], effHeight, balanceShift, raw1,
                     raw2);
 
       uint8_t ch1 = LEGS[i].ch1;
@@ -732,27 +758,19 @@ public:
     poseSent = false;
   }
 
-  void handleJoy(float vx, float vz) {
-    if (grabBusy())
+  // Autonomous 180° U-turn on the spot
+  void uTurn(bool right = true, uint8_t cycles = DEFAULT_UTURN_CYCLES) {
+    if (blockedByGrab())
       return;
-    if (fabsf(vx) < 0.12f && fabsf(vz) < 0.12f) {
-      stop();
-      return;
-    }
+    strideTarget = 0.0f;
+    turnTarget = right ? 1.0f : -1.0f;
     liftTarget = 1.0f;
-    if (fabsf(vx) < 0.12f) {
-      // only sideways stick: pivot turn on the spot
-      strideTarget = 0.0f;
-      turnTarget = clampf_k(vz, -1.0f, 1.0f);
-      steerTarget = 0.0f;
-    } else {
-      // walking with steering
-      strideTarget = clampf_k(vx, -1.0f, 1.0f);
-      turnTarget = 0.0f;
-      steerTarget = clampf_k(vz, -1.0f, 1.0f);
-    }
-    action = Action::JOY;
+    steerTarget = 0.0f;
+    steer = 0.0f;
+    _uTurnCyclesRemaining = cycles;
+    action = Action::U_TURN;
     poseSent = false;
+    Serial.printf("[GAIT] Starting U-Turn (%s, %u cycles)\n", right ? "RIGHT" : "LEFT", cycles);
   }
 
   // gait change only while standing

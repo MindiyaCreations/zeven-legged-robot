@@ -57,14 +57,13 @@ struct PIDState {
 // Runtime control mode
 enum class ControlMode {
     STOP,
-    MANUAL_JOY,
+    MANUAL,
     LINE_FOLLOW,
     WALL_FOLLOW_AUTO,
     WALL_FOLLOW_LEFT,
     WALL_FOLLOW_RIGHT
 };
 ControlMode currentMode = ControlMode::STOP;
-JoyInput    joyInput;
 
 // Robot distance/height controls
 float groundDistance = DEFAULT_GROUND_HEIGHT;
@@ -73,8 +72,8 @@ unsigned long lastCmdMs = 0;
 
 // Command Types for FreeRTOS Queue
 enum class CmdType {
-    JOY,
     ACTION,
+    U_TURN,
     MODE,
     PARAMS,
     TRIMS,
@@ -88,8 +87,6 @@ enum class CmdType {
 
 struct RobotCommand {
     CmdType type;
-    float joy_vx;
-    float joy_vz;
     char text[16];
     struct {
         float kp, ki, kd;
@@ -166,38 +163,34 @@ void computeLineError() {
 // -----------------------------------------------------------------------------
 void processCommand(const RobotCommand &cmd) {
     switch (cmd.type) {
-        case CmdType::JOY:
-            joyInput.vx = cmd.joy_vx;
-            joyInput.vz = cmd.joy_vz;
-            joyInput.active = (fabsf(cmd.joy_vx) > 0.05f || fabsf(cmd.joy_vz) > 0.05f);
-            if (joyInput.active) {
-                currentMode = ControlMode::MANUAL_JOY;
-                gaitCtrl.handleJoy(joyInput.vx, joyInput.vz);
-            } else {
-                gaitCtrl.stop();
-            }
-            lastCmdMs = millis();
-            break;
-
         case CmdType::ACTION:
             if (strcmp(cmd.text, "front") == 0 || strcmp(cmd.text, "fwd") == 0) {
-                currentMode = ControlMode::MANUAL_JOY;
+                currentMode = ControlMode::MANUAL;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "back") == 0 || strcmp(cmd.text, "bwd") == 0) {
-                currentMode = ControlMode::MANUAL_JOY;
+                currentMode = ControlMode::MANUAL;
                 gaitCtrl.walkBackward();
             } else if (strcmp(cmd.text, "left") == 0) {
-                currentMode = ControlMode::MANUAL_JOY;
+                currentMode = ControlMode::MANUAL;
                 gaitCtrl.turnLeft();
             } else if (strcmp(cmd.text, "right") == 0) {
-                currentMode = ControlMode::MANUAL_JOY;
+                currentMode = ControlMode::MANUAL;
                 gaitCtrl.turnRight();
+            } else if (strcmp(cmd.text, "uturn") == 0) {
+                currentMode = ControlMode::MANUAL;
+                gaitCtrl.uTurn();
             } else {
                 currentMode = ControlMode::STOP;
                 gaitCtrl.stop();
                 gaitCtrl.standPose(currentTargets);
                 servos.write(currentTargets);
             }
+            lastCmdMs = millis();
+            break;
+
+        case CmdType::U_TURN:
+            currentMode = ControlMode::MANUAL;
+            gaitCtrl.uTurn();
             lastCmdMs = millis();
             break;
 
@@ -446,17 +439,7 @@ void motionTask(void* pvParameters) {
             }
         }
 
-        // 4. Failsafe: stop if in manual joystick mode and no command received for CMD_TIMEOUT_MS
-        if (currentMode == ControlMode::MANUAL_JOY && joyInput.active) {
-            if (millis() - lastCmdMs > CMD_TIMEOUT_MS) {
-                joyInput.active = false;
-                joyInput.vx = 0.0f;
-                joyInput.vz = 0.0f;
-                gaitCtrl.stop();
-            }
-        }
-
-        // 5. Update kinematics & drive hardware servos (LEDC PWM)
+        // 4. Update kinematics & drive hardware servos (LEDC PWM)
         gaitCtrl.update(CONTROL_LOOP_MS, currentTargets, currentLegInfo);
         servos.write(currentTargets);
 
@@ -588,10 +571,8 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
         RobotCommand rcmd;
         memset(&rcmd, 0, sizeof(rcmd));
 
-        if (strcmp(cmd, "joy") == 0) {
-            rcmd.type = CmdType::JOY;
-            rcmd.joy_vx = doc["vx"] | 0.0f;
-            rcmd.joy_vz = doc["vz"] | 0.0f;
+        if (strcmp(cmd, "uturn") == 0) {
+            rcmd.type = CmdType::U_TURN;
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
         else if (strcmp(cmd, "params") == 0) {

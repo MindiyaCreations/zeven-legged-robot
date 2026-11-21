@@ -48,16 +48,24 @@ struct ToFSettings {
     float   lpf_alpha       = DEFAULT_TOF_LPF_ALPHA; // Low-pass filter weight (0.01..1.0)
 };
 
+// ── Gripper Calibration Settings (NVS namespace: "grip_cfg") ────────────────
+struct GripperSettings {
+    float home_angle    = DEFAULT_GRAB_HOME_ANGLE;   // Neutral resting angle (0..180 deg)
+    float grab_angle    = DEFAULT_GRAB_ANGLE;        // Ball capture angle (0..180 deg)
+    float release_angle = DEFAULT_RELEASE_ANGLE;     // Ball release angle (0..180 deg)
+};
+
 // -----------------------------------------------------------------------------
 //  Master Robot Settings Class
 // -----------------------------------------------------------------------------
 class RobotSettings {
 public:
-    GaitSettings gait;
-    LineSettings line;
-    WallSettings wall;
-    ToFSettings  tof;
-    float servo_trim[8];
+    GaitSettings    gait;
+    LineSettings    line;
+    WallSettings    wall;
+    ToFSettings     tof;
+    GripperSettings gripper;
+    float           servo_trim[8];
 
     /**
      * Load all settings from NVS Flash.
@@ -68,6 +76,7 @@ public:
         loadLine();
         loadWall();
         loadToF();
+        loadGripper();
         loadTrims();
     }
 
@@ -181,7 +190,31 @@ public:
     }
 
     // -------------------------------------------------------------------------
-    //  5. Servo Trims Settings
+    //  5. Gripper Angles Settings
+    // -------------------------------------------------------------------------
+    void loadGripper() {
+        Preferences prefs;
+        prefs.begin("grip_cfg", true);
+        gripper.home_angle    = validateFloat(prefs.getFloat("home",    DEFAULT_GRAB_HOME_ANGLE), 0.0f, 180.0f, DEFAULT_GRAB_HOME_ANGLE);
+        gripper.grab_angle    = validateFloat(prefs.getFloat("grab",    DEFAULT_GRAB_ANGLE),      0.0f, 180.0f, DEFAULT_GRAB_ANGLE);
+        gripper.release_angle = validateFloat(prefs.getFloat("release", DEFAULT_RELEASE_ANGLE),   0.0f, 180.0f, DEFAULT_RELEASE_ANGLE);
+        prefs.end();
+        Serial.printf("[SETTINGS] Gripper: Home=%.1f deg, Grab=%.1f deg, Release=%.1f deg\n",
+                      gripper.home_angle, gripper.grab_angle, gripper.release_angle);
+    }
+
+    void saveGripper() {
+        Preferences prefs;
+        prefs.begin("grip_cfg", false);
+        prefs.putFloat("home",    gripper.home_angle);
+        prefs.putFloat("grab",    gripper.grab_angle);
+        prefs.putFloat("release", gripper.release_angle);
+        prefs.end();
+        Serial.println("[SETTINGS] Gripper angles saved to NVS.");
+    }
+
+    // -------------------------------------------------------------------------
+    //  6. Servo Trims Settings
     // -------------------------------------------------------------------------
     void loadTrims() {
         Preferences prefs;
@@ -211,7 +244,7 @@ public:
     }
 
     // -------------------------------------------------------------------------
-    //  5. Reset Everything to Factory Defaults
+    //  7. Reset Everything to Factory Defaults
     // -------------------------------------------------------------------------
     void resetToFactory() {
         gait.ground_height = DEFAULT_GROUND_HEIGHT;
@@ -235,6 +268,10 @@ public:
         tof.right_offset_mm = 0;
         tof.lpf_alpha       = DEFAULT_TOF_LPF_ALPHA;
 
+        gripper.home_angle    = DEFAULT_GRAB_HOME_ANGLE;
+        gripper.grab_angle    = DEFAULT_GRAB_ANGLE;
+        gripper.release_angle = DEFAULT_RELEASE_ANGLE;
+
         for (int i = 0; i < 8; i++) {
             servo_trim[i] = 0.0f;
         }
@@ -243,6 +280,7 @@ public:
         saveLine();
         saveWall();
         saveToF();
+        saveGripper();
         saveTrims();
         Serial.println("[SETTINGS] Reset to Factory Defaults and saved to NVS.");
     }
