@@ -31,12 +31,12 @@ import urllib.request
 #   pitch,roll: int16  (deg)
 #   colorId:    uint8  (0=Red, 1=Green, 2=Blue)
 #   colorRgb[3]:uint16 (raw)
-#   ctrlMode:   uint8  (0=STOP, 1=MANUAL, 2=LINE, 3=WALL_AUTO, 4=WALL_L, 5=WALL_R)
+#   ctrlMode:   uint8  (0=STOP, 1=MANUAL, 2=LINE_FOLLOW, 3=LINE_FOLLOW_90, 4=WALL_AUTO, 5=WALL_L, 6=WALL_R)
 PACKET_FMT = '<BB8hhBBhB3H3H3h3h2hB3HB'
 PACKET_SIZE = struct.calcsize(PACKET_FMT)
 
 JUNCTION_NAMES = ["NONE", "T_JUNCTION", "LEFT_TURN", "RIGHT_TURN", "LINE_LOST"]
-MODE_NAMES     = ["STOP", "MANUAL", "LINE_FOLLOW", "WALL_AUTO", "WALL_LEFT", "WALL_RIGHT"]
+MODE_NAMES     = ["STOP", "MANUAL", "LINE_FOLLOW", "LINE_FOLLOW_90", "WALL_AUTO", "WALL_LEFT", "WALL_RIGHT"]
 COLOR_NAMES    = ["RED", "GREEN", "BLUE"]
 
 def fetch_rest_settings(robot_ip):
@@ -49,6 +49,17 @@ def fetch_rest_settings(robot_ip):
         print(json.dumps(data, indent=2))
     except Exception as e:
         print(f"[REST] Failed to fetch settings: {e}")
+
+def set_line_follow_mode(robot_ip, enable_90=False):
+    """Trigger line follow mode with or without 90 deg turn detection via REST."""
+    try:
+        url = f"http://{robot_ip}/api/line_follow"
+        body = json.dumps({"enable_90": enable_90}).encode('utf-8')
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+        resp = urllib.request.urlopen(req, timeout=2.0)
+        print(f"[REST] Mode set: {resp.read().decode('utf-8')}")
+    except Exception as e:
+        print(f"[REST] Failed to set mode: {e}")
 
 def main():
     robot_ip = sys.argv[1] if len(sys.argv) > 1 else "0.0.0.0"

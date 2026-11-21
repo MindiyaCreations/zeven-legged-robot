@@ -772,11 +772,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
       <!-- Autonomous Mode Selectors -->
       <div class="btn-row">
-        <button class="primary" onclick="setMode('follow_line')">FOLLOW LINE (PID)</button>
+        <button class="primary" onclick="setMode('follow_line')">LINE (SMOOTH)</button>
+        <button style="background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%); color: #fff; border: none;" onclick="setMode('follow_line_90')">⮑ LINE (90° TURNS)</button>
         <button style="background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);" onclick="setMode('follow_wall_auto')">🧱 WALL AUTO</button>
         <button onclick="setMode('follow_wall_left')">🧱 WALL (LEFT)</button>
         <button onclick="setMode('follow_wall_right')">🧱 WALL (RIGHT)</button>
-        <button onclick="setMode('trot')">TROT GAIT</button>
         <button class="danger" onclick="stopRobot()">EMERGENCY STOP</button>
       </div>
 
@@ -1329,14 +1329,22 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   }
 
   function setMode(mode) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ cmd: "mode", mode: mode }));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "mode", mode: mode }));
+    } else {
+      fetch('/api/mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: mode })
+      }).catch(e => console.warn(e));
+    }
     const ctrlEl = document.getElementById('ctrlMode');
     if (ctrlEl) {
       if (mode === 'follow_wall_auto') ctrlEl.innerText = 'WALL FOLLOW (AUTO)';
       else if (mode === 'follow_wall_left') ctrlEl.innerText = 'WALL (LEFT)';
       else if (mode === 'follow_wall_right') ctrlEl.innerText = 'WALL (RIGHT)';
-      else if (mode === 'follow_line') ctrlEl.innerText = 'LINE FOLLOW (PID)';
+      else if (mode === 'follow_line') ctrlEl.innerText = 'LINE (SMOOTH PID)';
+      else if (mode === 'follow_line_90') ctrlEl.innerText = 'LINE (90° TURNS)';
       else ctrlEl.innerText = mode.toUpperCase();
     }
   }

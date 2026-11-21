@@ -57,10 +57,11 @@ struct PIDState {
 enum class ControlMode : uint8_t {
     STOP              = 0,
     MANUAL            = 1,
-    LINE_FOLLOW       = 2,
-    WALL_FOLLOW_AUTO  = 3,
-    WALL_FOLLOW_LEFT  = 4,
-    WALL_FOLLOW_RIGHT = 5
+    LINE_FOLLOW       = 2, // Smooth PID, no 90 deg turns
+    LINE_FOLLOW_90    = 3, // Autonomous line follow WITH 90 deg turn spot turning
+    WALL_FOLLOW_AUTO  = 4,
+    WALL_FOLLOW_LEFT  = 5,
+    WALL_FOLLOW_RIGHT = 6
 };
 ControlMode currentMode = ControlMode::STOP;
 
@@ -252,6 +253,9 @@ void processCommand(const RobotCommand &cmd) {
             if (strcmp(cmd.text, "follow_line") == 0) {
                 currentMode = ControlMode::LINE_FOLLOW;
                 gaitCtrl.walkForward();
+            } else if (strcmp(cmd.text, "follow_line_90") == 0) {
+                currentMode = ControlMode::LINE_FOLLOW_90;
+                gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_auto") == 0 || strcmp(cmd.text, "follow_wall") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_AUTO;
                 gaitCtrl.setGait(GAIT_TROT);
@@ -371,6 +375,132 @@ void processCommand(const RobotCommand &cmd) {
 }
 
 // -----------------------------------------------------------------------------
+//  Line Following State Machines (With and Without 90° Junctions)
+// -----------------------------------------------------------------------------
+enum class Line90TurnState : uint8_t {
+    TRACKING,       // Standard forward line tracking PID
+    TURNING_90,     // In-place spot turn (min duration to swing off old line)
+    REACQUIRING     // Waiting for center sensors S4/S5 to lock onto new perpendicular line
+};
+
+static Line90TurnState s_line90State = Line90TurnState::TRACKING;
+static unsigned long   s_turnStartMs = 0;
+static float           s_turnDirection = 0.0f; // -1.0 for left, +1.0 for right
+
+void executeLineFollow(bool handle90Turns) {
+    portENTER_CRITICAL(&g_telemMux);
+    float err = g_telemMailbox.lineError;
+    uint8_t irMask = g_telemMailbox.snapshot.line.raw_mask;
+    JunctionType junc = g_telemMailbox.snapshot.line.junction;
+    bool onLine = g_telemMailbox.snapshot.line.on_line;
+    portEXIT_CRITICAL(&g_telemMux);
+
+    // -------------------------------------------------------------
+    // Mode A: Standard Line Follow WITHOUT 90° turns (Smooth curves)
+    // -------------------------------------------------------------
+    if (!handle90Turns) {
+        if (!onLine) {
+            gaitCtrl.strideTarget = 0.4f;
+            gaitCtrl.liftTarget   = 1.0f;
+        } else {
+            float steering = g_settings.line.kp * err;
+            float maxSteer = g_settings.line.max_steer;
+            gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steering));
+            gaitCtrl.strideTarget = 1.0f;
+            gaitCtrl.turnTarget   = 0.0f;
+            gaitCtrl.liftTarget   = 1.0f;
+        }
+        return;
+    }
+
+    // -------------------------------------------------------------
+    // Mode B: Autonomous Line Follow WITH 90° Sharp Turn Handling
+    // -------------------------------------------------------------
+    unsigned long now = millis();
+
+    switch (s_line90State) {
+        case Line90TurnState::TRACKING: {
+            // Check for 90° turn junction
+            if (junc == JunctionType::LEFT_TURN) {
+                s_line90State = Line90TurnState::TURNING_90;
+                s_turnStartMs = now;
+                s_turnDirection = -1.0f; // Turn Left
+                gaitCtrl.turnLeft();
+                Serial.println(F("[LINE 90] Detected 90° LEFT TURN -> Spot turning Left"));
+                return;
+            } else if (junc == JunctionType::RIGHT_TURN) {
+                s_line90State = Line90TurnState::TURNING_90;
+                s_turnStartMs = now;
+                s_turnDirection = +1.0f; // Turn Right
+                gaitCtrl.turnRight();
+                Serial.println(F("[LINE 90] Detected 90° RIGHT TURN -> Spot turning Right"));
+                return;
+            } else if (junc == JunctionType::T_JUNCTION) {
+                // T-Junction: take left branch by default
+                s_line90State = Line90TurnState::TURNING_90;
+                s_turnStartMs = now;
+                s_turnDirection = -1.0f;
+                gaitCtrl.turnLeft();
+                Serial.println(F("[LINE 90] Detected T-JUNCTION -> Turning Left"));
+                return;
+            }
+
+            // Normal tracking PID when on line
+            if (onLine) {
+                float steering = g_settings.line.kp * err;
+                float maxSteer = g_settings.line.max_steer;
+                gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steering));
+                gaitCtrl.strideTarget = 1.0f;
+                gaitCtrl.turnTarget   = 0.0f;
+                gaitCtrl.liftTarget   = 1.0f;
+            } else {
+                gaitCtrl.strideTarget = 0.5f;
+            }
+            break;
+        }
+
+        case Line90TurnState::TURNING_90: {
+            // Minimum turn window (350 ms) ensures robot body clears the old line orientation
+            constexpr unsigned long MIN_TURN_MS = 350;
+            gaitCtrl.strideTarget = 0.0f;
+            gaitCtrl.turnTarget   = s_turnDirection;
+            gaitCtrl.liftTarget   = 1.0f;
+
+            if (now - s_turnStartMs >= MIN_TURN_MS) {
+                s_line90State = Line90TurnState::REACQUIRING;
+                Serial.println(F("[LINE 90] Cleared junction -> Searching for line"));
+            }
+            break;
+        }
+
+        case Line90TurnState::REACQUIRING: {
+            constexpr unsigned long MAX_TURN_TIMEOUT_MS = 3500;
+
+            // Check if center sensors S4 (bit 4) or S5 (bit 3) have locked onto new line
+            bool centerAcquired = (irMask & 0x18) != 0;
+            bool onLineReacquired = onLine && (fabsf(err) <= 15.0f);
+
+            if (centerAcquired || onLineReacquired) {
+                s_line90State = Line90TurnState::TRACKING;
+                gaitCtrl.walkForward();
+                pid.integral = 0.0f;
+                pid.last_error = 0.0f;
+                Serial.println(F("[LINE 90] Line re-acquired! Resuming forward PID"));
+            } else if (now - s_turnStartMs >= MAX_TURN_TIMEOUT_MS) {
+                s_line90State = Line90TurnState::TRACKING;
+                gaitCtrl.walkForward();
+                Serial.println(F("[LINE 90] Turn timeout reached, resuming tracking"));
+            } else {
+                gaitCtrl.strideTarget = 0.0f;
+                gaitCtrl.turnTarget   = s_turnDirection;
+                gaitCtrl.liftTarget   = 1.0f;
+            }
+            break;
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
 //  TASK 1: motionTask (Core 1, Priority 5)
 //  Real-Time 50 Hz Gait Kinematics & Direct Hardware Servo PWM Control
 // -----------------------------------------------------------------------------
@@ -389,16 +519,9 @@ void motionTask(void* pvParameters) {
 
         // 2. Closed-Loop Autonomous Steering
         if (currentMode == ControlMode::LINE_FOLLOW) {
-            float err;
-            portENTER_CRITICAL(&g_telemMux);
-            err = g_telemMailbox.lineError;
-            portEXIT_CRITICAL(&g_telemMux);
-
-            float steering = g_settings.line.kp * err;
-            float maxSteer = g_settings.line.max_steer;
-            gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steering));
-            gaitCtrl.strideTarget = 1.0f;
-            gaitCtrl.liftTarget   = 1.0f;
+            executeLineFollow(false); // WITHOUT 90° turns
+        } else if (currentMode == ControlMode::LINE_FOLLOW_90) {
+            executeLineFollow(true);  // WITH 90° turns
         } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO ||
                    currentMode == ControlMode::WALL_FOLLOW_LEFT ||
                    currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
@@ -1081,6 +1204,22 @@ void setupRestApi() {
             strncpy(rcmd.text, m, sizeof(rcmd.text) - 1);
             xQueueSend(g_cmdQueue, &rcmd, 0);
             request->send(200, "application/json", "{\"status\":\"ok\"}");
+        });
+
+    // 14b. POST /api/line_follow - Trigger Line Following with or without 90 deg turns
+    server.on("/api/line_follow", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            bool enable90 = doc["enable_90"] | false;
+            RobotCommand rcmd;
+            rcmd.type = CmdType::MODE;
+            strncpy(rcmd.text, enable90 ? "follow_line_90" : "follow_line", sizeof(rcmd.text) - 1);
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            request->send(200, "application/json", enable90 ? "{\"status\":\"ok\",\"mode\":\"LINE_FOLLOW_90\"}" : "{\"status\":\"ok\",\"mode\":\"LINE_FOLLOW\"}");
         });
 
     // 15. POST /api/gripper - Gripper triggers
