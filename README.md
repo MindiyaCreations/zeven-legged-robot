@@ -168,23 +168,24 @@ To eliminate latency and address contention, two independent hardware I2C engine
 
 ---
 
-## ⚡ FreeRTOS Multi-Core Firmware Design
+## ⚡ Single-Loop Cooperative Executive Architecture
 
-The firmware runs on a multi-threaded FreeRTOS pipeline spanning both Xtensa LX7 cores:
+The firmware uses a **deterministic single-loop architecture** (`loop()`) with non-blocking microsecond cooperative scheduling, replacing multi-task FreeRTOS core pinning. This eliminates inter-core mutex lock contention, critical section spinlocks, and mailbox memory copies while dramatically lowering RAM overhead:
 
-1. **`motionTask` (Core 1, Priority 5):**
-   - Runs at a strict **50 Hz** ($20\text{ ms}$) loop matching the servo PWM period.
-   - Computes 5-bar inverse kinematics, gait trajectories, PID line steering, and soft-start ramping.
-   - Commits joint angles directly to the hardware LEDC registers.
-2. **`sensorTask` (Core 1, Priority 3):**
-   - Runs at **50 Hz** ($20\text{ ms}$).
-   - Queries I2C0 (BMI160 + ToF array) and I2C1 (Yahboom line tracker).
-   - Updates the thread-safe telemetry mailbox protected by a spinlock (`portENTER_CRITICAL`).
-3. **`telemetryTask` (Core 0, Priority 2):**
-   - Runs at **10 Hz** ($100\text{ ms}$) to prevent Wi-Fi stack saturation.
-   - Formats and broadcasts binary telemetry frames over WebSocket to connected dashboard clients.
-4. **`loop()` Supervisor (Core 1, Priority 1):**
-   - WebSocket client housekeeping, watchdog management, and heartbeat memory/stack monitoring.
+1. **500 Hz IMU Acquisition & Kalman Filter ($\Delta t = 2\,000\ \mu\text{s}$):**
+   - High-rate query of the Bosch BMI160 IMU on I2C0 configured at **800 Hz internal ODR** (Output Data Rate).
+   - High-precision microsecond-based 1-D Kalman filter for continuous yaw heading integration ($\psi$) with zero velocity update (ZUPT) drift cancellation.
+2. **50 Hz Servo Motors & Gait Kinematics ($\Delta t = 20\,000\ \mu\text{s}$):**
+   - Synchronized with the 50 Hz RC servo PWM period.
+   - Dequeues motion commands, executes autonomous maneuver state machines (90° turns, line seek, U-turns, wall follow, obstacle avoidance).
+   - Solves 5-bar linkage inverse kinematics and directly commits duty cycles to ESP32-S3 hardware LEDC PWM timers.
+3. **30 Hz Line Tracker & Laser ToF Array ($\Delta t = 33\,333\ \mu\text{s}$):**
+   - Reads the Yahboom 8-channel ground reflectance tracker over independent I2C Bus 1 (`Wire1` @ 400 kHz).
+   - Reads 3× VL53L0X laser distance sensors in continuous mode over I2C Bus 0 (`Wire` @ 400 kHz).
+   - Updates optical line error ($\text{error\_mm}$) and wall follow distance buffers with gap rejection.
+4. **10 Hz Binary UDP & WebSocket Telemetry ($\Delta t = 100\,000\ \mu\text{s}$):**
+   - Streams 63-byte packed binary telemetry packets over UDP (Port 8888) and WebSocket (`/ws`).
+   - Handles client auto-registration, WebSocket client table housekeeping, and diagnostic heartbeats.
 
 ---
 

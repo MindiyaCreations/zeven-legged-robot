@@ -106,23 +106,6 @@ struct RobotCommand {
 static QueueHandle_t     g_cmdQueue  = NULL;
 static SemaphoreHandle_t g_wsMutex   = NULL;
 
-// Mailbox for thread-safe telemetry passing from Motion/Sensors -> Telemetry
-struct TelemetryMailbox {
-    SensorSnapshot snapshot;
-    float angles[8];
-    float grabDeg;
-    int   grabState;
-    float lineError;
-};
-
-static TelemetryMailbox g_telemMailbox;
-static portMUX_TYPE     g_telemMux = portMUX_INITIALIZER_UNLOCKED;
-
-// Task Handles
-static TaskHandle_t hMotionTask    = NULL;
-static TaskHandle_t hSensorTask    = NULL;
-static TaskHandle_t hTelemetryTask = NULL;
-
 volatile bool flag_readColor = false;
 
 JointTargets currentTargets;
@@ -595,12 +578,10 @@ void processCommand(const RobotCommand &cmd) {
 //  Line Following Controllers (With and Without 90° Junctions)
 // -----------------------------------------------------------------------------
 void executeLineFollow(bool handle90Turns) {
-    portENTER_CRITICAL(&g_telemMux);
-    float err = g_telemMailbox.lineError;
-    uint8_t irMask = g_telemMailbox.snapshot.line.raw_mask;
-    JunctionType junc = g_telemMailbox.snapshot.line.junction;
-    bool onLine = g_telemMailbox.snapshot.line.on_line;
-    portEXIT_CRITICAL(&g_telemMux);
+    float err = (float)sensors.line.error_mm;
+    uint8_t irMask = sensors.line.raw_mask;
+    JunctionType junc = sensors.line.junction;
+    bool onLine = sensors.line.on_line;
 
     // -------------------------------------------------------------
     // Mode A: Standard Line Follow WITHOUT 90° turns (Smooth curves)
@@ -662,14 +643,12 @@ void resetWallFollowState() {
 }
 
 void executeWallFollow(ControlMode mode) {
-    portENTER_CRITICAL(&g_telemMux);
-    uint16_t dF_raw = g_telemMailbox.snapshot.tof.front_raw_mm;
-    uint16_t dF_lpf = g_telemMailbox.snapshot.tof.front_lpf_mm;
-    uint16_t dL_raw = g_telemMailbox.snapshot.tof.left_raw_mm;
-    uint16_t dL_lpf = g_telemMailbox.snapshot.tof.left_lpf_mm;
-    uint16_t dR_raw = g_telemMailbox.snapshot.tof.right_raw_mm;
-    uint16_t dR_lpf = g_telemMailbox.snapshot.tof.right_lpf_mm;
-    portEXIT_CRITICAL(&g_telemMux);
+    uint16_t dF_raw = sensors.tof.front_raw_mm;
+    uint16_t dF_lpf = sensors.tof.front_lpf_mm;
+    uint16_t dL_raw = sensors.tof.left_raw_mm;
+    uint16_t dL_lpf = sensors.tof.left_lpf_mm;
+    uint16_t dR_raw = sensors.tof.right_raw_mm;
+    uint16_t dR_lpf = sensors.tof.right_lpf_mm;
 
     const float minWall    = g_settings.wall.min_dist_mm;
     const float maxWall    = g_settings.wall.max_dist_mm;
@@ -765,87 +744,57 @@ void executeWallFollow(ControlMode mode) {
 }
 
 // -----------------------------------------------------------------------------
-//  TASK 1: motionTask (Core 1, Priority 5)
-//  Real-Time 50 Hz Gait Kinematics & Direct Hardware Servo PWM Control
+//  Subsystem Update Handlers (Single-Loop Cooperative Execution)
 // -----------------------------------------------------------------------------
-void motionTask(void* pvParameters) {
-    TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(CONTROL_LOOP_MS); // 20 ms = 50 Hz
 
-    for (;;) {
-        vTaskDelayUntil(&xLastWakeTime, xFrequency);
+// 1. 500 Hz IMU Acquisition & Kalman Yaw Heading Integration
+inline void updateIMU() {
+    sensors.updateIMU();
+}
 
-        // 1. Process queued commands
-        RobotCommand cmd;
-        while (xQueueReceive(g_cmdQueue, &cmd, 0) == pdTRUE) {
-            processCommand(cmd);
-        }
+// 2. 30 Hz Sensors (Yahboom 8-Ch Line Tracker on I2C1 + 3x Laser ToF Array on I2C0)
+void updateSensors() {
+    sensors.updateLine();
+    sensors.updateToF();
+    pid.on_line  = sensors.line.on_line;
+    pid.error_mm = (float)sensors.line.error_mm;
 
-        // 2. Closed-Loop Autonomous Maneuvers & Steering
-        if (g_maneuver.isActive()) {
-            portENTER_CRITICAL(&g_telemMux);
-            uint8_t irMask = g_telemMailbox.snapshot.line.raw_mask;
-            portEXIT_CRITICAL(&g_telemMux);
-            g_maneuver.update(irMask, sensors.getYaw());
-        } else if (currentMode == ControlMode::LINE_FOLLOW) {
-            executeLineFollow(false); // WITHOUT 90° turns
-        } else if (currentMode == ControlMode::LINE_FOLLOW_90) {
-            executeLineFollow(true);  // WITH 90° turns
-        } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO ||
-                   currentMode == ControlMode::WALL_FOLLOW_LEFT ||
-                   currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
-            executeWallFollow(currentMode);
-        } else if (currentMode == ControlMode::STOP) {
-            if (!gaitCtrl.grabBusy()) {
-                gaitCtrl.stop();
-            }
-        }
-
-        // 3. Update kinematics & drive hardware servos
-        gaitCtrl.update(CONTROL_LOOP_MS, currentTargets, currentLegInfo);
-        servos.write(currentTargets);
-
-        // 4. Update shared mailbox
-        portENTER_CRITICAL(&g_telemMux);
-        for (int i = 0; i < 8; i++) {
-            g_telemMailbox.angles[i] = servos.lastDeg(i);
-        }
-        g_telemMailbox.grabDeg   = servos.lastDeg(CH_GRAB);
-        g_telemMailbox.grabState = (int)gaitCtrl.grabState;
-        portEXIT_CRITICAL(&g_telemMux);
+    // On-demand color sensor read
+    if (flag_readColor) {
+        flag_readColor = false;
+        uint8_t c = sensors.readColor();
+        Serial.printf("[COLOR] Reading: %u (0=Red, 1=Green, 2=Blue)\n", c);
     }
 }
 
-// -----------------------------------------------------------------------------
-//  TASK 2: sensorTask (Core 1, Priority 3)
-//  Periodic 50 Hz Sensor Acquisition (I2C0 BMI160/ToF + I2C1 Yahboom Tracker)
-// -----------------------------------------------------------------------------
-void sensorTask(void* pvParameters) {
-    TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(20); // 20 ms = 50 Hz
-
-    for (;;) {
-        vTaskDelayUntil(&xLastWakeTime, xFrequency);
-
-        // 1. Read I2C sensors (Yahboom tracker, 3x ToF, BMI160 IMU)
-        sensors_read();
-        pid.on_line  = sensors.line.on_line;
-        pid.error_mm = (float)sensors.line.error_mm;
-
-        // 2. On-demand color sensor read
-        if (flag_readColor) {
-            flag_readColor = false;
-            uint8_t c = sensors_read_color();
-            Serial.printf("[COLOR] Reading: %u (0=Red, 1=Green, 2=Blue)\n", c);
-        }
-
-        // 3. Atomically update shared mailbox
-        SensorSnapshot s = sensors_snapshot();
-        portENTER_CRITICAL(&g_telemMux);
-        g_telemMailbox.snapshot  = s;
-        g_telemMailbox.lineError = pid.error_mm;
-        portEXIT_CRITICAL(&g_telemMux);
+// 3. 50 Hz Servo Motors, Gait Kinematics & Closed-Loop Steering
+void updateServos() {
+    // A. Process queued commands from REST / WebSocket
+    RobotCommand cmd;
+    while (xQueueReceive(g_cmdQueue, &cmd, 0) == pdTRUE) {
+        processCommand(cmd);
     }
+
+    // B. Closed-Loop Autonomous Maneuvers & Steering
+    if (g_maneuver.isActive()) {
+        g_maneuver.update(sensors.line.raw_mask, sensors.getYaw());
+    } else if (currentMode == ControlMode::LINE_FOLLOW) {
+        executeLineFollow(false); // WITHOUT 90° turns
+    } else if (currentMode == ControlMode::LINE_FOLLOW_90) {
+        executeLineFollow(true);  // WITH 90° turns
+    } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO ||
+               currentMode == ControlMode::WALL_FOLLOW_LEFT ||
+               currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
+        executeWallFollow(currentMode);
+    } else if (currentMode == ControlMode::STOP) {
+        if (!gaitCtrl.grabBusy()) {
+            gaitCtrl.stop();
+        }
+    }
+
+    // C. Update kinematics & drive hardware servos
+    gaitCtrl.update(CONTROL_LOOP_MS, currentTargets, currentLegInfo);
+    servos.write(currentTargets);
 }
 
 // -----------------------------------------------------------------------------
@@ -872,97 +821,82 @@ struct __attribute__((packed)) BinaryTelemetryPacket {
     uint8_t  ctrlMode;          // ControlMode enum                 -> 1 byte
 };
 
-// -----------------------------------------------------------------------------
-//  TASK 3: telemetryTask (Core 0, Priority 2)
-//  Streams 10 Hz Telemetry over UDP + Broadcasts to WebSocket Clients
-// -----------------------------------------------------------------------------
-void telemetryTask(void* pvParameters) {
-    TickType_t xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xFrequency = pdMS_TO_TICKS(TELEMETRY_MS); // 100 ms = 10 Hz
+// 4. 10 Hz Telemetry Broadcast (Raw Binary UDP Port 8888 & WebSocket /ws)
+void updateTelemetry() {
+    // A. Check for incoming UDP registration/ping packets
+    int packetSize = udpTelemetry.parsePacket();
+    if (packetSize > 0) {
+        char rxBuf[32];
+        int len = udpTelemetry.read(rxBuf, sizeof(rxBuf) - 1);
+        if (len > 0) {
+            rxBuf[len] = '\0';
+            g_targetUdpIp = udpTelemetry.remoteIP();
+            g_targetUdpPort = udpTelemetry.remotePort();
+            g_hasSpecificUdpTarget = true;
+            Serial.printf("[UDP] Telemetry client auto-registered from %s:%u (payload: %s)\n",
+                          g_targetUdpIp.toString().c_str(), g_targetUdpPort, rxBuf);
+        }
+    }
 
+    // B. Build binary packet directly from sensors & servos
     BinaryTelemetryPacket pkt;
     memset(&pkt, 0, sizeof(pkt));
     pkt.magic = 0xAA;
     pkt.type  = 0x01;
 
-    for (;;) {
-        vTaskDelayUntil(&xLastWakeTime, xFrequency);
+    for (int i = 0; i < 8; i++) {
+        pkt.angles[i] = (int16_t)roundf(servos.lastDeg(i) * 10.0f);
+    }
+    pkt.grabDeg     = (int16_t)roundf(servos.lastDeg(CH_GRAB) * 10.0f);
+    pkt.grabState   = (uint8_t)gaitCtrl.grabState;
+    pkt.irMask      = sensors.line.raw_mask;
+    pkt.line_err    = (int16_t)roundf(sensors.line.error_mm * 10.0f);
+    pkt.junction    = (uint8_t)sensors.line.junction;
 
-        // 1. Check for incoming UDP registration/ping packets
-        int packetSize = udpTelemetry.parsePacket();
-        if (packetSize > 0) {
-            char rxBuf[32];
-            int len = udpTelemetry.read(rxBuf, sizeof(rxBuf) - 1);
-            if (len > 0) {
-                rxBuf[len] = '\0';
-                g_targetUdpIp = udpTelemetry.remoteIP();
-                g_targetUdpPort = udpTelemetry.remotePort();
-                g_hasSpecificUdpTarget = true;
-                Serial.printf("[UDP] Telemetry client auto-registered from %s:%u (payload: %s)\n",
-                              g_targetUdpIp.toString().c_str(), g_targetUdpPort, rxBuf);
-            }
-        }
+    pkt.tofRawMm[0] = sensors.tof.front_raw_mm;
+    pkt.tofRawMm[1] = sensors.tof.left_raw_mm;
+    pkt.tofRawMm[2] = sensors.tof.right_raw_mm;
 
-        // 2. Fetch snapshot from mailbox
-        TelemetryMailbox snap;
-        portENTER_CRITICAL(&g_telemMux);
-        snap = g_telemMailbox;
-        portEXIT_CRITICAL(&g_telemMux);
+    pkt.tofLpfMm[0] = sensors.tof.front_lpf_mm;
+    pkt.tofLpfMm[1] = sensors.tof.left_lpf_mm;
+    pkt.tofLpfMm[2] = sensors.tof.right_lpf_mm;
 
-        for (int i = 0; i < 8; i++) {
-            pkt.angles[i] = (int16_t)roundf(snap.angles[i] * 10.0f);
-        }
-        pkt.grabDeg     = (int16_t)roundf(snap.grabDeg * 10.0f);
-        pkt.grabState   = (uint8_t)snap.grabState;
-        pkt.irMask      = snap.snapshot.line.raw_mask;
-        pkt.line_err    = (int16_t)roundf(snap.lineError * 10.0f);
-        pkt.junction    = (uint8_t)snap.snapshot.line.junction;
+    pkt.ax          = sensors.imu.ax;
+    pkt.ay          = sensors.imu.ay;
+    pkt.az          = sensors.imu.az;
+    pkt.gx          = sensors.imu.gx;
+    pkt.gy          = sensors.imu.gy;
+    pkt.gz          = sensors.imu.gz;
 
-        pkt.tofRawMm[0] = snap.snapshot.tof.front_raw_mm;
-        pkt.tofRawMm[1] = snap.snapshot.tof.left_raw_mm;
-        pkt.tofRawMm[2] = snap.snapshot.tof.right_raw_mm;
+    pkt.pitch_deg   = sensors.imu.pitch_deg;
+    pkt.roll_deg    = sensors.imu.roll_deg;
+    pkt.yaw_deg     = (int16_t)roundf(sensors.imu.yaw_deg * 10.0f);
 
-        pkt.tofLpfMm[0] = snap.snapshot.tof.front_lpf_mm;
-        pkt.tofLpfMm[1] = snap.snapshot.tof.left_lpf_mm;
-        pkt.tofLpfMm[2] = snap.snapshot.tof.right_lpf_mm;
+    pkt.colorId     = sensors.color.color_id;
+    pkt.colorRgb[0] = sensors.color.r;
+    pkt.colorRgb[1] = sensors.color.g;
+    pkt.colorRgb[2] = sensors.color.b;
 
-        pkt.ax          = snap.snapshot.imu.ax;
-        pkt.ay          = snap.snapshot.imu.ay;
-        pkt.az          = snap.snapshot.imu.az;
-        pkt.gx          = snap.snapshot.imu.gx;
-        pkt.gy          = snap.snapshot.imu.gy;
-        pkt.gz          = snap.snapshot.imu.gz;
+    pkt.ctrlMode    = (uint8_t)currentMode;
 
-        pkt.pitch_deg   = snap.snapshot.imu.pitch_deg;
-        pkt.roll_deg    = snap.snapshot.imu.roll_deg;
-        pkt.yaw_deg     = (int16_t)roundf(snap.snapshot.imu.yaw_deg * 10.0f);
+    // C. Send over UDP (Broadcast or registered unicast IP)
+    IPAddress destIp = g_hasSpecificUdpTarget
+        ? g_targetUdpIp
+        : (WiFi.status() == WL_CONNECTED ? WiFi.broadcastIP() : IPAddress(192, 168, 4, 255));
 
-        pkt.colorId     = snap.snapshot.color.color_id;
-        pkt.colorRgb[0] = snap.snapshot.color.r;
-        pkt.colorRgb[1] = snap.snapshot.color.g;
-        pkt.colorRgb[2] = snap.snapshot.color.b;
+    udpTelemetry.beginPacket(destIp, g_targetUdpPort);
+    udpTelemetry.write((const uint8_t*)&pkt, sizeof(pkt));
+    udpTelemetry.endPacket();
 
-        pkt.ctrlMode    = (uint8_t)currentMode;
-
-        // 3. Send over UDP (Broadcast or registered unicast IP)
-        IPAddress destIp = g_hasSpecificUdpTarget
-            ? g_targetUdpIp
-            : (WiFi.status() == WL_CONNECTED ? WiFi.broadcastIP() : IPAddress(192, 168, 4, 255));
-
-        udpTelemetry.beginPacket(destIp, g_targetUdpPort);
-        udpTelemetry.write((const uint8_t*)&pkt, sizeof(pkt));
-        udpTelemetry.endPacket();
-
-        // 4. Also push to connected WebSocket clients (for Web UI browser dashboard)
-        if (ws.count() > 0) {
-            if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
-                for (const auto& client : ws.getClients()) {
-                    if (client && client->status() == WS_CONNECTED && client->canSend()) {
-                        client->binary((uint8_t*)&pkt, sizeof(pkt));
-                    }
+    // D. Also push to connected WebSocket clients
+    if (ws.count() > 0) {
+        if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+            for (const auto& client : ws.getClients()) {
+                if (client && client->status() == WS_CONNECTED && client->canSend()) {
+                    client->binary((uint8_t*)&pkt, sizeof(pkt));
                 }
-                xSemaphoreGive(g_wsMutex);
             }
+            xSemaphoreGive(g_wsMutex);
         }
     }
 }
@@ -1363,44 +1297,47 @@ void setupRestApi() {
 
     // 12. GET /api/sensors - Real-time JSON snapshot
     server.on("/api/sensors", HTTP_GET, [](AsyncWebServerRequest *request){
-        TelemetryMailbox snap;
-        portENTER_CRITICAL(&g_telemMux);
-        snap = g_telemMailbox;
-        portEXIT_CRITICAL(&g_telemMux);
-
         JsonDocument doc;
         doc["status"] = "ok";
         JsonObject line = doc["line"].to<JsonObject>();
-        line["mask"]     = snap.snapshot.line.raw_mask;
-        line["error_mm"] = snap.lineError;
-        line["junction"] = junctionToString(snap.snapshot.line.junction);
-        line["on_line"]  = snap.snapshot.line.on_line;
+        line["mask"]     = sensors.line.raw_mask;
+        line["error_mm"] = sensors.line.error_mm;
+        line["junction"] = junctionToString(sensors.line.junction);
+        line["on_line"]  = sensors.line.on_line;
 
         JsonObject tof = doc["tof"].to<JsonObject>();
-        tof["front_lpf"] = snap.snapshot.tof.front_lpf_mm;
-        tof["front_raw"] = snap.snapshot.tof.front_raw_mm;
-        tof["left_lpf"]  = snap.snapshot.tof.left_lpf_mm;
-        tof["left_raw"]  = snap.snapshot.tof.left_raw_mm;
-        tof["right_lpf"] = snap.snapshot.tof.right_lpf_mm;
-        tof["right_raw"] = snap.snapshot.tof.right_raw_mm;
+        tof["front_lpf"] = sensors.tof.front_lpf_mm;
+        tof["front_raw"] = sensors.tof.front_raw_mm;
+        tof["left_lpf"]  = sensors.tof.left_lpf_mm;
+        tof["left_raw"]  = sensors.tof.left_raw_mm;
+        tof["right_lpf"] = sensors.tof.right_lpf_mm;
+        tof["right_raw"] = sensors.tof.right_raw_mm;
 
         JsonObject imu = doc["imu"].to<JsonObject>();
-        imu["pitch"] = snap.snapshot.imu.pitch_deg;
-        imu["roll"]  = snap.snapshot.imu.roll_deg;
-        imu["yaw"]   = snap.snapshot.imu.yaw_deg;
-        imu["ax"]    = snap.snapshot.imu.ax;
-        imu["ay"]    = snap.snapshot.imu.ay;
-        imu["az"]    = snap.snapshot.imu.az;
-        imu["gx"]    = snap.snapshot.imu.gx;
-        imu["gy"]    = snap.snapshot.imu.gy;
-        imu["gz"]    = snap.snapshot.imu.gz;
+        imu["pitch"] = sensors.imu.pitch_deg;
+        imu["roll"]  = sensors.imu.roll_deg;
+        imu["yaw"]   = sensors.getYaw();
+        imu["ax"]    = sensors.imu.ax;
+        imu["ay"]    = sensors.imu.ay;
+        imu["az"]    = sensors.imu.az;
+        imu["gx"]    = sensors.imu.gx;
+        imu["gy"]    = sensors.imu.gy;
+        imu["gz"]    = sensors.imu.gz;
 
         JsonObject color = doc["color"].to<JsonObject>();
-        color["id"] = snap.snapshot.color.color_id;
+        color["id"] = sensors.color.color_id;
+        color["r"]  = sensors.color.r;
+        color["g"]  = sensors.color.g;
+        color["b"]  = sensors.color.b;
 
         JsonObject gripper = doc["gripper"].to<JsonObject>();
-        gripper["angle"] = snap.grabDeg;
-        gripper["state"] = snap.grabState;
+        gripper["angle"] = servos.lastDeg(CH_GRAB);
+        gripper["state"] = (int)gaitCtrl.grabState;
+
+        JsonArray arr = doc["angles"].to<JsonArray>();
+        for (int i = 0; i < 8; i++) {
+            arr.add(servos.lastDeg(i));
+        }
 
         String out;
         serializeJson(doc, out);
@@ -1605,7 +1542,6 @@ void setup() {
     // 0. Initialize FreeRTOS Primitives early
     g_wsMutex  = xSemaphoreCreateMutex();
     g_cmdQueue = xQueueCreate(16, sizeof(RobotCommand));
-    memset(&g_telemMailbox, 0, sizeof(g_telemMailbox));
 
     // 1. Load NVS Flash Settings & Apply to System
     Serial.println("[INIT] Loading NVS Settings from Flash...");
@@ -1686,36 +1622,67 @@ void setup() {
     Serial.println("[ROBOT] Ready. Standing still, waiting for commands.");
     gaitCtrl.printStatus();
 
-    // 7. Launch FreeRTOS Tasks
-    xTaskCreatePinnedToCore(motionTask, "motionTask", 4096, NULL, 5, &hMotionTask, 1);
-    xTaskCreatePinnedToCore(sensorTask, "sensorTask", 4096, NULL, 3, &hSensorTask, 1);
-    xTaskCreatePinnedToCore(telemetryTask, "telemetryTask", 6144, NULL, 2, &hTelemetryTask, 0);
-
-    Serial.println("[SYSTEM] FreeRTOS Multi-Core Tasks Launched Successfully.");
+    // 7. Single-Loop Cooperative Architecture (No FreeRTOS background tasks)
+    Serial.println("[SYSTEM] Single-Loop Architecture Initialized: 500Hz IMU, 50Hz Servos, 30Hz Sensors.");
 }
 
 // -----------------------------------------------------------------------------
-//  Main Loop (Supervisor Task, Core 1, Priority 1)
+//  Main Loop (Single-Loop Cooperative Executive)
+//  - 500 Hz: BMI160 IMU Acquisition & Kalman Filter Yaw Heading
+//  - 50 Hz:  Gait Kinematics, Closed-Loop Steering & Hardware Servos
+//  - 30 Hz:  Yahboom 8-Ch Line Tracker (I2C1) & 3x Laser ToF Sensors (I2C0)
+//  - 10 Hz:  Raw Binary UDP Port 8888 & WebSocket Broadcast
 // -----------------------------------------------------------------------------
 void loop() {
-    // 1. Maintain WebSocket client table safely
-    if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-        ws.cleanupClients();
-        xSemaphoreGive(g_wsMutex);
+    uint32_t nowUs = micros();
+
+    // 1. IMU Acquisition & Kalman Filter (500 Hz -> every 2,000 µs)
+    static uint32_t lastImuUs = 0;
+    if ((uint32_t)(nowUs - lastImuUs) >= IMU_LOOP_US) {
+        lastImuUs = nowUs;
+        updateIMU();
     }
 
-    // 2. Periodic diagnostics / heartbeat (every 1 second)
-    static unsigned long lastHeartbeatMs = 0;
-    if (millis() - lastHeartbeatMs >= 1000) {
-        lastHeartbeatMs = millis();
-        Serial.printf("[HEARTBEAT] Core %d | Heap: %u | WS: %u | UDP: %s:%u | MotionStack: %u | SnsStack: %u | TelemStack: %u\n",
-                      xPortGetCoreID(), ESP.getFreeHeap(), ws.count(),
-                      g_targetUdpIp.toString().c_str(), g_targetUdpPort,
-                      hMotionTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hMotionTask) * 4) : 0,
-                      hSensorTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hSensorTask) * 4) : 0,
-                      hTelemetryTask ? (unsigned int)(uxTaskGetStackHighWaterMark(hTelemetryTask) * 4) : 0);
+    // 2. Servo Motors, Gait Kinematics & Closed-Loop Steering (50 Hz -> every 20,000 µs)
+    static uint32_t lastServoUs = 0;
+    if ((uint32_t)(nowUs - lastServoUs) >= CONTROL_LOOP_US) {
+        lastServoUs = nowUs;
+        updateServos();
     }
 
-    // 3. Low priority delay yielding CPU to IDLE / loopTask
-    vTaskDelay(pdMS_TO_TICKS(20));
+    // 3. Line Tracker & ToF Laser Distance Sensors (30 Hz -> every 33,333 µs)
+    static uint32_t lastSensorUs = 0;
+    if ((uint32_t)(nowUs - lastSensorUs) >= SENSOR_LOOP_US) {
+        lastSensorUs = nowUs;
+        updateSensors();
+    }
+
+    // 4. UDP & WebSocket Telemetry Stream (10 Hz -> every 100,000 µs)
+    static uint32_t lastTelemUs = 0;
+    if ((uint32_t)(nowUs - lastTelemUs) >= TELEMETRY_US) {
+        lastTelemUs = nowUs;
+        updateTelemetry();
+    }
+
+    // 5. Periodic WebSocket Housekeeping (every 50 ms)
+    static uint32_t lastWsCleanupMs = 0;
+    uint32_t nowMs = millis();
+    if (nowMs - lastWsCleanupMs >= 50) {
+        lastWsCleanupMs = nowMs;
+        if (xSemaphoreTake(g_wsMutex, 0) == pdTRUE) {
+            ws.cleanupClients();
+            xSemaphoreGive(g_wsMutex);
+        }
+    }
+
+    // 6. Diagnostics Heartbeat (every 1 second)
+    static uint32_t lastHeartbeatMs = 0;
+    if (nowMs - lastHeartbeatMs >= 1000) {
+        lastHeartbeatMs = nowMs;
+        Serial.printf("[HEARTBEAT] Single Loop | Core %d | Heap: %u | WS: %u | Yaw: %.1f° | Rates: IMU 500Hz, Servo 50Hz, Sns 30Hz\n",
+                      xPortGetCoreID(), ESP.getFreeHeap(), ws.count(), sensors.getYaw());
+    }
+
+    // Yield CPU to background WiFi / network stack
+    yield();
 }

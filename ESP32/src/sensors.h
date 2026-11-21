@@ -112,22 +112,22 @@ struct KalmanYaw {
     float Q_angle = 0.001f;   // Process noise for angle
     float Q_bias  = 0.003f;   // Process noise for bias drift
     float R_measure = 0.03f;  // Stationary measurement noise
-    uint32_t last_ms = 0;
+    uint32_t last_us = 0;
 
     void reset(float new_angle = 0.0f) {
         angle = new_angle;
         P[0][0] = 1.0f; P[0][1] = 0.0f;
         P[1][0] = 0.0f; P[1][1] = 1.0f;
-        last_ms = millis();
+        last_us = micros();
     }
 
-    void update(float gz_dps, uint32_t now_ms) {
-        if (last_ms == 0) {
-            last_ms = now_ms;
+    void update(float gz_dps, uint32_t now_us) {
+        if (last_us == 0) {
+            last_us = now_us;
             return;
         }
-        float dt = (float)(now_ms - last_ms) / 1000.0f;
-        last_ms = now_ms;
+        float dt = (float)(now_us - last_us) / 1000000.0f;
+        last_us = now_us;
         if (dt <= 0.0f || dt > 0.5f) return;
 
         // Predict step
@@ -195,7 +195,9 @@ struct SensorSnapshot {
 // =============================================================================
 constexpr uint8_t BMI160_REG_CHIPID          = 0x00;
 constexpr uint8_t BMI160_REG_DATA_0          = 0x0C;
+constexpr uint8_t BMI160_REG_ACC_CONF        = 0x40;
 constexpr uint8_t BMI160_REG_ACC_RANGE       = 0x41;
+constexpr uint8_t BMI160_REG_GYR_CONF        = 0x42;
 constexpr uint8_t BMI160_REG_GYR_RANGE       = 0x43;
 constexpr uint8_t BMI160_REG_CMD             = 0x7E;
 constexpr uint8_t BMI160_CMD_ACC_MODE_NORMAL = 0x11;
@@ -496,7 +498,7 @@ private:
 
             // Kalman filter yaw integration (gz in milli-deg/s -> deg/s)
             float gz_dps = (float)imu.gz / 1000.0f;
-            kalmanYaw.update(gz_dps, imu.timestamp_ms);
+            kalmanYaw.update(gz_dps, micros());
             imu.yaw_deg = kalmanYaw.angle;
         }
     }
@@ -530,6 +532,17 @@ private:
         Wire.write(BMI160_CMD_GYR_MODE_NORMAL);
         Wire.endTransmission();
         delay(50);
+
+        // Configure ODR: 800 Hz ODR for both Accel and Gyro (for 500 Hz IMU loop)
+        Wire.beginTransmission(_bmi160_addr);
+        Wire.write(BMI160_REG_ACC_CONF);
+        Wire.write(0x2B); // 800 Hz ODR, Normal bandwidth
+        Wire.endTransmission();
+
+        Wire.beginTransmission(_bmi160_addr);
+        Wire.write(BMI160_REG_GYR_CONF);
+        Wire.write(0x2B); // 800 Hz ODR, Normal bandwidth
+        Wire.endTransmission();
 
         // Range: Accel = +/-4g, Gyro = +/-500 deg/s
         Wire.beginTransmission(_bmi160_addr);

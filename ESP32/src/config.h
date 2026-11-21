@@ -15,20 +15,23 @@
 constexpr uint16_t TELEMETRY_UDP_PORT = 8888; // Port for high-speed UDP telemetry streaming
 
 // =============================================================================
-//  2. System Timing & Core Allocation (Interrupt-Driven Executive)
+//  2. System Timing (Single-Loop Cooperative Executive)
 // =============================================================================
-constexpr uint32_t CONTROL_LOOP_HZ      = 50;                     // 50 Hz control rate
-constexpr uint32_t CONTROL_LOOP_US      = 1000000 / CONTROL_LOOP_HZ; // 20,000 µs (20 ms)
-constexpr uint32_t CONTROL_LOOP_MS      = 1000 / CONTROL_LOOP_HZ;    // 20 ms
-constexpr uint32_t TICK_MS              = CONTROL_LOOP_MS;           // Period in ms
-constexpr uint32_t TELEMETRY_HZ         = 10;                     // 10 Hz telemetry push
-constexpr uint32_t TELEMETRY_MS         = 1000 / TELEMETRY_HZ;    // 100 ms
-constexpr uint32_t CMD_TIMEOUT_MS       = 500;                    // Failsafe stop timeout
+constexpr uint32_t IMU_LOOP_HZ          = 500;                      // 500 Hz IMU acquisition & Kalman filter
+constexpr uint32_t IMU_LOOP_US          = 1000000 / IMU_LOOP_HZ;    // 2,000 µs (2 ms)
 
-// FreeRTOS Core Pinning
-constexpr BaseType_t CONTROL_CORE       = 1;  // Hard real-time control loop
-constexpr BaseType_t NETWORK_CORE       = 0;  // Wi-Fi, HTTP, WebSocket tasks
-constexpr UBaseType_t CONTROL_TASK_PRIO = 5;  // High priority for motion loop
+constexpr uint32_t CONTROL_LOOP_HZ      = 50;                       // 50 Hz Servo motors & gait kinematics
+constexpr uint32_t CONTROL_LOOP_US      = 1000000 / CONTROL_LOOP_HZ; // 20,000 µs (20 ms)
+constexpr uint32_t CONTROL_LOOP_MS      = 1000 / CONTROL_LOOP_HZ;   // 20 ms
+constexpr uint32_t TICK_MS              = CONTROL_LOOP_MS;          // Period in ms
+
+constexpr uint32_t SENSOR_LOOP_HZ       = 30;                       // 30 Hz Line tracker & ToF sensors
+constexpr uint32_t SENSOR_LOOP_US       = 1000000 / SENSOR_LOOP_HZ; // 33,333 µs (33.3 ms)
+
+constexpr uint32_t TELEMETRY_HZ         = 10;                       // 10 Hz telemetry push
+constexpr uint32_t TELEMETRY_US         = 1000000 / TELEMETRY_HZ;   // 100,000 µs (100 ms)
+constexpr uint32_t TELEMETRY_MS         = 1000 / TELEMETRY_HZ;     // 100 ms
+constexpr uint32_t CMD_TIMEOUT_MS       = 500;                      // Failsafe stop timeout
 
 // =============================================================================
 //  3. Servo Motors (Direct ESP32-S3 LEDC PWM Timing)
