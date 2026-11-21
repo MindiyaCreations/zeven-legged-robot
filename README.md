@@ -115,6 +115,17 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 - **Front Obstacle Avoidance:**
   - If the front ToF detects an obstruction $\le 100\text{ mm}$, the robot slows stride and steers away from the blocked direction.
 
+### Trot Gait Locomotion & Standing IMU Calibration
+- **Default Trot Gait (`GAIT_TROT`):**
+  - Zeven operates by default in **Trot Gait**, coordinating diagonal leg pairs simultaneously: Front-Left (FL) + Rear-Right (RR) in phase $0.0$, and Front-Right (FR) + Rear-Left (RL) in phase $0.5$.
+  - Optimized with cubic Hermite swing trajectories ($s = 0.30$) and zero sway latency (`comShift = false`), providing dynamic balance, high agility, and fast progression across manual motion, autonomous maneuvers, line tracking, and wall following.
+  - Nominal cycle period: $800\text{ ms}$ (accelerated to $400\text{ ms}$ in wall-following modes, tunable down to $300\text{ ms}$).
+- **Standing IMU Zero-Rate Calibration:**
+  - Automatically executed in `setup()` immediately after the stand-up sequence completes and the robot stabilizes at nominal ground clearance ($100\text{ mm}$).
+  - Samples $N=100$ readings of 3-axis gyro and 3-axis accelerometer data after a mechanical settling window ($150\text{ ms}$).
+  - Derives exact zero-rate gyro Z bias (`kalmanYaw.bias`), records standing pitch/roll references, resets Kalman yaw to $\psi = 0.0^\circ$, and chirps the onboard buzzer (GPIO 38).
+  - Can also be re-triggered on demand at any time via the Web UI `🎯 CALIBRATE` button or REST `POST /api/imu/calibrate`.
+
 ### Ball Gripper & Pitch-Tilt Release
 - Centralized NVS angles for Home ($75^\circ$), Grab ($20^\circ$), and Release ($140^\circ$).
 - **Pitch-Tilt Release:** Upon release, the front leg height drops by $25\text{ mm}$ while the rear leg height lifts by $25\text{ mm}$, smoothly lowering the ball directly onto the drop zone before leveling back to neutral.
@@ -184,7 +195,7 @@ The firmware uses a **deterministic single-loop architecture** (`loop()`) with n
    - Reads 3× VL53L0X laser distance sensors in continuous mode over I2C Bus 0 (`Wire` @ 400 kHz).
    - Updates optical line error ($\text{error\_mm}$) and wall follow distance buffers with gap rejection.
 4. **10 Hz Binary UDP & WebSocket Telemetry ($\Delta t = 100\,000\ \mu\text{s}$):**
-   - Streams 63-byte packed binary telemetry packets over UDP (Port 8888) and WebSocket (`/ws`).
+   - Streams 70-byte packed binary telemetry packets over UDP (Port 8888) and WebSocket (`/ws`).
    - Handles client auto-registration, WebSocket client table housekeeping, and diagnostic heartbeats.
 
 ---
@@ -251,6 +262,8 @@ While high-speed telemetry is broadcast over raw binary UDP, all robot calibrati
 | `/api/turn/uturn` | `POST` | None | Standalone $180^\circ$ U-Turn (IMU Kalman) |
 | `/api/turn/uturn_line` | `POST` | None | U-Turn Line ($120^\circ \text{ IMU} \rightarrow$ center line) |
 | `/api/line_follow` | `POST` | `{"enable_90": true/false}` | Toggles line follow with/without $90^\circ$ turns |
+| `/api/stop` | `POST` | None | Emergency stops motion, halts maneuvers, and stands neutral |
+| `/api/imu/calibrate` | `POST` | None | Calibrates zero-rate gyro bias & standing attitude reference |
 | `/api/sensors` | `GET` | JSON snapshot | Queries instantaneous sensor readings & Kalman yaw |
 
 ---
@@ -260,6 +273,9 @@ While high-speed telemetry is broadcast over raw binary UDP, all robot calibrati
 The embedded dashboard is compressed with Gzip (`web_ui_gz.h`) and served from flash storage:
 
 - **Complete Sensor Telemetry Center:** Real-time 8-channel IR bar with centroid needle, 3-channel ToF distance meters (raw + filtered), BMI160 attitude with Kalman yaw heading, active RGB optical preview, and gripper status.
+- **Dedicated Autonomous Line Following Controller:** Separate panel with sub-mode selectors (Smooth PID vs. 90° Junctions), dedicated Run Switch (OFF/ON) with glowing live state, Start Line Follow button, and dedicated Stop button.
+- **Dedicated Autonomous Wall Following Controller:** Separate panel with sub-mode selectors (Wall Auto with gap rejection, Left Wall, Right Wall), dedicated Run Switch (OFF/ON), Start Wall Follow button, and dedicated Stop button.
+- **Immediate Motion Stop Integration:** The robot moves only when the respective mode switch is engaged (or Start button clicked); pressing any Stop button (`⏹ STOP`, `🚨 EMERGENCY STOP`, D-pad Stop, or Spacebar) immediately halts robot motion and flips the switches back to standby.
 - **Directional D-Pad & Precision Turn Console:** Manual stepping controls, standalone $90^\circ$ turns, line turns, $180^\circ$ U-turn, and $120^\circ$ U-turn line triggers.
 - **Interactive NVS Calibration Hub:** Live sliders for gait kinematics, line PID, wall PID, ToF offsets, gripper angles, and servo angular trims ($\pm 15^\circ$) with instant visual feedback and Flash persistence.
 

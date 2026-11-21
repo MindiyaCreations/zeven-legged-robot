@@ -407,6 +407,116 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     gap: 8px;
   }
 
+  /* Dedicated Mode Boxes & High-Tech Toggle Switches */
+  .mode-box {
+    background: rgba(30, 41, 59, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: all 0.25s ease;
+  }
+  .mode-box.active-mode {
+    border-color: var(--accent-cyan);
+    background: rgba(56, 189, 248, 0.06);
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.15);
+  }
+  .mode-radio-group {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .mode-chip {
+    flex: 1;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.2s;
+  }
+  .mode-chip:hover {
+    border-color: var(--accent-cyan);
+    color: var(--text-main);
+  }
+  .mode-chip.selected {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+    font-weight: 700;
+  }
+  .switch-container {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(15, 23, 42, 0.65);
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .switch-label-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .switch-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-main);
+  }
+  .switch-state-text {
+    font-size: 0.67rem;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .toggle-switch {
+    position: relative;
+    display: inline-block;
+    width: 50px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+  .toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .toggle-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: #1e293b;
+    border: 1px solid #475569;
+    transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    border-radius: 26px;
+  }
+  .toggle-slider:before {
+    position: absolute;
+    content: "";
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    bottom: 3px;
+    background-color: #94a3b8;
+    transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    border-radius: 50%;
+  }
+  .toggle-switch input:checked + .toggle-slider {
+    background-color: #059669;
+    border-color: #34d399;
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.4);
+  }
+  .toggle-switch input:checked + .toggle-slider:before {
+    transform: translateX(24px);
+    background-color: #ffffff;
+  }
+
   /* Sliders & Forms */
   .slider-group {
     display: flex;
@@ -659,7 +769,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <span class="card-title">
           <span>🧭</span> BMI160 IMU Attitude & Accelerations
         </span>
-        <span id="imuStatusBadge" class="hex-pill">I2C0: 0x68</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button style="padding: 2px 8px; font-size: 0.65rem;" onclick="calibrateIMU()">🎯 CALIBRATE</button>
+          <span id="imuStatusBadge" class="hex-pill">I2C0: 0x68</span>
+        </div>
       </div>
 
       <div class="imu-grid">
@@ -780,14 +893,98 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div class="key-hint">Keyboard: <b>W / A / S / D</b> (Move) | <b>U</b> (U-Turn) | <b>Space</b> (Stop)</div>
       </div>
 
-      <!-- Autonomous Mode Selectors -->
-      <div class="btn-row">
-        <button class="primary" onclick="setMode('follow_line')">LINE (SMOOTH)</button>
-        <button style="background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%); color: #fff; border: none;" onclick="setMode('follow_line_90')">⮑ LINE (90° TURNS)</button>
-        <button style="background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);" onclick="setMode('follow_wall_auto')">🧱 WALL AUTO</button>
-        <button onclick="setMode('follow_wall_left')">🧱 WALL (LEFT)</button>
-        <button onclick="setMode('follow_wall_right')">🧱 WALL (RIGHT)</button>
-        <button class="danger" onclick="stopRobot()">EMERGENCY STOP</button>
+      <!-- 1. DEDICATED LINE FOLLOWING CONTROLLER -->
+      <div class="mode-box" id="boxLineFollow">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 0.80rem; font-weight: 700; color: #38bdf8; display: flex; align-items: center; gap: 5px;">
+            <span>🛣️</span> LINE FOLLOWING
+          </span>
+          <span id="lineStatusBadge" class="hex-pill" style="font-size: 0.65rem;">STOPPED</span>
+        </div>
+
+        <!-- Line Sub-mode Selection (Smooth vs 90° turns) -->
+        <div class="mode-radio-group">
+          <button type="button" id="btnLineSmooth" class="mode-chip selected" onclick="selectLineSubMode('follow_line')">
+            PID SMOOTH
+          </button>
+          <button type="button" id="btnLine90" class="mode-chip" onclick="selectLineSubMode('follow_line_90')">
+            ⮑ 90° JUNCTIONS
+          </button>
+        </div>
+
+        <!-- Line Run Switch -->
+        <div class="switch-container">
+          <div class="switch-label-group">
+            <span class="switch-title">Line Follow Run Switch</span>
+            <span class="switch-state-text" id="lineSwitchLabel">SWITCH: OFF (STANDBY)</span>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="lineRunSwitch" onchange="toggleLineFollow(this.checked)">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <!-- Action Control Buttons -->
+        <div style="display: flex; gap: 8px;">
+          <button class="primary" style="flex: 1.4; padding: 7px; font-weight: 700; font-size: 0.75rem;" onclick="startLineFollowBtn()">
+            ▶ START LINE FOLLOW
+          </button>
+          <button class="danger" style="flex: 1; padding: 7px; font-weight: 700; font-size: 0.75rem;" onclick="stopRobot()">
+            ⏹ STOP
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. DEDICATED WALL FOLLOWING CONTROLLER -->
+      <div class="mode-box" id="boxWallFollow" style="margin-top: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 0.80rem; font-weight: 700; color: #38bdf8; display: flex; align-items: center; gap: 5px;">
+            <span>🧱</span> WALL FOLLOWING
+          </span>
+          <span id="wallStatusBadge" class="hex-pill" style="font-size: 0.65rem;">STOPPED</span>
+        </div>
+
+        <!-- Wall Sub-mode Selection (Auto vs Left vs Right) -->
+        <div class="mode-radio-group">
+          <button type="button" id="btnWallAuto" class="mode-chip selected" onclick="selectWallSubMode('follow_wall_auto')">
+            WALL AUTO
+          </button>
+          <button type="button" id="btnWallLeft" class="mode-chip" onclick="selectWallSubMode('follow_wall_left')">
+            LEFT WALL
+          </button>
+          <button type="button" id="btnWallRight" class="mode-chip" onclick="selectWallSubMode('follow_wall_right')">
+            RIGHT WALL
+          </button>
+        </div>
+
+        <!-- Wall Run Switch -->
+        <div class="switch-container">
+          <div class="switch-label-group">
+            <span class="switch-title">Wall Follow Run Switch</span>
+            <span class="switch-state-text" id="wallSwitchLabel">SWITCH: OFF (STANDBY)</span>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="wallRunSwitch" onchange="toggleWallFollow(this.checked)">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <!-- Action Control Buttons -->
+        <div style="display: flex; gap: 8px;">
+          <button style="flex: 1.4; padding: 7px; font-weight: 700; font-size: 0.75rem; background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);" onclick="startWallFollowBtn()">
+            ▶ START WALL FOLLOW
+          </button>
+          <button class="danger" style="flex: 1; padding: 7px; font-weight: 700; font-size: 0.75rem;" onclick="stopRobot()">
+            ⏹ STOP
+          </button>
+        </div>
+      </div>
+
+      <!-- Master Emergency Stop -->
+      <div style="margin-top: 10px;">
+        <button class="danger" style="width: 100%; padding: 8px; font-weight: 800; font-size: 0.80rem; letter-spacing: 0.5px;" onclick="stopRobot()">
+          🚨 EMERGENCY STOP (SPACE)
+        </button>
       </div>
 
       <!-- Autonomous IMU Precision Turn Maneuvers -->
@@ -1352,6 +1549,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     else if (act === 'right') document.getElementById('btnRight')?.classList.add('active');
 
     document.getElementById('ctrlMode').innerText = act.toUpperCase();
+    syncAutonomousSwitches('manual');
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ cmd: "action", action: act }));
     }
@@ -1371,13 +1569,142 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     stopMove();
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ cmd: "stop" }));
+    } else {
+      fetch('/api/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: "stop" })
+      }).catch(e => console.warn(e));
     }
+    syncAutonomousSwitches('stop');
   }
 
   function triggerUTurn() {
     document.getElementById('ctrlMode').innerText = 'U-TURN (180°)';
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ cmd: "uturn" }));
+    }
+  }
+
+  // Autonomous Line Following & Wall Following Switch Controllers
+  let selectedLineMode = 'follow_line';
+  let selectedWallMode = 'follow_wall_auto';
+
+  function selectLineSubMode(mode) {
+    selectedLineMode = mode;
+    document.getElementById('btnLineSmooth')?.classList.toggle('selected', mode === 'follow_line');
+    document.getElementById('btnLine90')?.classList.toggle('selected', mode === 'follow_line_90');
+    const switchEl = document.getElementById('lineRunSwitch');
+    if (switchEl && switchEl.checked) {
+      setMode(selectedLineMode);
+    }
+  }
+
+  function selectWallSubMode(mode) {
+    selectedWallMode = mode;
+    document.getElementById('btnWallAuto')?.classList.toggle('selected', mode === 'follow_wall_auto');
+    document.getElementById('btnWallLeft')?.classList.toggle('selected', mode === 'follow_wall_left');
+    document.getElementById('btnWallRight')?.classList.toggle('selected', mode === 'follow_wall_right');
+    const switchEl = document.getElementById('wallRunSwitch');
+    if (switchEl && switchEl.checked) {
+      setMode(selectedWallMode);
+    }
+  }
+
+  function toggleLineFollow(enabled) {
+    if (enabled) {
+      setMode(selectedLineMode);
+    } else {
+      stopRobot();
+    }
+  }
+
+  function startLineFollowBtn() {
+    const sw = document.getElementById('lineRunSwitch');
+    if (sw) sw.checked = true;
+    toggleLineFollow(true);
+  }
+
+  function toggleWallFollow(enabled) {
+    if (enabled) {
+      setMode(selectedWallMode);
+    } else {
+      stopRobot();
+    }
+  }
+
+  function startWallFollowBtn() {
+    const sw = document.getElementById('wallRunSwitch');
+    if (sw) sw.checked = true;
+    toggleWallFollow(true);
+  }
+
+  function syncAutonomousSwitches(mode) {
+    const lineSw = document.getElementById('lineRunSwitch');
+    const wallSw = document.getElementById('wallRunSwitch');
+    const lineBadge = document.getElementById('lineStatusBadge');
+    const wallBadge = document.getElementById('wallStatusBadge');
+    const lineLbl = document.getElementById('lineSwitchLabel');
+    const wallLbl = document.getElementById('wallSwitchLabel');
+    const boxLine = document.getElementById('boxLineFollow');
+    const boxWall = document.getElementById('boxWallFollow');
+
+    if (mode === 'follow_line' || mode === 'follow_line_90') {
+      if (lineSw) lineSw.checked = true;
+      if (wallSw) wallSw.checked = false;
+      if (lineBadge) {
+        lineBadge.innerText = (mode === 'follow_line_90') ? '90° RUNNING' : 'RUNNING';
+        lineBadge.style.background = 'rgba(52, 211, 153, 0.2)';
+        lineBadge.style.color = '#34d399';
+      }
+      if (lineLbl) lineLbl.innerText = 'SWITCH: ON (MOVING)';
+      if (boxLine) boxLine.classList.add('active-mode');
+
+      if (wallBadge) {
+        wallBadge.innerText = 'STOPPED';
+        wallBadge.style.background = 'rgba(255, 255, 255, 0.05)';
+        wallBadge.style.color = 'var(--text-muted)';
+      }
+      if (wallLbl) wallLbl.innerText = 'SWITCH: OFF (STANDBY)';
+      if (boxWall) boxWall.classList.remove('active-mode');
+    } else if (mode.startsWith('follow_wall')) {
+      if (wallSw) wallSw.checked = true;
+      if (lineSw) lineSw.checked = false;
+      if (wallBadge) {
+        wallBadge.innerText = (mode === 'follow_wall_left') ? 'LEFT RUNNING' :
+                              (mode === 'follow_wall_right') ? 'RIGHT RUNNING' : 'AUTO RUNNING';
+        wallBadge.style.background = 'rgba(56, 189, 248, 0.2)';
+        wallBadge.style.color = '#38bdf8';
+      }
+      if (wallLbl) wallLbl.innerText = 'SWITCH: ON (MOVING)';
+      if (boxWall) boxWall.classList.add('active-mode');
+
+      if (lineBadge) {
+        lineBadge.innerText = 'STOPPED';
+        lineBadge.style.background = 'rgba(255, 255, 255, 0.05)';
+        lineBadge.style.color = 'var(--text-muted)';
+      }
+      if (lineLbl) lineLbl.innerText = 'SWITCH: OFF (STANDBY)';
+      if (boxLine) boxLine.classList.remove('active-mode');
+    } else {
+      // STOPPED or manual motion
+      if (lineSw) lineSw.checked = false;
+      if (wallSw) wallSw.checked = false;
+      if (lineBadge) {
+        lineBadge.innerText = 'STOPPED';
+        lineBadge.style.background = 'rgba(255, 255, 255, 0.05)';
+        lineBadge.style.color = 'var(--text-muted)';
+      }
+      if (lineLbl) lineLbl.innerText = 'SWITCH: OFF (STANDBY)';
+      if (boxLine) boxLine.classList.remove('active-mode');
+
+      if (wallBadge) {
+        wallBadge.innerText = 'STOPPED';
+        wallBadge.style.background = 'rgba(255, 255, 255, 0.05)';
+        wallBadge.style.color = 'var(--text-muted)';
+      }
+      if (wallLbl) wallLbl.innerText = 'SWITCH: OFF (STANDBY)';
+      if (boxWall) boxWall.classList.remove('active-mode');
     }
   }
 
@@ -1400,6 +1727,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       else if (mode === 'follow_line_90') ctrlEl.innerText = 'LINE (90° TURNS)';
       else ctrlEl.innerText = mode.toUpperCase();
     }
+    syncAutonomousSwitches(mode);
   }
 
   function setSpeedPreset(spd) {
@@ -1432,6 +1760,13 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if (txt1) txt1.innerText = 'S1: READING...';
       if (txt2) txt2.innerText = 'S2: READING...';
       ws.send(JSON.stringify({ cmd: "read_color" }));
+    }
+  }
+
+  function calibrateIMU() {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      document.getElementById('imuYaw').innerText = 'CALIBRATING...';
+      ws.send(JSON.stringify({ cmd: "calibrate_imu" }));
     }
   }
 

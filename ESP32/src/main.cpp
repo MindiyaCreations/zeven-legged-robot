@@ -82,6 +82,7 @@ enum class CmdType {
     ABORT_GRAB,
     STOP,
     READ_COLOR,
+    CALIBRATE_IMU,
     RESET_TRIMS,
     APPLY_SETTINGS
 };
@@ -236,6 +237,7 @@ struct ManeuverController {
     bool isActive() const { return type != ManeuverType::NONE; }
 
     void start(ManeuverType m, ControlMode resumeMode = ControlMode::STOP) {
+        gaitCtrl.setGait(GAIT_TROT);
         type = m;
         returnMode = resumeMode;
         stateStartMs = millis();
@@ -403,9 +405,11 @@ void processCommand(const RobotCommand &cmd) {
         case CmdType::ACTION:
             if (strcmp(cmd.text, "front") == 0 || strcmp(cmd.text, "fwd") == 0) {
                 currentMode = ControlMode::MANUAL;
+                gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "back") == 0 || strcmp(cmd.text, "bwd") == 0) {
                 currentMode = ControlMode::MANUAL;
+                gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.walkBackward();
             } else if (strcmp(cmd.text, "turn_left") == 0 || strcmp(cmd.text, "left_90") == 0) {
                 // Autonomous 90° Turn Left (Right positive stride, left negative stride)
@@ -421,9 +425,11 @@ void processCommand(const RobotCommand &cmd) {
                 g_maneuver.start(ManeuverType::TURN_RIGHT_LINE, ControlMode::STOP);
             } else if (strcmp(cmd.text, "left") == 0) {
                 currentMode = ControlMode::MANUAL;
+                gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.turnLeft();
             } else if (strcmp(cmd.text, "right") == 0) {
                 currentMode = ControlMode::MANUAL;
+                gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.turnRight();
             } else if (strcmp(cmd.text, "uturn_line") == 0) {
                 // Autonomous U-turn line: 120° IMU turn then optical line lock
@@ -449,9 +455,11 @@ void processCommand(const RobotCommand &cmd) {
         case CmdType::MODE:
             if (strcmp(cmd.text, "follow_line") == 0) {
                 currentMode = ControlMode::LINE_FOLLOW;
+                gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_line_90") == 0) {
                 currentMode = ControlMode::LINE_FOLLOW_90;
+                gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_auto") == 0 || strcmp(cmd.text, "follow_wall") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_AUTO;
@@ -476,8 +484,11 @@ void processCommand(const RobotCommand &cmd) {
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "trot") == 0) {
                 gaitCtrl.setGait(GAIT_TROT);
-            } else if (strcmp(cmd.text, "creep") == 0 || strcmp(cmd.text, "walk") == 0) {
+            } else if (strcmp(cmd.text, "creep") == 0) {
                 gaitCtrl.setGait(GAIT_CREEP);
+            } else if (strcmp(cmd.text, "walk") == 0) {
+                gaitCtrl.setGait(GAIT_TROT);
+                gaitCtrl.walkForward();
             }
             lastCmdMs = millis();
             break;
@@ -542,6 +553,7 @@ void processCommand(const RobotCommand &cmd) {
             break;
 
         case CmdType::STOP:
+            g_maneuver.stop();
             currentMode = ControlMode::STOP;
             if (gaitCtrl.grabBusy()) {
                 gaitCtrl.abortGrab();
@@ -555,6 +567,10 @@ void processCommand(const RobotCommand &cmd) {
 
         case CmdType::READ_COLOR:
             flag_readColor = true;
+            break;
+
+        case CmdType::CALIBRATE_IMU:
+            sensors.calibrateIMU(100);
             break;
 
         case CmdType::RESET_TRIMS:
@@ -1052,6 +1068,10 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             rcmd.type = CmdType::READ_COLOR;
             xQueueSend(g_cmdQueue, &rcmd, 0);
         }
+        else if (strcmp(cmd, "calibrate_imu") == 0) {
+            rcmd.type = CmdType::CALIBRATE_IMU;
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+        }
         else if (strcmp(cmd, "reset_trims") == 0) {
             rcmd.type = CmdType::RESET_TRIMS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1365,7 +1385,13 @@ void setupRestApi() {
         request->send(200, "application/json", out);
     });
 
-    // 13. POST /api/action - Motion execution
+    // 13. POST /api/imu/calibrate - Calibrate IMU in standing pose
+    server.on("/api/imu/calibrate", HTTP_POST, [](AsyncWebServerRequest *request){
+        sensors.calibrateIMU(100);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"bias\":" + String(sensors.kalmanYaw.bias, 4) + "}");
+    });
+
+    // 14. POST /api/action - Motion execution
     server.on("/api/action", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
             JsonDocument doc;
@@ -1396,6 +1422,14 @@ void setupRestApi() {
             xQueueSend(g_cmdQueue, &rcmd, 0);
             request->send(200, "application/json", "{\"status\":\"ok\"}");
         });
+
+    // 14a. POST /api/stop - Emergency halt and neutral stance
+    server.on("/api/stop", HTTP_POST, [](AsyncWebServerRequest *request){
+        RobotCommand rcmd;
+        rcmd.type = CmdType::STOP;
+        xQueueSend(g_cmdQueue, &rcmd, 0);
+        request->send(200, "application/json", "{\"status\":\"ok\",\"mode\":\"STOP\"}");
+    });
 
         // 14b. POST /api/line_follow - Trigger Line Following with or without 90 deg turns
     server.on("/api/line_follow", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
@@ -1594,6 +1628,10 @@ void setup() {
     gaitCtrl.bodyHeightNow = groundDistance;
     delay(300);
 
+    // Calibrate IMU while standing stationary
+    Serial.println("[IMU] Robot standing stable. Calibrating IMU zero-rate bias & reference attitude...");
+    sensors.calibrateIMU(100);
+
     // 4. Setup Wi-Fi
     Serial.printf("[WIFI] Connecting to %s...\n", WIFI_SSID);
     WiFi.mode(WIFI_STA);
@@ -1638,7 +1676,7 @@ void setup() {
 
     // Start robot standing in neutral ready pose
     currentMode = ControlMode::STOP;
-    gaitCtrl.setGait(GAIT_CREEP);
+    gaitCtrl.setGait(GAIT_TROT);
     gaitCtrl.stop();
     Serial.println("[ROBOT] Ready. Standing still, waiting for commands.");
     gaitCtrl.printStatus();

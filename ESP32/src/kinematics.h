@@ -269,7 +269,7 @@ static inline void footPath(float p, float swing, float S, float lift, float &x,
 // =============================================================================
 class GaitController {
 public:
-  uint8_t gaitNow = GAIT_CREEP;
+  uint8_t gaitNow = GAIT_TROT;
   Action action = Action::STOP;
 
   float phase = 0.0f;
@@ -281,7 +281,7 @@ public:
   float turnTarget = 0.0f;
   float steerTarget = 0.0f;
   float steer = 0.0f; // -1.0 left .. +1.0 right
-  uint16_t cycleMs = 2000;
+  uint16_t cycleMs = 800; // Trot gait default cycle
   bool poseSent = false;
 
   // Movement tuning values
@@ -320,7 +320,7 @@ public:
   float strideTurnMin = 50.0f;
   float strideTurnMax = 150.0f;
   float groundHeight = DEFAULT_GROUND_HEIGHT;
-  GaitType gait = GAIT_CREEP;
+  GaitType gait = GAIT_TROT;
 
   // Autonomous maneuver distance tracking (mm)
   float distanceWalkedMm = 0.0f;
@@ -344,6 +344,9 @@ public:
     releaseAngle     = g_settings.gripper.release_angle;
     grabServoNow     = g_settings.gripper.home_angle;
     grabServoTarget  = g_settings.gripper.home_angle;
+    gaitNow          = GAIT_TROT;
+    gait             = GAIT_TROT;
+    cycleMs          = GAITS[GAIT_TROT].cycleStart;
   }
 
   // ---- state helpers ----

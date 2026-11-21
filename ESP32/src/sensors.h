@@ -243,6 +243,71 @@ public:
     void  resetYaw(float angle = 0.0f) { kalmanYaw.reset(angle); imu.yaw_deg = angle; }
 
     /**
+     * Zero-rate gyro bias and stationary attitude calibration.
+     * Call when robot is stationary (e.g. standing stable).
+     */
+    bool calibrateIMU(uint16_t samples = 100) {
+        if (!imu.ok) {
+            if (!initIMU()) return false;
+        }
+
+        delay(150); // Settle vibrations from servo movement
+
+        int32_t gz_sum = 0;
+        int32_t ax_sum = 0;
+        int32_t ay_sum = 0;
+        int32_t az_sum = 0;
+        int valid_cnt = 0;
+
+        for (uint16_t i = 0; i < samples; i++) {
+            Wire.beginTransmission(_bmi160_addr);
+            Wire.write(BMI160_REG_DATA_0);
+            if (Wire.endTransmission() == 0 && Wire.requestFrom(_bmi160_addr, (uint8_t)12) == 12) {
+                // Gyro data
+                Wire.read(); Wire.read(); // gx
+                Wire.read(); Wire.read(); // gy
+                int16_t raw_gz = (int16_t)(Wire.read() | (Wire.read() << 8));
+                int16_t raw_ax = (int16_t)(Wire.read() | (Wire.read() << 8));
+                int16_t raw_ay = (int16_t)(Wire.read() | (Wire.read() << 8));
+                int16_t raw_az = (int16_t)(Wire.read() | (Wire.read() << 8));
+
+                gz_sum += raw_gz;
+                ax_sum += raw_ax;
+                ay_sum += raw_ay;
+                az_sum += raw_az;
+                valid_cnt++;
+            }
+            delay(4);
+        }
+
+        if (valid_cnt > 0) {
+            // Gyro: +/-500 deg/s -> 65.536 LSB/(deg/s)
+            float gz_bias_dps = ((float)gz_sum / (float)valid_cnt) / 65.536f;
+            kalmanYaw.bias = gz_bias_dps;
+
+            // Accel attitude baseline in standing pose
+            float ax_avg = (float)ax_sum / (float)valid_cnt;
+            float ay_avg = (float)ay_sum / (float)valid_cnt;
+            float az_avg = (float)az_sum / (float)valid_cnt;
+
+            imu.pitch_deg = (int16_t)(atan2f(-ax_avg, sqrtf(ay_avg * ay_avg + az_avg * az_avg)) * 57.29578f);
+            imu.roll_deg  = (int16_t)(atan2f(ay_avg, az_avg) * 57.29578f);
+        }
+
+        kalmanYaw.reset(0.0f);
+        imu.yaw_deg = 0.0f;
+
+        // Audio confirmation beep on buzzer (GPIO 38)
+        digitalWrite(BUZZER_PIN, HIGH);
+        delay(60);
+        digitalWrite(BUZZER_PIN, LOW);
+
+        Serial.printf("[OK] IMU Calibrated in Standing Pose (%d samples): Gyro Z bias = %.4f deg/s | Pitch: %d deg, Roll: %d deg\n",
+                      valid_cnt, kalmanYaw.bias, imu.pitch_deg, imu.roll_deg);
+        return true;
+    }
+
+    /**
      * Initialize all hardware buses and sensors.
      */
     bool begin() {
@@ -665,31 +730,8 @@ private:
         Wire.write(0x02);
         Wire.endTransmission();
 
-        // Zero-rate calibration for Gyro Z (average 80 samples)
-        int32_t gz_sum = 0;
-        int valid_cnt = 0;
-        for (int i = 0; i < 80; i++) {
-            Wire.beginTransmission(_bmi160_addr);
-            Wire.write(BMI160_REG_DATA_0);
-            if (Wire.endTransmission() == 0 && Wire.requestFrom(_bmi160_addr, (uint8_t)6) == 6) {
-                Wire.read(); Wire.read(); // gx
-                Wire.read(); Wire.read(); // gy
-                int16_t raw_z = (int16_t)(Wire.read() | (Wire.read() << 8));
-                gz_sum += raw_z;
-                valid_cnt++;
-            }
-            delay(4);
-        }
-        if (valid_cnt > 0) {
-            float gz_bias_dps = ((float)gz_sum / (float)valid_cnt) / 65.536f;
-            kalmanYaw.bias = gz_bias_dps;
-        }
-        kalmanYaw.reset(0.0f);
-        imu.yaw_deg = 0.0f;
-
         imu.ok = true;
-        Serial.printf("[OK] BMI160 IMU initialized at 0x%02X on I2C0 (bias: %.3f deg/s).\n",
-                      _bmi160_addr, kalmanYaw.bias);
+        Serial.printf("[OK] BMI160 IMU initialized at 0x%02X on I2C0.\n", _bmi160_addr);
         return true;
     }
 
@@ -758,3 +800,4 @@ inline JunctionType sensors_get_junction()        { return sensors.line.junction
 inline const char*  sensors_get_junction_name()   { return junctionToString(sensors.line.junction); }
 inline float        sensors_get_yaw()             { return sensors.getYaw(); }
 inline void         sensors_reset_yaw(float a = 0.0f) { sensors.resetYaw(a); }
+inline bool         sensors_calibrate_imu(uint16_t samples = 100) { return sensors.calibrateIMU(samples); }
