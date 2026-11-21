@@ -653,16 +653,21 @@ private:
             int16_t raw_ay = (int16_t)(Wire.read() | (Wire.read() << 8));
             int16_t raw_az = (int16_t)(Wire.read() | (Wire.read() << 8));
 
-            // Pure integer scaling to milli-units:
-            // Accel: +/-4g -> 8192 LSB/g. (raw * 1000) / 8192 milli-g
+            // Accel scaling: +/-4g -> 8192 LSB/g. (raw * 1000) / 8192 milli-g
             imu.ax = (int16_t)(((int32_t)raw_ax * 1000) / 8192);
             imu.ay = (int16_t)(((int32_t)raw_ay * 1000) / 8192);
             imu.az = (int16_t)(((int32_t)raw_az * 1000) / 8192);
 
-            // Gyro: +/-500 deg/s -> 65.536 LSB/(deg/s). (raw * 10000) / 655 milli-deg/s
-            imu.gx = (int16_t)(((int32_t)raw_gx * 10000) / 655);
-            imu.gy = (int16_t)(((int32_t)raw_gy * 10000) / 655);
-            imu.gz = (int16_t)(((int32_t)raw_gz * 10000) / 655);
+            // Gyro scaling: +/-500 deg/s -> 65.536 LSB/(deg/s)
+            // Compute float deg/s directly to prevent 16-bit integer overflow during fast turns
+            float gx_dps = (float)raw_gx / 65.536f;
+            float gy_dps = (float)raw_gy / 65.536f;
+            float gz_dps = (float)raw_gz / 65.536f;
+
+            // Safe telemetry integers in 0.1 deg/s (range +/-500.0 deg/s -> +/-5000)
+            imu.gx = (int16_t)constrain((int32_t)roundf(gx_dps * 10.0f), -32768, 32767);
+            imu.gy = (int16_t)constrain((int32_t)roundf(gy_dps * 10.0f), -32768, 32767);
+            imu.gz = (int16_t)constrain((int32_t)roundf(gz_dps * 10.0f), -32768, 32767);
 
             // Body pitch and roll in integer degrees (-180..+180)
             float ax_f = (float)imu.ax;
@@ -671,8 +676,7 @@ private:
             imu.pitch_deg = (int16_t)(atan2f(-ax_f, sqrtf(ay_f * ay_f + az_f * az_f)) * 57.29578f);
             imu.roll_deg  = (int16_t)(atan2f(ay_f, az_f) * 57.29578f);
 
-            // Kalman filter yaw integration (gz in milli-deg/s -> deg/s)
-            float gz_dps = (float)imu.gz / 1000.0f;
+            // Kalman filter yaw integration directly with full-precision dps
             kalmanYaw.update(gz_dps, micros());
             imu.yaw_deg = kalmanYaw.angle;
         }
@@ -706,7 +710,7 @@ private:
         Wire.write(BMI160_REG_CMD);
         Wire.write(BMI160_CMD_GYR_MODE_NORMAL);
         Wire.endTransmission();
-        delay(50);
+        delay(100); // BMI160 requires >= 80ms startup delay from suspend to normal mode before register configuration
 
         // Configure ODR: 800 Hz ODR for both Accel and Gyro (for 500 Hz IMU loop)
         Wire.beginTransmission(_bmi160_addr);
