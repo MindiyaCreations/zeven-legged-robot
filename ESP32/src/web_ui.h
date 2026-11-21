@@ -696,11 +696,20 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       </div>
 
       <div class="color-strip">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <div id="colorSwatch" class="color-preview-box" style="background: #34d399;" title="GREEN"></div>
-          <div>
-            <div id="colorNameText" style="font-size: 0.85rem; font-weight: 700; color: #34d399;">GREEN (0x01)</div>
-            <div style="font-size: 0.65rem; color: var(--text-muted);">Optical Dual Sensor</div>
+        <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <div id="colorSwatch1" class="color-preview-box" style="background: #34d399;" title="Sensor 1"></div>
+            <div>
+              <div id="colorNameText1" style="font-size: 0.85rem; font-weight: 700; color: #34d399;">S1: GREEN (0x01)</div>
+              <div style="font-size: 0.65rem; color: var(--text-muted);">Sensor 1 (LDR 9 | LED 11)</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <div id="colorSwatch2" class="color-preview-box" style="background: #f87171;" title="Sensor 2"></div>
+            <div>
+              <div id="colorNameText2" style="font-size: 0.85rem; font-weight: 700; color: #f87171;">S2: RED (0x00)</div>
+              <div style="font-size: 0.65rem; color: var(--text-muted);">Sensor 2 (LDR 10 | LED 3)</div>
+            </div>
           </div>
         </div>
         <button class="primary" style="padding: 5px 12px;" onclick="requestColor()">⚡ SCAN COLOR</button>
@@ -1418,7 +1427,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
   function requestColor() {
     if (ws && ws.readyState === WebSocket.OPEN) {
-      document.getElementById('colorNameText').innerText = 'READING...';
+      const txt1 = document.getElementById('colorNameText1');
+      const txt2 = document.getElementById('colorNameText2');
+      if (txt1) txt1.innerText = 'S1: READING...';
+      if (txt2) txt2.innerText = 'S2: READING...';
       ws.send(JSON.stringify({ cmd: "read_color" }));
     }
   }
@@ -1558,14 +1570,30 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       document.getElementById('imuGz').innerText = d.imu.gz;
     }
 
-    // Color
+    // Color (Dual Sensors)
     if (d.color) {
-      const colors = ['#f87171', '#34d399', '#38bdf8'];
-      const names = ['RED', 'GREEN', 'BLUE'];
-      const cId = (d.color.id >= 0 && d.color.id <= 2) ? d.color.id : 1;
-      document.getElementById('colorSwatch').style.backgroundColor = colors[cId];
-      document.getElementById('colorNameText').innerText = `${names[cId]} (0x0${cId})`;
-      document.getElementById('colorNameText').style.color = colors[cId];
+      const colors = ['#f87171', '#34d399', '#38bdf8', '#94a3b8'];
+      const names  = ['RED', 'GREEN', 'BLUE', 'UNKNOWN'];
+
+      const id1 = (d.color.s1 !== undefined && d.color.s1 >= 0 && d.color.s1 <= 2) ? d.color.s1 :
+                  (d.color.id !== undefined && d.color.id >= 0 && d.color.id <= 2 ? d.color.id : 1);
+      const sw1 = document.getElementById('colorSwatch1');
+      const txt1 = document.getElementById('colorNameText1');
+      if (sw1) sw1.style.backgroundColor = colors[id1];
+      if (txt1) {
+        txt1.innerText = `S1: ${names[id1]} (0x0${id1})`;
+        txt1.style.color = colors[id1];
+      }
+
+      const id2 = (d.color.s2 !== undefined && d.color.s2 >= 0 && d.color.s2 <= 2) ? d.color.s2 :
+                  (d.color.id2 !== undefined && d.color.id2 >= 0 && d.color.id2 <= 2 ? d.color.id2 : 0);
+      const sw2 = document.getElementById('colorSwatch2');
+      const txt2 = document.getElementById('colorNameText2');
+      if (sw2) sw2.style.backgroundColor = colors[id2];
+      if (txt2) {
+        txt2.innerText = `S2: ${names[id2]} (0x0${id2})`;
+        txt2.style.color = colors[id2];
+      }
     }
 
     // Gripper
@@ -1717,6 +1745,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             const roll  = dv.getInt16(51, true);
             const yaw   = dv.getInt16(53, true) / 10.0;
             const colorId = dv.getUint8(55);
+            const color2Id = dv.byteLength >= 70 ? dv.getUint8(62) : 0;
 
             const irVals = [];
             for (let i = 0; i < 8; i++) irVals.push((irMask >> (7 - i)) & 1);
@@ -1733,7 +1762,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
                 { mm: tofLpf[2], raw: tofRaw[2] }
               ],
               imu: { ax: ax, ay: ay, az: az, gx: gx, gy: gy, gz: gz, pitch: pitch, roll: roll, yaw: yaw },
-              color: { id: colorId }
+              color: { id: colorId, s1: colorId, s2: color2Id }
             });
           }
         } else if (typeof evt.data === 'string') {
@@ -1781,7 +1810,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           pitch: Math.sin(_demoPhase) * 3.5,
           roll: Math.cos(_demoPhase) * 2.0
         },
-        color: { id: 1 }
+        color: { id: 1, s1: 1, s2: 0 }
       });
     }, 100);
   }

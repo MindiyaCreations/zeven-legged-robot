@@ -172,11 +172,29 @@ struct IMUSnapshot {
 };
 
 // ── Optical Dual Reflective Color Sensor Data (Slow / On-Demand) ─────────────
-struct ColorSnapshot {
+struct SingleColorData {
     uint32_t timestamp_ms = 0;
     uint8_t  color_id     = 0;       // 0=Red, 1=Green, 2=Blue
-    uint16_t r = 0, g = 0, b = 0;    // Raw reflected optical intensities
+    uint16_t r = 0, g = 0, b = 0;    // Optical reflection intensities (ambient baseline subtracted)
+    uint16_t dark         = 0;       // Ambient dark level
     bool     measured     = false;
+};
+
+struct ColorSnapshot {
+    uint32_t timestamp_ms = 0;
+
+    // Dual sensor instances
+    SingleColorData s1;              // Color Sensor 1 (GPIO 9 LDR + GPIO 11 LED)
+    SingleColorData s2;              // Color Sensor 2 (GPIO 10 LDR + GPIO 3 LED)
+
+    // Flat backward-compatible aliases for legacy single-sensor access (mapped to Sensor 1):
+    uint8_t  color_id     = 0;       // 0=Red, 1=Green, 2=Blue (Sensor 1)
+    uint16_t r = 0, g = 0, b = 0;    // Sensor 1 intensities
+    bool     measured     = false;
+
+    // Direct access to Sensor 2
+    uint8_t  color2_id    = 0;       // 0=Red, 1=Green, 2=Blue (Sensor 2)
+    uint16_t r2 = 0, g2 = 0, b2 = 0; // Sensor 2 intensities
 };
 
 // ── Transitional Composite for Legacy Mailbox (Unbundled in Module 5) ────────
@@ -193,6 +211,8 @@ struct SensorSnapshot {
     int16_t  ax, ay, az, gx, gy, gz;
     uint8_t  colorId;
     uint16_t cr, cg, cb;
+    uint8_t  color2Id;
+    uint16_t c2r, c2g, c2b;
 };
 
 // =============================================================================
@@ -273,9 +293,24 @@ public:
     IMUSnapshot   getIMU() const   { return imu; }
     ColorSnapshot getColor() const { return color; }
 
+    static uint16_t sampleLdrAverage(uint8_t pin, uint8_t samples = 8) {
+        uint32_t sum = 0;
+        analogRead(pin); // Flush ADC mux
+        analogRead(pin);
+        for (uint8_t i = 0; i < samples; i++) {
+            sum += analogRead(pin);
+            delay(2);
+        }
+        return (uint16_t)(sum / samples);
+    }
+
     /**
-     * On-demand active color reading (Red, Green, Blue sequential pulse).
-     * Pure integer processing.
+     * On-demand active color reading for BOTH reflective color sensors (Col1 & Col2).
+     * 1. Measures ambient dark baseline on both LDRs.
+     * 2. Sequentially strobes Red, Green, Blue on each unit's WS2812B LED.
+     * 3. Subtracts ambient baseline for ambient light rejection.
+     * 4. Classifies dominant reflection (0=Red, 1=Green, 2=Blue) for each sensor independently.
+     * 5. Displays brief visual confirmation on each unit's LED.
      */
     uint8_t readColor() {
         static constexpr uint8_t rgb[3][3] = {
@@ -283,47 +318,94 @@ public:
             {0, 255, 0}, // Green
             {0, 0, 255}  // Blue
         };
-        uint16_t colorAvg[3] = {0, 0, 0};
 
+        // 1. Dark (Ambient) Baseline
+        _ledCol1[0] = CRGB::Black;
+        _ledCol2[0] = CRGB::Black;
+        FastLED.show();
+        delay(50);
+
+        uint16_t c1_dark = sampleLdrAverage(PIN_COL1_LDR, 8);
+        uint16_t c2_dark = sampleLdrAverage(PIN_COL2_LDR, 8);
+
+        uint16_t c1_rgb[3] = {0, 0, 0};
+        uint16_t c2_rgb[3] = {0, 0, 0};
+
+        // 2. Strobe Red, Green, Blue on both sensor LEDs
         for (int c = 0; c < 3; c++) {
             _ledCol1[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
             _ledCol2[0] = CRGB(rgb[c][0], rgb[c][1], rgb[c][2]);
             FastLED.show();
-            delay(40); // Optical settling
+            delay(50); // Optical & LDR settling
 
-            uint32_t sum = 0;
-            for (int i = 0; i < 8; i++) {
-                sum += analogRead(PIN_COL1_LDR);
-                delay(2);
-            }
-            colorAvg[c] = (uint16_t)(sum >> 3); // Pure integer average (sum / 8)
+            c1_rgb[c] = sampleLdrAverage(PIN_COL1_LDR, 8);
+            c2_rgb[c] = sampleLdrAverage(PIN_COL2_LDR, 8);
         }
 
-        // Turn off LEDs
+        // Turn off illumination LEDs
         _ledCol1[0] = CRGB::Black;
         _ledCol2[0] = CRGB::Black;
         FastLED.show();
 
-        color.r = colorAvg[0];
-        color.g = colorAvg[1];
-        color.b = colorAvg[2];
+        // 3. Ambient baseline subtraction & delta computation
+        int32_t d1[3], d2[3];
+        for (int c = 0; c < 3; c++) {
+            int32_t diff1 = (int32_t)c1_rgb[c] - (int32_t)c1_dark;
+            int32_t diff2 = (int32_t)c2_rgb[c] - (int32_t)c2_dark;
+            d1[c] = (diff1 > 0) ? diff1 : 0;
+            d2[c] = (diff2 > 0) ? diff2 : 0;
+        }
 
-        uint16_t maxVal = colorAvg[0];
-        color.color_id = 0;
-        if (colorAvg[1] > maxVal) { maxVal = colorAvg[1]; color.color_id = 1; }
-        if (colorAvg[2] > maxVal) { maxVal = colorAvg[2]; color.color_id = 2; }
-        color.measured = true;
+        // 4. Sensor 1 Dominant Color (0=Red, 1=Green, 2=Blue)
+        uint8_t id1 = 0;
+        int32_t max1 = d1[0];
+        if (d1[1] > max1) { max1 = d1[1]; id1 = 1; }
+        if (d1[2] > max1) { max1 = d1[2]; id1 = 2; }
 
-        // Feedback flash on Col2 LED
-        if (color.color_id == 0)      _ledCol2[0] = CRGB::Red;
-        else if (color.color_id == 1) _ledCol2[0] = CRGB::Green;
-        else                          _ledCol2[0] = CRGB::Blue;
+        color.s1.timestamp_ms = millis();
+        color.s1.dark         = c1_dark;
+        color.s1.r            = (uint16_t)d1[0];
+        color.s1.g            = (uint16_t)d1[1];
+        color.s1.b            = (uint16_t)d1[2];
+        color.s1.color_id     = id1;
+        color.s1.measured     = true;
+
+        // 5. Sensor 2 Dominant Color (0=Red, 1=Green, 2=Blue)
+        uint8_t id2 = 0;
+        int32_t max2 = d2[0];
+        if (d2[1] > max2) { max2 = d2[1]; id2 = 1; }
+        if (d2[2] > max2) { max2 = d2[2]; id2 = 2; }
+
+        color.s2.timestamp_ms = millis();
+        color.s2.dark         = c2_dark;
+        color.s2.r            = (uint16_t)d2[0];
+        color.s2.g            = (uint16_t)d2[1];
+        color.s2.b            = (uint16_t)d2[2];
+        color.s2.color_id     = id2;
+        color.s2.measured     = true;
+
+        // Populate flat legacy fields (Sensor 1 default, Sensor 2 fields exposed)
+        color.timestamp_ms = millis();
+        color.measured     = true;
+        color.color_id     = id1;
+        color.r            = color.s1.r;
+        color.g            = color.s1.g;
+        color.b            = color.s1.b;
+        color.color2_id    = id2;
+        color.r2           = color.s2.r;
+        color.g2           = color.s2.g;
+        color.b2           = color.s2.b;
+
+        // 6. Visual feedback: show detected color on each unit's respective LED for 600ms
+        _ledCol1[0] = (id1 == 0) ? CRGB::Red : ((id1 == 1) ? CRGB::Green : CRGB::Blue);
+        _ledCol2[0] = (id2 == 0) ? CRGB::Red : ((id2 == 1) ? CRGB::Green : CRGB::Blue);
         FastLED.show();
-        delay(700);
+        delay(600);
+        _ledCol1[0] = CRGB::Black;
         _ledCol2[0] = CRGB::Black;
         FastLED.show();
 
-        return color.color_id;
+        return id1;
     }
 
     /**
@@ -344,8 +426,14 @@ public:
         s.tofMm[2] = tof.right_mm;
         s.ax = imu.ax; s.ay = imu.ay; s.az = imu.az;
         s.gx = imu.gx; s.gy = imu.gy; s.gz = imu.gz;
-        s.colorId = color.color_id;
-        s.cr = color.r; s.cg = color.g; s.cb = color.b;
+        s.colorId  = color.s1.color_id;
+        s.cr       = color.s1.r;
+        s.cg       = color.s1.g;
+        s.cb       = color.s1.b;
+        s.color2Id = color.s2.color_id;
+        s.c2r      = color.s2.r;
+        s.c2g      = color.s2.g;
+        s.c2b      = color.s2.b;
         return s;
     }
 
@@ -652,6 +740,8 @@ inline SensorSnapshot sensors_snapshot()          { return sensors.getSnapshot()
 inline const uint8_t* sensors_get_ir_vals()       { return sensors.line.vals; }
 inline uint16_t       sensors_get_tof_mm(int n)       { return sensors.tof.get(n); }
 inline uint8_t        sensors_get_color_id()           { return sensors.color.color_id; }
+inline uint8_t        sensors_get_color1_id()          { return sensors.color.s1.color_id; }
+inline uint8_t        sensors_get_color2_id()          { return sensors.color.s2.color_id; }
 inline bool           sensors_get_pitch_roll(float &p, float &r) {
     if (!sensors.imu.ok) return false;
     p = (float)sensors.imu.pitch_deg;

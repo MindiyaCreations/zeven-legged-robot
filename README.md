@@ -159,9 +159,9 @@ To eliminate latency and address contention, two independent hardware I2C engine
 - Bitmask centroid calculation produces real-time lateral error values ($\text{error\_mm}$) fed directly into the closed-loop steering PID controller.
 
 ### 3. Dual Optical Color Sensors
-- **Sensor 1 (Left/Front):** LDR on `GPIO 9` (`ADC1_CH8`), WS2812B LED Data on `GPIO 11`.
-- **Sensor 2 (Right/Status):** LDR on `GPIO 10` (`ADC1_CH9`), WS2812B LED Data on `GPIO 3` *(Reassigned from GPIO 12 for reliable signal integrity)*.
-- Active sequential RGB illumination with ambient baseline subtraction.
+- **Sensor 1 (Left / Ball Detection):** LDR on `GPIO 9` (`ADC1_CH8`), WS2812B LED Data on `GPIO 11`.
+- **Sensor 2 (Right / Secondary):** LDR on `GPIO 10` (`ADC1_CH9`), WS2812B LED Data on `GPIO 3` *(Reassigned from GPIO 12 for reliable signal integrity)*.
+- Active sequential RGB illumination with ambient dark baseline subtraction and independent dominant color classification ($0=\text{Red}, 1=\text{Green}, 2=\text{Blue}$).
 
 ### 4. Audio Feedback
 - **Active Buzzer:** `GPIO 38`.
@@ -193,7 +193,7 @@ The firmware uses a **deterministic single-loop architecture** (`loop()`) with n
 
 To eliminate JSON serialization bottlenecks and minimize latency, Zeven streams **pure raw binary packets** (not serialized strings) over **UDP Port 8888** and over **WebSocket (`/ws`)**.
 
-### Packed Binary Telemetry Frame (`BinaryTelemetryPacket`, 63 Bytes)
+### Packed Binary Telemetry Frame (`BinaryTelemetryPacket`, 70 Bytes)
 The struct is transmitted directly from ESP32-S3 memory using `__attribute__((packed))` little-endian layout:
 
 | Byte Offset | Type | Field | Scaling / Precision | Description |
@@ -213,9 +213,11 @@ The struct is transmitted directly from ESP32-S3 memory using `__attribute__((pa
 | `49..50` | `int16` | `pitch_deg` | $1^\circ$ | Estimated body pitch angle ($-180..+180^\circ$) |
 | `51..52` | `int16` | `roll_deg` | $1^\circ$ | Estimated body roll angle ($-180..+180^\circ$) |
 | `53..54` | `int16` | `yaw_deg` | $0.1^\circ$ (val / 10.0) | Continuous Kalman-filtered yaw heading |
-| `55` | `uint8` | `colorId` | `0..2` | Optical color classification ($0=\text{Red}, 1=\text{Green}, 2=\text{Blue}$) |
-| `56..61` | `uint16[3]` | `colorRgb[3]` | Raw ADC | Reflected optical intensities ($R, G, B$) |
-| `62` | `uint8` | `ctrlMode` | `0..6` | Active control mode enum |
+| `55` | `uint8` | `colorId` | `0..2` | Sensor 1 color ($0=\text{Red}, 1=\text{Green}, 2=\text{Blue}$) |
+| `56..61` | `uint16[3]` | `colorRgb[3]` | Delta ADC | Sensor 1 reflected optical intensities ($R, G, B$) |
+| `62` | `uint8` | `color2Id` | `0..2` | Sensor 2 color ($0=\text{Red}, 1=\text{Green}, 2=\text{Blue}$) |
+| `63..68` | `uint16[3]` | `color2Rgb[3]` | Delta ADC | Sensor 2 reflected optical intensities ($R, G, B$) |
+| `69` | `uint8` | `ctrlMode` | `0..6` | Active control mode enum |
 
 A companion Python receiver script is provided at `ESP32/test_udp_telemetry.py`:
 ```bash

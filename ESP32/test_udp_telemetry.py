@@ -30,10 +30,12 @@ import urllib.request
 #   gx,gy,gz:   int16  (mdeg/s)
 #   pitch,roll: int16  (deg)
 #   yaw_deg:    int16  (0.1 deg continuous yaw heading)
-#   colorId:    uint8  (0=Red, 1=Green, 2=Blue)
-#   colorRgb[3]:uint16 (raw)
-#   ctrlMode:   uint8  (0=STOP, 1=MANUAL, 2=LINE_FOLLOW, 3=LINE_FOLLOW_90, 4=WALL_AUTO, 5=WALL_L, 6=WALL_R)
-PACKET_FMT = '<BB8hhBBhB3H3H3h3h3hB3HB'
+#   colorId:      uint8  (Sensor 1: 0=Red, 1=Green, 2=Blue)
+#   colorRgb[3]:  uint16 (Sensor 1: delta intensities)
+#   color2Id:     uint8  (Sensor 2: 0=Red, 1=Green, 2=Blue)
+#   color2Rgb[3]: uint16 (Sensor 2: delta intensities)
+#   ctrlMode:     uint8  (0=STOP, 1=MANUAL, 2=LINE_FOLLOW, 3=LINE_FOLLOW_90, 4=WALL_AUTO, 5=WALL_L, 6=WALL_R)
+PACKET_FMT = '<BB8hhBBhB3H3H3h3h3hB3HB3HB'
 PACKET_SIZE = struct.calcsize(PACKET_FMT)
 
 JUNCTION_NAMES = ["NONE", "T_JUNCTION", "LEFT_TURN", "RIGHT_TURN", "LINE_LOST"]
@@ -135,11 +137,14 @@ def main():
             yaw_deg   = fields[29] / 10.0
             colorId   = fields[30]
             colorRgb  = fields[31:34]
-            ctrlMode  = fields[34]
+            color2Id  = fields[34]
+            color2Rgb = fields[35:38]
+            ctrlMode  = fields[38]
 
             j_str = JUNCTION_NAMES[junction] if junction < len(JUNCTION_NAMES) else str(junction)
             m_str = MODE_NAMES[ctrlMode] if ctrlMode < len(MODE_NAMES) else str(ctrlMode)
-            c_str = COLOR_NAMES[colorId] if colorId < len(COLOR_NAMES) else "NONE"
+            c1_str = COLOR_NAMES[colorId] if colorId < len(COLOR_NAMES) else "NONE"
+            c2_str = COLOR_NAMES[color2Id] if color2Id < len(COLOR_NAMES) else "NONE"
 
             # Print compact single-line telemetry update every 5 packets (~2 Hz)
             if count % 5 == 0:
@@ -147,7 +152,7 @@ def main():
                       f"IR: 0x{irMask:02X} (Err: {lineErr:+5.1f}mm, Junc: {j_str:<10}) | "
                       f"ToF(LPF): F:{tofLpf[0]:3d} L:{tofLpf[1]:3d} R:{tofLpf[2]:3d} mm | "
                       f"IMU: P:{pitch:+3d}° R:{roll:+3d}° Yaw:{yaw_deg:+6.1f}° | "
-                      f"Grip: {grabDeg:4.1f}° (st:{grabState}) | Color: {c_str}")
+                      f"Grip: {grabDeg:4.1f}° (st:{grabState}) | Colors: S1:{c1_str} S2:{c2_str}")
 
         except KeyboardInterrupt:
             print("\nExiting telemetry receiver.")

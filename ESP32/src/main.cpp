@@ -758,8 +758,10 @@ void updateSensors() {
     // On-demand color sensor read
     if (flag_readColor) {
         flag_readColor = false;
-        uint8_t c = sensors.readColor();
-        Serial.printf("[COLOR] Reading: %u (0=Red, 1=Green, 2=Blue)\n", c);
+        sensors.readColor();
+        Serial.printf("[COLOR] S1 (GPIO 9/11): %u (R:%u G:%u B:%u | dark:%u) | S2 (GPIO 10/3): %u (R:%u G:%u B:%u | dark:%u)\n",
+                      sensors.color.s1.color_id, sensors.color.s1.r, sensors.color.s1.g, sensors.color.s1.b, sensors.color.s1.dark,
+                      sensors.color.s2.color_id, sensors.color.s2.r, sensors.color.s2.g, sensors.color.s2.b, sensors.color.s2.dark);
     }
 }
 
@@ -812,8 +814,10 @@ struct __attribute__((packed)) BinaryTelemetryPacket {
     int16_t  pitch_deg;         // deg (-180..+180)                 -> 2 bytes
     int16_t  roll_deg;          // deg (-180..+180)                 -> 2 bytes
     int16_t  yaw_deg;           // 0.1 deg continuous yaw heading   -> 2 bytes
-    uint8_t  colorId;           // 0=Red, 1=Green, 2=Blue           -> 1 byte
-    uint16_t colorRgb[3];       // R, G, B raw intensities          -> 6 bytes
+    uint8_t  colorId;           // Sensor 1: 0=Red, 1=Green, 2=Blue -> 1 byte
+    uint16_t colorRgb[3];       // Sensor 1: R, G, B intensities    -> 6 bytes
+    uint8_t  color2Id;          // Sensor 2: 0=Red, 1=Green, 2=Blue -> 1 byte
+    uint16_t color2Rgb[3];      // Sensor 2: R, G, B intensities    -> 6 bytes
     uint8_t  ctrlMode;          // ControlMode enum                 -> 1 byte
 };
 
@@ -868,12 +872,17 @@ void updateTelemetry() {
     pkt.roll_deg    = sensors.imu.roll_deg;
     pkt.yaw_deg     = (int16_t)roundf(sensors.imu.yaw_deg * 10.0f);
 
-    pkt.colorId     = sensors.color.color_id;
-    pkt.colorRgb[0] = sensors.color.r;
-    pkt.colorRgb[1] = sensors.color.g;
-    pkt.colorRgb[2] = sensors.color.b;
+    pkt.colorId      = sensors.color.s1.color_id;
+    pkt.colorRgb[0]  = sensors.color.s1.r;
+    pkt.colorRgb[1]  = sensors.color.s1.g;
+    pkt.colorRgb[2]  = sensors.color.s1.b;
 
-    pkt.ctrlMode    = (uint8_t)currentMode;
+    pkt.color2Id     = sensors.color.s2.color_id;
+    pkt.color2Rgb[0] = sensors.color.s2.r;
+    pkt.color2Rgb[1] = sensors.color.s2.g;
+    pkt.color2Rgb[2] = sensors.color.s2.b;
+
+    pkt.ctrlMode     = (uint8_t)currentMode;
 
     // C. Send over UDP (Broadcast or registered unicast IP)
     IPAddress destIp = g_hasSpecificUdpTarget
@@ -1323,10 +1332,24 @@ void setupRestApi() {
         imu["gz"]    = sensors.imu.gz;
 
         JsonObject color = doc["color"].to<JsonObject>();
-        color["id"] = sensors.color.color_id;
-        color["r"]  = sensors.color.r;
-        color["g"]  = sensors.color.g;
-        color["b"]  = sensors.color.b;
+        color["id"] = sensors.color.s1.color_id;
+        color["r"]  = sensors.color.s1.r;
+        color["g"]  = sensors.color.s1.g;
+        color["b"]  = sensors.color.s1.b;
+
+        JsonObject col1 = color["s1"].to<JsonObject>();
+        col1["id"]   = sensors.color.s1.color_id;
+        col1["r"]    = sensors.color.s1.r;
+        col1["g"]    = sensors.color.s1.g;
+        col1["b"]    = sensors.color.s1.b;
+        col1["dark"] = sensors.color.s1.dark;
+
+        JsonObject col2 = color["s2"].to<JsonObject>();
+        col2["id"]   = sensors.color.s2.color_id;
+        col2["r"]    = sensors.color.s2.r;
+        col2["g"]    = sensors.color.s2.g;
+        col2["b"]    = sensors.color.s2.b;
+        col2["dark"] = sensors.color.s2.dark;
 
         JsonObject gripper = doc["gripper"].to<JsonObject>();
         gripper["angle"] = servos.lastDeg(CH_GRAB);

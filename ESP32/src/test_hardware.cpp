@@ -694,7 +694,7 @@ void testColorSensors() {
     Serial.println("  COLOR SENSORS CALIBRATION & TEST (Col1 & Col2)");
     Serial.println("=======================================================");
     Serial.println("Col1: LDR = GPIO 9,  WS2812B = GPIO 11");
-    Serial.println("Col2: LDR = GPIO 10, WS2812B = GPIO 12");
+    Serial.println("Col2: LDR = GPIO 10, WS2812B = GPIO 3");
     Serial.println("Running RGBW Reflection Test (Dark -> Red -> Green -> Blue -> White)...");
 
     // 1. Dark (Ambient)
