@@ -1032,15 +1032,15 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div class="slider-group">
           <div class="slider-item">
             <div class="slider-label"><span>Ground Clearance (mm)</span><span id="val_ground">100.0 mm</span></div>
-            <input type="range" id="p_ground" min="50" max="150" step="1" value="100" oninput="updateCalLabel('ground', this.value, ' mm')">
+            <input type="range" id="p_ground" min="50" max="150" step="1" value="100" oninput="onGaitSliderInput('ground', this.value, ' mm')" onchange="applyGaitCal(false)">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Leg Lift Height (mm)</span><span id="val_lift">30.0 mm</span></div>
-            <input type="range" id="p_lift" min="10" max="60" step="1" value="30" oninput="updateCalLabel('lift', this.value, ' mm')">
+            <input type="range" id="p_lift" min="10" max="60" step="1" value="30" oninput="onGaitSliderInput('lift', this.value, ' mm')" onchange="applyGaitCal(false)">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Stride Length (mm)</span><span id="val_stride">75.0 mm</span></div>
-            <input type="range" id="p_stride" min="30" max="120" step="1" value="75" oninput="updateCalLabel('stride', this.value, ' mm')">
+            <input type="range" id="p_stride" min="30" max="120" step="1" value="75" oninput="onGaitSliderInput('stride', this.value, ' mm')" onchange="applyGaitCal(false)">
           </div>
         </div>
         <button class="primary" style="margin-top: 6px;" onclick="applyGaitCal(true)">💾 SAVE GAIT TO FLASH</button>
@@ -1437,6 +1437,13 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   }
 
   // Calibration Form Input Listeners
+  let _gaitDebounce = null;
+  function onGaitSliderInput(id, val, suffix) {
+    updateCalLabel(id, val, suffix);
+    clearTimeout(_gaitDebounce);
+    _gaitDebounce = setTimeout(() => { applyGaitCal(false); }, 50);
+  }
+
   function updateCalLabel(id, val, suffix) {
     const el = document.getElementById('val_' + id);
     if (el) el.innerText = val + suffix;
@@ -1463,7 +1470,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       stride: parseFloat(document.getElementById('p_stride').value),
       save: save
     };
-    sendApiOrWs('/api/settings/gait', payload, save ? '💾 Gait saved via REST/WS' : 'Gait applied');
+    sendApiOrWs('/api/settings/gait', payload, save ? '💾 Gait saved via REST/WS' : null);
   }
 
   function triggerTurn(t) {
@@ -1974,12 +1981,18 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   // Populate Setting Values from Robot JSON
   function populateSettings(cfg) {
     if (cfg.gait) {
-      document.getElementById('p_ground').value = cfg.gait.ground;
-      updateCalLabel('ground', cfg.gait.ground, ' mm');
-      document.getElementById('p_lift').value = cfg.gait.lift;
-      updateCalLabel('lift', cfg.gait.lift, ' mm');
-      document.getElementById('p_stride').value = cfg.gait.stride;
-      updateCalLabel('stride', cfg.gait.stride, ' mm');
+      if (document.activeElement !== document.getElementById('p_ground')) {
+        document.getElementById('p_ground').value = cfg.gait.ground;
+        updateCalLabel('ground', cfg.gait.ground, ' mm');
+      }
+      if (document.activeElement !== document.getElementById('p_lift')) {
+        document.getElementById('p_lift').value = cfg.gait.lift;
+        updateCalLabel('lift', cfg.gait.lift, ' mm');
+      }
+      if (document.activeElement !== document.getElementById('p_stride')) {
+        document.getElementById('p_stride').value = cfg.gait.stride;
+        updateCalLabel('stride', cfg.gait.stride, ' mm');
+      }
     }
     if (cfg.line) {
       document.getElementById('p_line_kp').value = cfg.line.kp;

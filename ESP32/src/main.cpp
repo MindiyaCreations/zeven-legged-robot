@@ -1925,7 +1925,10 @@ void setup() {
 
   // Stand up sequence
   gaitCtrl.setGroundDistance(groundDistance);
-  for (int h = (int)HIGHT_LOW; h <= (int)groundDistance; h++) {
+  int startH = (int)HIGHT_LOW;
+  int endH = (int)groundDistance;
+  int stepDir = (endH >= startH) ? 1 : -1;
+  for (int h = startH; h != endH + stepDir; h += stepDir) {
     gaitCtrl.bodyHeightNow = (float)h;
     gaitCtrl.standPose(currentTargets);
     servos.write(currentTargets);

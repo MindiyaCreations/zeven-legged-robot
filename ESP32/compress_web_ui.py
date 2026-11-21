@@ -1,7 +1,16 @@
 import gzip
 import re
+import os
 
-with open('ESP32/src/web_ui.h', 'r', encoding='utf-8') as f:
+base_dir = os.path.dirname(os.path.abspath(__file__))
+if os.path.exists(os.path.join(base_dir, 'src', 'web_ui.h')):
+    ui_path = os.path.join(base_dir, 'src', 'web_ui.h')
+    out_path = os.path.join(base_dir, 'src', 'web_ui_gz.h')
+else:
+    ui_path = os.path.join(base_dir, 'ESP32', 'src', 'web_ui.h')
+    out_path = os.path.join(base_dir, 'ESP32', 'src', 'web_ui_gz.h')
+
+with open(ui_path, 'r', encoding='utf-8') as f:
     content = f.read()
 
 prefix = 'R"rawliteral('
@@ -45,7 +54,7 @@ for i in range(0, len(gz_bytes), 16):
 lines.append('};')
 lines.append('')
 
-with open('ESP32/src/web_ui_gz.h', 'w', encoding='utf-8') as f:
+with open(out_path, 'w', encoding='utf-8') as f:
     f.write('\n'.join(lines))
 
 print('web_ui_gz.h generated successfully.')

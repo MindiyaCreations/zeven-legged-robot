@@ -92,19 +92,18 @@ constexpr float MOTOR_ANGLE = 0.0f; // deg, motor centre position down from hori
 
 // ---- Movement range (start values, changeable at runtime, always clamped)
 // ----
-constexpr float STEP_LENGTH_START = 50.0f; // mm, foot travel per step
-constexpr float STEP_LENGTH_MIN = 10.0f;
-constexpr float STEP_LENGTH_MAX = 80.0f;
+constexpr float STEP_LENGTH_START = DEFAULT_STRIDE; // mm, foot travel per step
+constexpr float STEP_LENGTH_MIN = STRIDE_MIN;
+constexpr float STEP_LENGTH_MAX = STRIDE_MAX;
 
-constexpr float STEP_HEIGHT_START = 25.0f; // mm, foot lift height
-constexpr float STEP_HEIGHT_MIN = 10.0f;
-constexpr float STEP_HEIGHT_MAX = 45.0f;
+constexpr float STEP_HEIGHT_START = DEFAULT_LIFT_HEIGHT; // mm, foot lift height
+constexpr float STEP_HEIGHT_MIN = LIFT_HEIGHT_MIN;
+constexpr float STEP_HEIGHT_MAX = LIFT_HEIGHT_MAX;
 
-constexpr float BODY_HEIGHT_START =
-    120.0f; // mm, leg length standing. Lower = more stable
-constexpr float BODY_HEIGHT_MIN = 100.0f;
-constexpr float BODY_HEIGHT_MAX = 140.0f;
-constexpr float BODY_HEIGHT_RATE = 30.0f; // mm per second
+constexpr float BODY_HEIGHT_START = DEFAULT_GROUND_HEIGHT; // mm, leg length standing. Lower = more stable
+constexpr float BODY_HEIGHT_MIN = GROUND_DISTANCE_MIN;     // 50.0 mm
+constexpr float BODY_HEIGHT_MAX = GROUND_DISTANCE_MAX;     // 150.0 mm
+constexpr float BODY_HEIGHT_RATE = 50.0f;                  // mm per second
 
 constexpr float BALANCE_START = 8.0f; // mm, bigger = more weight on front legs
 constexpr float BALANCE_MIN = -10.0f;
