@@ -350,12 +350,7 @@ void motionTask(void* pvParameters) {
             processCommand(cmd);
         }
 
-        // 2. Interactive Serial console input ('w','b','s','a','d', etc.)
-        if (Serial.available()) {
-            gaitCtrl.handleSerial();
-        }
-
-        // 3. Closed-Loop Autonomous Steering (Line & Wall Following)
+        // 2. Closed-Loop Autonomous Steering (Line & Wall Following)
         if (currentMode == ControlMode::LINE_FOLLOW) {
             float err;
             portENTER_CRITICAL(&g_telemMux);

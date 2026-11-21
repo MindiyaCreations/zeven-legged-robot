@@ -62,9 +62,9 @@ constexpr bool INVERT_RIGHT_MOTORS = true; // Right side mirrored
 // =============================================================================
 //  4. 5-Bar Linkage Robot Geometry (mm)
 // =============================================================================
-constexpr float LINK_BASE_BX = 12.2f;   // Motor separation (D at -6.1, A at +6.1)
-constexpr float LINK_L1      = 44.62f;  // Proximal link length (motor -> elbow)
-constexpr float LINK_L2      = 64.00f;  // Distal link length (elbow -> foot)
+constexpr float ARM_UPPER        = 70.0f;  // Proximal link length (motor -> elbow)
+constexpr float ARM_LOWER        = 112.0f; // Distal link length (elbow -> foot)
+constexpr float HALF_MOTOR_DIST  = 12.0f;  // Half motor separation (base = 24mm)
 
 // Motion Slew Rate Limits
 constexpr float    MAX_SERVO_DEG_PER_MS = 0.40f; // 400 deg/s slew rate limit

@@ -27,6 +27,7 @@
 //  JointTargets.angle[0..7] = leg servos, angle[8] = grab servo.
 // =============================================================================
 #include "config.h"
+#include "settings.h"
 #include <Arduino.h>
 #include <cmath>
 #include <string.h>
@@ -94,12 +95,7 @@ constexpr LegDef LEGS[4] = {{true, CH_FL1, CH_FL2, "FL"},
                             {false, CH_RR1, CH_RR2, "RR"}};
 
 constexpr float HIGHT_LOW = 80.0f; // mm, start-up ramp only
-constexpr float MOTOR_ANGLE =
-    0.0f; // deg, motor centre position down from horizontal
-
-constexpr float ARM_UPPER = 70.0f;
-constexpr float ARM_LOWER = 112.0f;
-constexpr float HALF_MOTOR_DIST = 12.0f;
+constexpr float MOTOR_ANGLE = 0.0f; // deg, motor centre position down from horizontal
 
 // ---- Movement range (start values, changeable at runtime, always clamped)
 // ----
@@ -206,33 +202,29 @@ static inline float rampTo_k(float value, float target, float amount) {
 }
 
 // -----------------------------------------------------------------------------
-//  Leg Kinematics (from "Walking Robot Lowrie", GPLv3)
+//  Leg Kinematics (5-Bar Closed Linkage Inverse Kinematics)
 // -----------------------------------------------------------------------------
+constexpr float L1_SQ_MINUS_L2_SQ = ARM_UPPER * ARM_UPPER - ARM_LOWER * ARM_LOWER; // -7644 mm^2
+constexpr float TWO_L1            = 2.0f * ARM_UPPER;                              // 140 mm
+constexpr float RAD_TO_DEG_F      = 180.0f / (float)M_PI;
+
 static inline float calcMotorAngle(float H, float S, uint8_t motorNum) {
   if (motorNum == 1) {
     S = -S; // first motor is mirrored
   }
   S -= HALF_MOTOR_DIST;
+
+  // Single-call exact signed angle from vertical to foot line.
+  // Replaces acos(H/L) clamping, sqrtf(H^2+S^2) for angle C, and conditional sign inversion.
+  float angleC = atan2f(S, H) * RAD_TO_DEG_F;
+
+  // Law of cosines for proximal link elbow angle B
   float L = sqrtf(H * H + S * S);
-  if (L < 1.0f)
-    L = 1.0f;
+  if (L < 1.0f) L = 1.0f;
 
-  float cosC = H / L;
-  if (cosC > 1.0f)
-    cosC = 1.0f;
-  if (cosC < -1.0f)
-    cosC = -1.0f;
-  float angleC = acosf(cosC) * (180.0f / (float)M_PI);
-  if (S < 0.0f)
-    angleC = -angleC;
-
-  float cosB = (L * L + ARM_UPPER * ARM_UPPER - ARM_LOWER * ARM_LOWER) /
-               (2.0f * L * ARM_UPPER);
-  if (cosB > 1.0f)
-    cosB = 1.0f;
-  if (cosB < -1.0f)
-    cosB = -1.0f;
-  float angleB = acosf(cosB) * (180.0f / (float)M_PI);
+  float cosB = (L * L + L1_SQ_MINUS_L2_SQ) / (TWO_L1 * L);
+  cosB = clampf_k(cosB, -1.0f, 1.0f);
+  float angleB = acosf(cosB) * RAD_TO_DEG_F;
 
   return 90.0f - angleB - angleC;
 }
@@ -266,13 +258,11 @@ static inline void footPath(float p, float swing, float S, float lift, float &x,
     // Swing: foot in the air, cubic Hermite curve
     float u = p / s;
     float u2 = u * u;
-    float u3 = u2 * u;
-    float h00 = 2.0f * u3 - 3.0f * u2 + 1.0f;
-    float h10 = u3 - 2.0f * u2 + u;
-    float h01 = -2.0f * u3 + 3.0f * u2;
-    float h11 = u3 - u2;
+    // Horner-optimized Hermite basis combination:
+    float h_diff = u2 * (6.0f - 4.0f * u) - 1.0f;       // h01 - h00
+    float h_sum  = u * (u * (2.0f * u - 3.0f) + 1.0f);  // h10 + h11
     float m = -S * s / (1.0f - s);
-    x = h00 * (-a) + h10 * m + h01 * a + h11 * m;
+    x = a * h_diff + m * h_sum;
     z = lift * 0.5f * (1.0f - cosf(2.0f * (float)M_PI * u));
   } else {
     // Stance: constant speed on the ground
@@ -302,12 +292,12 @@ public:
   bool poseSent = false;
 
   // Movement tuning values
-  float stepLength = STEP_LENGTH_START;
-  float stepHeight = STEP_HEIGHT_START;
-  float bodyHeightNow = BODY_HEIGHT_START;
-  float bodyHeightTarget = BODY_HEIGHT_START;
-  float balanceShift = BALANCE_START;
-  float comShiftAmp = COM_SHIFT_START;
+  float stepLength       = DEFAULT_STRIDE;
+  float stepHeight       = DEFAULT_LIFT_HEIGHT;
+  float bodyHeightNow    = DEFAULT_GROUND_HEIGHT;
+  float bodyHeightTarget = DEFAULT_GROUND_HEIGHT;
+  float balanceShift     = BALANCE_START;
+  float comShiftAmp      = COM_SHIFT_START;
 
   // Ball grab state
   GrabState grabState = GRAB_IDLE;
@@ -326,13 +316,24 @@ public:
   bool anglesInitialized = false;
 
   // Compatibility fields
-  float stride = STEP_LENGTH_START;
+  float stride = DEFAULT_STRIDE;
   float strideTurnMin = 50.0f;
   float strideTurnMax = 150.0f;
-  float groundHeight = BODY_HEIGHT_START;
+  float groundHeight = DEFAULT_GROUND_HEIGHT;
   GaitType gait = GAIT_CREEP;
 
-  GaitController() = default;
+  GaitController() {
+    initFromSettings();
+  }
+
+  void initFromSettings() {
+    stepLength       = g_settings.gait.stride;
+    stepHeight       = g_settings.gait.lift_height;
+    bodyHeightNow    = g_settings.gait.ground_height;
+    bodyHeightTarget = g_settings.gait.ground_height;
+    groundHeight     = bodyHeightTarget;
+    stride           = stepLength;
+  }
 
   // ---- state helpers ----
   bool robotAtRest() const {
@@ -364,12 +365,6 @@ public:
   }
 
   float getStepHeight() const { return stepHeight; }
-
-  void rebuildLeg() {
-    bodyHeightNow = groundHeight;
-    bodyHeightTarget = groundHeight;
-    poseSent = false;
-  }
 
   void standPose(JointTargets &out) {
     for (uint8_t i = 0; i < 4; i++) {
@@ -776,226 +771,8 @@ public:
     poseSent = false;
   }
 
-  void tune(float &val, float delta, float lo, float hi) {
-    val = clampf_k(val + delta, lo, hi);
-    poseSent = false;
-  }
-
-  void tuneGrabAngle(float &val, float delta) {
-    val = clampf_k(val + delta, GRAB_ANGLE_MIN, GRAB_ANGLE_MAX);
-  }
-
   void printStatus() const {
-    Serial.print(GAITS[gaitNow].name);
-    Serial.print(F(" | stride "));
-    Serial.print(strideTarget > 0 ? "forward"
-                                  : (strideTarget < 0 ? "backward" : "none"));
-    Serial.print(F(" | turn "));
-    Serial.print(turnTarget > 0 ? "right" : (turnTarget < 0 ? "left" : "none"));
-    Serial.print(F(" | lift "));
-    Serial.print(liftTarget > 0 ? "on" : "off");
-    Serial.print(F(" | steer "));
-    Serial.print(steer);
-    Serial.print(F(" | cycle "));
-    Serial.print(cycleMs);
-    Serial.println(F(" ms"));
-    Serial.print(F("  step "));
-    Serial.print(stepLength);
-    Serial.print(F(" mm | lift "));
-    Serial.print(stepHeight);
-    Serial.print(F(" mm | body "));
-    Serial.print(bodyHeightTarget);
-    Serial.print(F(" mm | balance "));
-    Serial.print(balanceShift);
-    Serial.print(F(" mm | CoM shift "));
-    Serial.print(comShiftAmp);
-    Serial.println(F(" mm"));
-    Serial.print(F("  grab angle "));
-    Serial.print(grabAngle);
-    Serial.print(F(" deg | release angle "));
-    Serial.print(releaseAngle);
-    Serial.print(F(" deg | home "));
-    Serial.print(GRAB_HOME_ANGLE);
-    Serial.println(F(" deg"));
-  }
-
-  void printHelp() const {
-    Serial.println(F("w/b walk fwd/back, z/x turn left/right on the spot"));
-    Serial.println(F("i idle, s stand, a/d steer, +/- speed"));
-    Serial.println(F("t trot, c creep (press s first)"));
-    Serial.println(F("l/k step length, u/j lift height, h/g body height"));
-    Serial.println(F("e/q weight front/rear, m/n CoM shift (creep), p status"));
-    Serial.println(F("v grab ball, r release ball (press s first)"));
-    Serial.println(F("[ / ] grab angle -/+5, 9 / 0 release angle -/+5"));
-  }
-
-  void handleSerial() {
-    while (Serial.available()) {
-      char ch = Serial.read();
-      const GaitDef &g = GAITS[gaitNow];
-
-      // s during the grab sequence = abort
-      if (grabBusy() && (ch == 's' || ch == 'S')) {
-        abortGrab();
-        continue;
-      }
-
-      // while the grab sequence runs, ignore anything that moves the legs or
-      // the body height
-      if (grabBusy() && strchr("wbzxiaWBZXIAdDhHgG", ch) != NULL) {
-        Serial.println(F("grab sequence running, wait until it is done"));
-        continue;
-      }
-
-      switch (ch) {
-      case 'w':
-      case 'W':
-        walkForward();
-        printStatus();
-        break;
-      case 'b':
-      case 'B':
-        walkBackward();
-        printStatus();
-        break;
-      case 'z':
-      case 'Z':
-        turnLeft();
-        printStatus();
-        break;
-      case 'x':
-      case 'X':
-        turnRight();
-        printStatus();
-        break;
-      case 'i':
-      case 'I':
-        idle();
-        printStatus();
-        break;
-      case 's':
-      case 'S':
-        stop();
-        printStatus();
-        break;
-      case 'a':
-      case 'A':
-        steerTarget = fmaxf(steerTarget - 0.25f, -1.0f);
-        steer = steerTarget;
-        printStatus();
-        break;
-      case 'd':
-      case 'D':
-        steerTarget = fminf(steerTarget + 0.25f, 1.0f);
-        steer = steerTarget;
-        printStatus();
-        break;
-      case '+':
-      case '=':
-        cycleMs = (cycleMs >= g.cycleMin + g.cycleStep) ? cycleMs - g.cycleStep
-                                                        : g.cycleMin;
-        printStatus();
-        break;
-      case '-':
-      case '_':
-        cycleMs = (cycleMs + g.cycleStep <= g.cycleMax) ? cycleMs + g.cycleStep
-                                                        : g.cycleMax;
-        printStatus();
-        break;
-      case 't':
-      case 'T':
-        setGait(GAIT_TROT);
-        printStatus();
-        break;
-      case 'c':
-      case 'C':
-        setGait(GAIT_CREEP);
-        printStatus();
-        break;
-      case 'l':
-      case 'L':
-        tune(stepLength, 5.0f, STEP_LENGTH_MIN, STEP_LENGTH_MAX);
-        printStatus();
-        break;
-      case 'k':
-      case 'K':
-        tune(stepLength, -5.0f, STEP_LENGTH_MIN, STEP_LENGTH_MAX);
-        printStatus();
-        break;
-      case 'u':
-      case 'U':
-        tune(stepHeight, 5.0f, STEP_HEIGHT_MIN, STEP_HEIGHT_MAX);
-        printStatus();
-        break;
-      case 'j':
-      case 'J':
-        tune(stepHeight, -5.0f, STEP_HEIGHT_MIN, STEP_HEIGHT_MAX);
-        printStatus();
-        break;
-      case 'h':
-      case 'H':
-        tune(bodyHeightTarget, 5.0f, BODY_HEIGHT_MIN, BODY_HEIGHT_MAX);
-        printStatus();
-        break;
-      case 'g':
-      case 'G':
-        tune(bodyHeightTarget, -5.0f, BODY_HEIGHT_MIN, BODY_HEIGHT_MAX);
-        printStatus();
-        break;
-      case 'e':
-      case 'E':
-        tune(balanceShift, 2.0f, BALANCE_MIN, BALANCE_MAX);
-        printStatus();
-        break;
-      case 'q':
-      case 'Q':
-        tune(balanceShift, -2.0f, BALANCE_MIN, BALANCE_MAX);
-        printStatus();
-        break;
-      case 'm':
-      case 'M':
-        tune(comShiftAmp, 2.0f, COM_SHIFT_MIN, COM_SHIFT_MAX);
-        printStatus();
-        break;
-      case 'n':
-      case 'N':
-        tune(comShiftAmp, -2.0f, COM_SHIFT_MIN, COM_SHIFT_MAX);
-        printStatus();
-        break;
-      case 'v':
-      case 'V':
-        startGrab();
-        break;
-      case 'r':
-      case 'R':
-        startRelease();
-        break;
-      case '[':
-        tuneGrabAngle(grabAngle, -GRAB_ANGLE_STEP);
-        printStatus();
-        break;
-      case ']':
-        tuneGrabAngle(grabAngle, GRAB_ANGLE_STEP);
-        printStatus();
-        break;
-      case '9':
-        tuneGrabAngle(releaseAngle, -GRAB_ANGLE_STEP);
-        printStatus();
-        break;
-      case '0':
-        tuneGrabAngle(releaseAngle, GRAB_ANGLE_STEP);
-        printStatus();
-        break;
-      case 'p':
-      case 'P':
-        printStatus();
-        break;
-      case '?':
-        printHelp();
-        break;
-      default:
-        break;
-      }
-    }
+    Serial.printf("[GAIT] %s | Stride: %.1f mm | Lift: %.1f mm | Height: %.1f mm | Cycle: %u ms\n",
+                  GAITS[gaitNow].name, stepLength, stepHeight, bodyHeightTarget, cycleMs);
   }
 };
