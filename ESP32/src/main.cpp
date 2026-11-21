@@ -643,25 +643,21 @@ void resetWallFollowState() {
 }
 
 void executeWallFollow(ControlMode mode) {
-    uint16_t dF_raw = sensors.tof.front_raw_mm;
-    uint16_t dF_lpf = sensors.tof.front_lpf_mm;
-    uint16_t dL_raw = sensors.tof.left_raw_mm;
-    uint16_t dL_lpf = sensors.tof.left_lpf_mm;
-    uint16_t dR_raw = sensors.tof.right_raw_mm;
-    uint16_t dR_lpf = sensors.tof.right_lpf_mm;
+    uint16_t dF_raw  = sensors.tof.front_raw_mm;
+    uint16_t dF_lpf  = sensors.tof.front_lpf_mm;
+    uint16_t dL_wall = sensors.tof.left_wall_mm;
+    uint16_t dR_wall = sensors.tof.right_wall_mm;
 
-    const float minWall    = g_settings.wall.min_dist_mm;
-    const float maxWall    = g_settings.wall.max_dist_mm;
     const float targetWall = g_settings.wall.target_dist_mm;
     const float kp         = g_settings.wall.kp;
     const float ki         = g_settings.wall.ki;
     const float kd         = g_settings.wall.kd;
     const float maxSteer   = g_settings.wall.max_steer;
 
-    // Check if left/right sensor reading is within [WALL_FOLLOW_MIN, WALL_FOLLOW_MAX].
-    // If not, disregard the LPF reading because there are sections without the wall.
-    bool leftHasWall  = (dL_raw >= minWall && dL_raw <= maxWall && dL_lpf != 0xFFFF);
-    bool rightHasWall = (dR_raw >= minWall && dR_raw <= maxWall && dR_lpf != 0xFFFF);
+    // Check if left/right wall is present using dedicated wall follow reading
+    // (valid strictly in [WALL_FOLLOW_MIN, WALL_FOLLOW_MAX], else 0xFFFF)
+    bool leftHasWall  = (dL_wall != 0xFFFF);
+    bool rightHasWall = (dR_wall != 0xFFFF);
     bool frontObstacle = (dF_raw >= 10 && dF_raw <= WALL_FRONT_OBSTACLE_MM) ||
                          (dF_lpf >= 10 && dF_lpf <= WALL_FRONT_OBSTACLE_MM);
 
@@ -675,7 +671,7 @@ void executeWallFollow(ControlMode mode) {
         } else if (mode == ControlMode::WALL_FOLLOW_RIGHT || (!leftHasWall && rightHasWall)) {
             steer = -maxSteer; // Steer left away from right obstacle
         } else {
-            steer = (dL_raw > dR_raw) ? -maxSteer : maxSteer;
+            steer = (sensors.tof.left_raw_mm > sensors.tof.right_raw_mm) ? -maxSteer : maxSteer;
         }
         stride = 0.4f;
         s_wallImuLocked = false;
@@ -699,7 +695,7 @@ void executeWallFollow(ControlMode mode) {
         steer  = -WALL_IMU_KP * yawDiff;
         stride = 1.0f;
     } else {
-        // At least one wall is present: track wall with PID and keep IMU reference aligned with corridor
+        // At least one wall is present: track wall with PID using dedicated wall follow reading
         s_wallImuLocked = false;
         s_wallTargetYaw = sensors.getYaw();
 
@@ -707,7 +703,7 @@ void executeWallFollow(ControlMode mode) {
         if (mode == ControlMode::WALL_FOLLOW_LEFT ||
            (mode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && !rightHasWall)) {
             if (leftHasWall) {
-                err = (float)dL_lpf - targetWall;
+                err = (float)dL_wall - targetWall;
                 s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
                 float deriv = (err - s_wallPrevErr) / 0.02f;
                 s_wallPrevErr = err;
@@ -718,7 +714,7 @@ void executeWallFollow(ControlMode mode) {
         } else if (mode == ControlMode::WALL_FOLLOW_RIGHT ||
                   (mode == ControlMode::WALL_FOLLOW_AUTO && rightHasWall && !leftHasWall)) {
             if (rightHasWall) {
-                err = (float)dR_lpf - targetWall;
+                err = (float)dR_wall - targetWall;
                 s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
                 float deriv = (err - s_wallPrevErr) / 0.02f;
                 s_wallPrevErr = err;
@@ -727,8 +723,8 @@ void executeWallFollow(ControlMode mode) {
                 steer = 0.2f;
             }
         } else if (mode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && rightHasWall) {
-            // Corridor centering: err = dL - dR
-            err = (float)dL_lpf - (float)dR_lpf;
+            // Corridor centering: err = dL_wall - dR_wall
+            err = (float)dL_wall - (float)dR_wall;
             s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
             float deriv = (err - s_wallPrevErr) / 0.02f;
             s_wallPrevErr = err;
@@ -1306,12 +1302,14 @@ void setupRestApi() {
         line["on_line"]  = sensors.line.on_line;
 
         JsonObject tof = doc["tof"].to<JsonObject>();
-        tof["front_lpf"] = sensors.tof.front_lpf_mm;
-        tof["front_raw"] = sensors.tof.front_raw_mm;
-        tof["left_lpf"]  = sensors.tof.left_lpf_mm;
-        tof["left_raw"]  = sensors.tof.left_raw_mm;
-        tof["right_lpf"] = sensors.tof.right_lpf_mm;
-        tof["right_raw"] = sensors.tof.right_raw_mm;
+        tof["front_lpf"]  = sensors.tof.front_lpf_mm;
+        tof["front_raw"]  = sensors.tof.front_raw_mm;
+        tof["left_lpf"]   = sensors.tof.left_lpf_mm;
+        tof["left_raw"]   = sensors.tof.left_raw_mm;
+        tof["right_lpf"]  = sensors.tof.right_lpf_mm;
+        tof["right_raw"]  = sensors.tof.right_raw_mm;
+        tof["left_wall"]  = sensors.tof.left_wall_mm;
+        tof["right_wall"] = sensors.tof.right_wall_mm;
 
         JsonObject imu = doc["imu"].to<JsonObject>();
         imu["pitch"] = sensors.imu.pitch_deg;

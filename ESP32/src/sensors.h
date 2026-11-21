@@ -73,10 +73,15 @@ struct ToFSnapshot {
     uint16_t left_mm      = 0xFFFF;
     uint16_t right_mm     = 0xFFFF;
 
-    // 3. Calibrated & Low-Pass Filtered distances (mm)
+    // 3. Calibrated & Low-Pass Filtered distances (mm) - Full Range
     uint16_t front_lpf_mm = 0xFFFF;  // Offset-corrected + LPF filtered
     uint16_t left_lpf_mm  = 0xFFFF;
     uint16_t right_lpf_mm = 0xFFFF;
+
+    // 4. Dedicated Wall-Following Filtered Distances (mm)
+    // Valid strictly within [WALL_FOLLOW_MIN, WALL_FOLLOW_MAX], else 0xFFFF (absent/disregarded)
+    uint16_t left_wall_mm  = 0xFFFF;
+    uint16_t right_wall_mm = 0xFFFF;
 
     bool     front_ok     = false;
     bool     left_ok      = false;
@@ -349,7 +354,8 @@ private:
     CRGB _ledCol2[1];
     Adafruit_VL53L0X _tofSensors[3];
     uint8_t _bmi160_addr = BMI160_ADDR;
-    int32_t _tofLpf[3] = {-1, -1, -1}; // Integer fixed-point LPF state (-1 = uninitialized/reset)
+    int32_t _tofLpf[3]  = {-1, -1, -1}; // Continuous fixed-point LPF state across full range
+    int32_t _wallLpf[3] = {-1, -1, -1}; // Dedicated fixed-point LPF state for wall following
 
     // ── 1. Line Tracker Acquisition & Junction Classification (I2C1) ────────
     // Pure integer processing: binary values, integer offsets, rounded error.
@@ -416,9 +422,10 @@ private:
         }
     }
 
-    // ── 2. ToF Distances Acquisition (I2C0 with NVS Offsets & Integer LPF) ──
+    // ── 2. ToF Distances Acquisition (I2C0 with NVS Offsets & Continuous + Wall LPF) ──
     void updateSingleToF(uint8_t idx, Adafruit_VL53L0X &sensor, bool ok, int16_t offset,
-                         uint16_t &raw_mm, uint16_t &corr_mm, uint16_t &lpf_mm, int32_t alpha_pct) {
+                         uint16_t &raw_mm, uint16_t &corr_mm, uint16_t &lpf_mm, uint16_t &wall_mm,
+                         int32_t alpha_pct) {
         if (!ok || !sensor.isRangeComplete()) return;
 
         uint16_t r = sensor.readRangeResult();
@@ -427,27 +434,41 @@ private:
             int32_t corr = (int32_t)r + offset;
             corr_mm = (corr > 0) ? (uint16_t)corr : 0;
 
-            // For left (idx=1) or right (idx=2) wall sensors:
-            // If the reading is not between WALL_FOLLOW_MIN and WALL_FOLLOW_MAX, disregard the LPF reading
-            // and reset the filter state so old wall history does not contaminate open wall sections.
-            if ((idx == 1 || idx == 2) &&
-                (corr_mm < (uint16_t)g_settings.wall.min_dist_mm || corr_mm > (uint16_t)g_settings.wall.max_dist_mm)) {
-                _tofLpf[idx] = -1; // Reset filter state: disregard LPF reading for absent wall
-                lpf_mm = 0xFFFF;
+            // 1. Keep continuous LPF across entire sensor range (telemetry, dashboard, general ranging)
+            int32_t target = (int32_t)corr_mm;
+            if (_tofLpf[idx] < 0) {
+                _tofLpf[idx] = target; // Instant latch on first valid reading
             } else {
-                int32_t target = (int32_t)corr_mm;
-                if (_tofLpf[idx] < 0) {
-                    _tofLpf[idx] = target; // Instant latch on first valid reading
+                _tofLpf[idx] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[idx] + 50) / 100;
+            }
+            lpf_mm = (uint16_t)_tofLpf[idx];
+
+            // 2. Dedicated Wall Follow reading:
+            // Valid strictly within [WALL_FOLLOW_MIN, WALL_FOLLOW_MAX].
+            // If outside this window, disregard the LPF reading and reset wall filter state.
+            if (idx == 1 || idx == 2) {
+                if (corr_mm >= (uint16_t)g_settings.wall.min_dist_mm &&
+                    corr_mm <= (uint16_t)g_settings.wall.max_dist_mm) {
+                    if (_wallLpf[idx] < 0) {
+                        _wallLpf[idx] = target; // Instant latch when wall appears
+                    } else {
+                        _wallLpf[idx] = (alpha_pct * target + (100 - alpha_pct) * _wallLpf[idx] + 50) / 100;
+                    }
+                    wall_mm = (uint16_t)_wallLpf[idx];
                 } else {
-                    _tofLpf[idx] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[idx] + 50) / 100;
+                    _wallLpf[idx] = -1; // Reset filter state: disregard LPF reading for absent wall
+                    wall_mm = 0xFFFF;
                 }
-                lpf_mm = (uint16_t)_tofLpf[idx];
+            } else {
+                wall_mm = lpf_mm;
             }
         } else {
-            raw_mm  = 0xFFFF;
-            corr_mm = 0xFFFF;
-            lpf_mm  = 0xFFFF;
-            _tofLpf[idx] = -1; // Reset filter state on open space
+            raw_mm   = 0xFFFF;
+            corr_mm  = 0xFFFF;
+            lpf_mm   = 0xFFFF;
+            wall_mm  = 0xFFFF;
+            _tofLpf[idx]  = -1; // Reset filter state on open space
+            _wallLpf[idx] = -1;
         }
     }
 
@@ -455,12 +476,13 @@ private:
         const int32_t alpha_pct = constrain((int32_t)(g_settings.tof.lpf_alpha * 100.0f + 0.5f), 1, 100);
         tof.timestamp_ms = millis();
 
+        uint16_t dummy_wall = 0xFFFF;
         updateSingleToF(0, _tofSensors[0], tof.front_ok, g_settings.tof.front_offset_mm,
-                        tof.front_raw_mm, tof.front_mm, tof.front_lpf_mm, alpha_pct);
+                        tof.front_raw_mm, tof.front_mm, tof.front_lpf_mm, dummy_wall, alpha_pct);
         updateSingleToF(1, _tofSensors[1], tof.left_ok,  g_settings.tof.left_offset_mm,
-                        tof.left_raw_mm,  tof.left_mm,  tof.left_lpf_mm,  alpha_pct);
+                        tof.left_raw_mm,  tof.left_mm,  tof.left_lpf_mm,  tof.left_wall_mm, alpha_pct);
         updateSingleToF(2, _tofSensors[2], tof.right_ok, g_settings.tof.right_offset_mm,
-                        tof.right_raw_mm, tof.right_mm, tof.right_lpf_mm, alpha_pct);
+                        tof.right_raw_mm, tof.right_mm, tof.right_lpf_mm, tof.right_wall_mm, alpha_pct);
     }
 
     // ── 3. IMU Acquisition (I2C0, Pure Integer Math) ────────────────────────

@@ -104,9 +104,9 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 - **Validation Bounds Window ($[\text{WALL\_FOLLOW\_MIN}, \text{WALL\_FOLLOW\_MAX}]$):**
   - Configurable NVS thresholds (`min_dist_mm`, default $40.0\text{ mm}$, and `max_dist_mm`, default $220.0\text{ mm}$).
   - Target wall separation: `target_dist_mm` (default $120.0\text{ mm}$).
-- **LPF Disregard on Wall Gaps:**
-  - If a sensor's distance reading falls outside $[\text{WALL\_FOLLOW\_MIN}, \text{WALL\_FOLLOW\_MAX}]$, the LPF reading is **completely disregarded** and the internal filter state is reset (`_tofLpf[idx] = -1`), preventing lingering filter values from steering the robot into openings.
-  - When a wall returns within range, the filter instantly latches the new wall distance on the very first sample without lag.
+- **Dual Low-Pass Filter Architecture:**
+  - **Full-Range Continuous LPF (`lpf_mm`):** Maintained smoothly across the entire physical range of the VL53L0X ($10\text{ mm} \le r < 8190\text{ mm}$) for telemetry logging, UDP/WebSocket streaming, and UI dashboard visualization.
+  - **Dedicated Windowed Wall-Follow Reading (`left_wall_mm`, `right_wall_mm`):** Evaluated strictly within $[\text{WALL\_FOLLOW\_MIN}, \text{WALL\_FOLLOW\_MAX}]$. If the reading exceeds this window (such as when passing wall gaps, intersections, or open spaces), the wall reading is **completely disregarded** (`0xFFFF`) and its dedicated filter state is reset (`_wallLpf[idx] = -1`). This guarantees old wall history never lingers to pull the robot into open spaces. The instant a valid wall reappears, it latches immediately without lag.
 - **IMU Heading Hold When Both Walls Are Absent:**
   - When both left and right walls are absent (`!leftHasWall && !rightHasWall`), the robot transitions into IMU heading hold mode, locking the corridor reference yaw ($\psi_{\text{ref}}$).
   - Maintains full forward stride while correcting steering via Kalman-filtered IMU yaw:
