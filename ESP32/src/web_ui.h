@@ -913,12 +913,12 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         </div>
 
         <!-- Line Run Switch -->
-        <div class="switch-container">
+        <div class="switch-container" style="cursor: pointer;" onclick="clickLineSwitchContainer(event)">
           <div class="switch-label-group">
             <span class="switch-title">Line Follow Run Switch</span>
             <span class="switch-state-text" id="lineSwitchLabel">SWITCH: OFF (STANDBY)</span>
           </div>
-          <label class="toggle-switch">
+          <label class="toggle-switch" onclick="event.stopPropagation()">
             <input type="checkbox" id="lineRunSwitch" onchange="toggleLineFollow(this.checked)">
             <span class="toggle-slider"></span>
           </label>
@@ -958,12 +958,12 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         </div>
 
         <!-- Wall Run Switch -->
-        <div class="switch-container">
+        <div class="switch-container" style="cursor: pointer;" onclick="clickWallSwitchContainer(event)">
           <div class="switch-label-group">
             <span class="switch-title">Wall Follow Run Switch</span>
             <span class="switch-state-text" id="wallSwitchLabel">SWITCH: OFF (STANDBY)</span>
           </div>
-          <label class="toggle-switch">
+          <label class="toggle-switch" onclick="event.stopPropagation()">
             <input type="checkbox" id="wallRunSwitch" onchange="toggleWallFollow(this.checked)">
             <span class="toggle-slider"></span>
           </label>
@@ -1594,10 +1594,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     selectedLineMode = mode;
     document.getElementById('btnLineSmooth')?.classList.toggle('selected', mode === 'follow_line');
     document.getElementById('btnLine90')?.classList.toggle('selected', mode === 'follow_line_90');
+    // Selecting line sub-mode immediately engages line following and begins motion
     const switchEl = document.getElementById('lineRunSwitch');
-    if (switchEl && switchEl.checked) {
-      setMode(selectedLineMode);
-    }
+    if (switchEl) switchEl.checked = true;
+    setMode(selectedLineMode);
   }
 
   function selectWallSubMode(mode) {
@@ -1605,10 +1605,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     document.getElementById('btnWallAuto')?.classList.toggle('selected', mode === 'follow_wall_auto');
     document.getElementById('btnWallLeft')?.classList.toggle('selected', mode === 'follow_wall_left');
     document.getElementById('btnWallRight')?.classList.toggle('selected', mode === 'follow_wall_right');
+    // Selecting wall sub-mode immediately engages wall following and begins motion
     const switchEl = document.getElementById('wallRunSwitch');
-    if (switchEl && switchEl.checked) {
-      setMode(selectedWallMode);
-    }
+    if (switchEl) switchEl.checked = true;
+    setMode(selectedWallMode);
   }
 
   function toggleLineFollow(enabled) {
@@ -1619,10 +1619,15 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
   }
 
-  function startLineFollowBtn() {
+  function clickLineSwitchContainer(e) {
     const sw = document.getElementById('lineRunSwitch');
-    if (sw) sw.checked = true;
-    toggleLineFollow(true);
+    if (!sw) return;
+    sw.checked = !sw.checked;
+    toggleLineFollow(sw.checked);
+  }
+
+  function startLineFollowBtn() {
+    selectLineSubMode(selectedLineMode);
   }
 
   function toggleWallFollow(enabled) {
@@ -1633,10 +1638,15 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
   }
 
-  function startWallFollowBtn() {
+  function clickWallSwitchContainer(e) {
     const sw = document.getElementById('wallRunSwitch');
-    if (sw) sw.checked = true;
-    toggleWallFollow(true);
+    if (!sw) return;
+    sw.checked = !sw.checked;
+    toggleWallFollow(sw.checked);
+  }
+
+  function startWallFollowBtn() {
+    selectWallSubMode(selectedWallMode);
   }
 
   function syncAutonomousSwitches(mode) {
@@ -1650,6 +1660,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     const boxWall = document.getElementById('boxWallFollow');
 
     if (mode === 'follow_line' || mode === 'follow_line_90') {
+      selectedLineMode = mode;
+      document.getElementById('btnLineSmooth')?.classList.toggle('selected', mode === 'follow_line');
+      document.getElementById('btnLine90')?.classList.toggle('selected', mode === 'follow_line_90');
       if (lineSw) lineSw.checked = true;
       if (wallSw) wallSw.checked = false;
       if (lineBadge) {
@@ -1668,6 +1681,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if (wallLbl) wallLbl.innerText = 'SWITCH: OFF (STANDBY)';
       if (boxWall) boxWall.classList.remove('active-mode');
     } else if (mode.startsWith('follow_wall')) {
+      selectedWallMode = mode;
+      document.getElementById('btnWallAuto')?.classList.toggle('selected', mode === 'follow_wall_auto');
+      document.getElementById('btnWallLeft')?.classList.toggle('selected', mode === 'follow_wall_left');
+      document.getElementById('btnWallRight')?.classList.toggle('selected', mode === 'follow_wall_right');
       if (wallSw) wallSw.checked = true;
       if (lineSw) lineSw.checked = false;
       if (wallBadge) {

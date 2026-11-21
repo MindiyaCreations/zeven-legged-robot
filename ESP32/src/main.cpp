@@ -465,22 +465,19 @@ void processCommand(const RobotCommand &cmd) {
                 currentMode = ControlMode::WALL_FOLLOW_AUTO;
                 resetWallFollowState();
                 gaitCtrl.setGait(GAIT_TROT);
-                gaitCtrl.cycleMs = 400;
-                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
+                gaitCtrl.stepLength = g_settings.gait.stride;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_left") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_LEFT;
                 resetWallFollowState();
                 gaitCtrl.setGait(GAIT_TROT);
-                gaitCtrl.cycleMs = 400;
-                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
+                gaitCtrl.stepLength = g_settings.gait.stride;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_right") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_RIGHT;
                 resetWallFollowState();
                 gaitCtrl.setGait(GAIT_TROT);
-                gaitCtrl.cycleMs = 400;
-                gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
+                gaitCtrl.stepLength = g_settings.gait.stride;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "trot") == 0) {
                 gaitCtrl.setGait(GAIT_TROT);
