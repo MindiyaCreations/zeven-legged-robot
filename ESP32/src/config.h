@@ -124,9 +124,9 @@ constexpr uint8_t BUZZER_PIN      = 38;
 //  7. Default Parameters (Fallback when NVS / Flash is uninitialized)
 // =============================================================================
 // ── Gait Profile (mm) ────────────────────────────────────────────────────────
-constexpr float DEFAULT_GROUND_HEIGHT = 130.0f; // Standing body height (Cy)
+constexpr float DEFAULT_GROUND_HEIGHT = 100.0f; // Standing body height (Cy)
 constexpr float DEFAULT_LIFT_HEIGHT   = 30.0f;  // Swing foot peak clearance
-constexpr float DEFAULT_STRIDE        = 100.0f;  // Forward step length
+constexpr float DEFAULT_STRIDE        = 75.0f;  // Forward step length
 
 // ── Line Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_LINE_KP       = 0.0256f;

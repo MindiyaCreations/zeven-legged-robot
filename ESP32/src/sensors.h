@@ -246,7 +246,7 @@ public:
      * Zero-rate gyro bias and stationary attitude calibration.
      * Call when robot is stationary (e.g. standing stable).
      */
-    bool calibrateIMU(uint16_t samples = 100) {
+    bool calibrateIMU(uint16_t samples = 500) {
         if (!imu.ok) {
             if (!initIMU()) return false;
         }
