@@ -687,11 +687,18 @@ static bool s_wallImuLocked = false;
 static float s_wallPrevErr = 0.0f;
 static float s_wallIntegral = 0.0f;
 
+// Active wall following telemetry state
+// wallSource: 0=NONE, 1=LEFT_TOF, 2=RIGHT_TOF, 3=DUAL_TOF, 4=IMU_HOLD
+uint8_t g_wallSource = 0;
+int16_t g_wallErr = 0; // 0.1 mm precision for ToF (1,2,3), 0.1 deg precision for IMU (4)
+
 void resetWallFollowState() {
   s_wallTargetYaw = sensors.getYaw();
   s_wallImuLocked = false;
   s_wallPrevErr = 0.0f;
   s_wallIntegral = 0.0f;
+  g_wallSource = 0;
+  g_wallErr = 0;
 }
 
 void executeWallFollow(ControlMode mode) {
@@ -737,6 +744,9 @@ void executeWallFollow(ControlMode mode) {
     // Proportional heading hold correction
     steer = -WALL_IMU_KP * yawDiff;
     stride = 1.0f;
+
+    g_wallSource = 4; // IMU_HOLD
+    g_wallErr = (int16_t)roundf(yawDiff * 10.0f); // 0.1 deg
   } else {
     // At least one wall is present: track wall with PID using dedicated wall
     // follow reading
@@ -753,8 +763,12 @@ void executeWallFollow(ControlMode mode) {
         float deriv = (err - s_wallPrevErr) / 0.02f;
         s_wallPrevErr = err;
         steer = -(err * kp + s_wallIntegral * ki + deriv * kd);
+        g_wallSource = 1; // LEFT_TOF
+        g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
       } else {
         steer = -0.2f;
+        g_wallSource = 1; // LEFT_TOF seeking
+        g_wallErr = 0;
       }
     } else if (mode == ControlMode::WALL_FOLLOW_RIGHT ||
                (mode == ControlMode::WALL_FOLLOW_AUTO && rightHasWall &&
@@ -765,8 +779,12 @@ void executeWallFollow(ControlMode mode) {
         float deriv = (err - s_wallPrevErr) / 0.02f;
         s_wallPrevErr = err;
         steer = (err * kp + s_wallIntegral * ki + deriv * kd);
+        g_wallSource = 2; // RIGHT_TOF
+        g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
       } else {
         steer = 0.2f;
+        g_wallSource = 2; // RIGHT_TOF seeking
+        g_wallErr = 0;
       }
     } else if (mode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall &&
                rightHasWall) {
@@ -776,6 +794,8 @@ void executeWallFollow(ControlMode mode) {
       float deriv = (err - s_wallPrevErr) / 0.02f;
       s_wallPrevErr = err;
       steer = -(err * (kp * 0.75f) + s_wallIntegral * ki + deriv * kd);
+      g_wallSource = 3; // DUAL_TOF
+      g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
     }
     stride = 1.0f;
   }
@@ -870,6 +890,8 @@ struct __attribute__((packed)) BinaryTelemetryPacket {
   uint8_t color2Id;      // Sensor 2: 0=Red, 1=Green, 2=Blue -> 1 byte
   uint16_t color2Rgb[3]; // Sensor 2: R, G, B intensities    -> 6 bytes
   uint8_t ctrlMode;      // ControlMode enum                 -> 1 byte
+  uint8_t wallSource;    // 0=NONE, 1=LEFT_TOF, 2=RIGHT_TOF, 3=DUAL_TOF, 4=IMU_HOLD -> 1 byte
+  int16_t wallErr;       // 0.1 mm precision (ToF) or 0.1 deg (IMU) -> 2 bytes
 };
 
 // 4. 10 Hz Telemetry Broadcast (Raw Binary UDP Port 8888 & WebSocket /ws)
@@ -935,6 +957,12 @@ void updateTelemetry() {
   pkt.color2Rgb[2] = sensors.color.s2.b;
 
   pkt.ctrlMode = (uint8_t)currentMode;
+  pkt.wallSource = (currentMode == ControlMode::WALL_FOLLOW_AUTO ||
+                    currentMode == ControlMode::WALL_FOLLOW_LEFT ||
+                    currentMode == ControlMode::WALL_FOLLOW_RIGHT)
+                       ? g_wallSource
+                       : 0;
+  pkt.wallErr = (pkt.wallSource != 0) ? g_wallErr : 0;
 
   // C. Send over UDP (Broadcast or registered unicast IP)
   IPAddress destIp =

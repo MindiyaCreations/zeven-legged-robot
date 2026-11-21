@@ -733,23 +733,31 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <span id="wallZoneStatus" class="hex-pill" style="color: var(--accent-green);">OPEN CORRIDOR (>16cm)</span>
       </div>
 
+      <!-- Live Wall Follow Active Sensor & Error Indicator Banner -->
+      <div id="wallFollowLiveBanner" style="display: none; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span>🎯 ACTIVE SENSOR: <b id="wfActiveSensor" style="color: #38bdf8;">LEFT TOF</b></span>
+          <span>ERROR: <b id="wfActiveError" style="color: #fbbf24;">0.0 mm</b></span>
+        </div>
+      </div>
+
       <div class="tof-grid">
         <!-- FRONT -->
-        <div class="metric-box">
+        <div class="metric-box" id="boxTof0">
           <div class="metric-lbl">FRONT SENSOR</div>
           <div class="metric-val" id="tof0">200 mm</div>
           <div class="metric-sub" id="tof0Raw">Raw: 200 mm</div>
           <div class="meter-bar"><div id="tof0Bar" class="meter-bar-fill" style="width: 50%;"></div></div>
         </div>
         <!-- LEFT -->
-        <div class="metric-box">
+        <div class="metric-box" id="boxTof1">
           <div class="metric-lbl">LEFT WALL</div>
           <div class="metric-val" id="tof1">350 mm</div>
           <div class="metric-sub" id="tof1Raw">Raw: 350 mm</div>
           <div class="meter-bar"><div id="tof1Bar" class="meter-bar-fill" style="width: 80%;"></div></div>
         </div>
         <!-- RIGHT -->
-        <div class="metric-box">
+        <div class="metric-box" id="boxTof2">
           <div class="metric-lbl">RIGHT WALL</div>
           <div class="metric-val" id="tof2">340 mm</div>
           <div class="metric-sub" id="tof2Raw">Raw: 340 mm</div>
@@ -1894,22 +1902,81 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       }
 
       const wallBadge = document.getElementById('wallZoneStatus');
-      if (wallBadge) {
-        if (frontBlocked) {
-          wallBadge.innerText = `FRONT BLOCKED (${dF}mm)`;
-          wallBadge.style.color = '#f87171';
-        } else if (!leftOpen && !rightOpen) {
-          wallBadge.innerText = 'CORRIDOR (BOTH WALLS)';
-          wallBadge.style.color = '#fbbf24';
-        } else if (!leftOpen) {
-          wallBadge.innerText = 'LEFT WALL DETECTED';
-          wallBadge.style.color = '#38bdf8';
-        } else if (!rightOpen) {
-          wallBadge.innerText = 'RIGHT WALL DETECTED';
-          wallBadge.style.color = '#38bdf8';
-        } else {
-          wallBadge.innerText = 'OPEN CORRIDOR (>16cm)';
-          wallBadge.style.color = '#34d399';
+      const liveBanner = document.getElementById('wallFollowLiveBanner');
+      const activeSensorEl = document.getElementById('wfActiveSensor');
+      const activeErrEl = document.getElementById('wfActiveError');
+      const boxTof0 = document.getElementById('boxTof0');
+      const boxTof1 = document.getElementById('boxTof1');
+      const boxTof2 = document.getElementById('boxTof2');
+
+      // Reset ToF card borders
+      if (boxTof0) boxTof0.style.borderColor = '';
+      if (boxTof1) boxTof1.style.borderColor = '';
+      if (boxTof2) boxTof2.style.borderColor = '';
+
+      if (d.wall && d.wall.source > 0) {
+        // Wall follow is active!
+        if (liveBanner) liveBanner.style.display = 'block';
+
+        let sName = '';
+        let sColor = '#38bdf8';
+        let errStr = '';
+
+        if (d.wall.source === 1) { // LEFT_TOF
+          sName = 'LEFT TOF SENSOR';
+          sColor = '#38bdf8';
+          errStr = `${d.wall.err >= 0 ? '+' : ''}${d.wall.err.toFixed(1)} mm`;
+          if (boxTof1) boxTof1.style.borderColor = '#38bdf8';
+        } else if (d.wall.source === 2) { // RIGHT_TOF
+          sName = 'RIGHT TOF SENSOR';
+          sColor = '#38bdf8';
+          errStr = `${d.wall.err >= 0 ? '+' : ''}${d.wall.err.toFixed(1)} mm`;
+          if (boxTof2) boxTof2.style.borderColor = '#38bdf8';
+        } else if (d.wall.source === 3) { // DUAL_TOF
+          sName = 'DUAL TOF (CORRIDOR)';
+          sColor = '#a855f7';
+          errStr = `${d.wall.err >= 0 ? '+' : ''}${d.wall.err.toFixed(1)} mm`;
+          if (boxTof1) boxTof1.style.borderColor = '#a855f7';
+          if (boxTof2) boxTof2.style.borderColor = '#a855f7';
+        } else if (d.wall.source === 4) { // IMU_HOLD
+          sName = 'IMU HEADING HOLD';
+          sColor = '#fbbf24';
+          errStr = `${d.wall.err >= 0 ? '+' : ''}${d.wall.err.toFixed(1)}° (Yaw Err)`;
+        }
+
+        if (activeSensorEl) {
+          activeSensorEl.innerText = sName;
+          activeSensorEl.style.color = sColor;
+        }
+        if (activeErrEl) {
+          activeErrEl.innerText = errStr;
+          activeErrEl.style.color = (Math.abs(d.wall.err) > 30 ? '#f87171' : (Math.abs(d.wall.err) > 10 ? '#fbbf24' : '#34d399'));
+        }
+
+        if (wallBadge) {
+          wallBadge.innerText = `WALL RUNNING: ${sName}`;
+          wallBadge.style.color = sColor;
+        }
+      } else {
+        if (liveBanner) liveBanner.style.display = 'none';
+
+        if (wallBadge) {
+          if (frontBlocked) {
+            wallBadge.innerText = `FRONT BLOCKED (${dF}mm)`;
+            wallBadge.style.color = '#f87171';
+          } else if (!leftOpen && !rightOpen) {
+            wallBadge.innerText = 'CORRIDOR (BOTH WALLS)';
+            wallBadge.style.color = '#fbbf24';
+          } else if (!leftOpen) {
+            wallBadge.innerText = 'LEFT WALL DETECTED';
+            wallBadge.style.color = '#38bdf8';
+          } else if (!rightOpen) {
+            wallBadge.innerText = 'RIGHT WALL DETECTED';
+            wallBadge.style.color = '#38bdf8';
+          } else {
+            wallBadge.innerText = 'OPEN CORRIDOR (>16cm)';
+            wallBadge.style.color = '#34d399';
+          }
         }
       }
     }
@@ -2119,6 +2186,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             const yaw   = dv.getInt16(53, true) / 10.0;
             const colorId = dv.getUint8(55);
             const color2Id = dv.byteLength >= 70 ? dv.getUint8(62) : 0;
+            const ctrlMode = dv.byteLength >= 70 ? dv.getUint8(69) : 0;
+            const wallSource = dv.byteLength >= 73 ? dv.getUint8(70) : 0;
+            const wallErr = dv.byteLength >= 73 ? dv.getInt16(71, true) / 10.0 : 0.0;
 
             const irVals = [];
             for (let i = 0; i < 8; i++) irVals.push((irMask >> (7 - i)) & 1);
@@ -2135,7 +2205,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
                 { mm: tofLpf[2], raw: tofRaw[2] }
               ],
               imu: { ax: ax, ay: ay, az: az, gx: gx, gy: gy, gz: gz, pitch: pitch, roll: roll, yaw: yaw },
-              color: { id: colorId, s1: colorId, s2: color2Id }
+              color: { id: colorId, s1: colorId, s2: color2Id },
+              ctrlMode: ctrlMode,
+              wall: { source: wallSource, err: wallErr }
             });
           }
         } else if (typeof evt.data === 'string') {
@@ -2183,7 +2255,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           pitch: Math.sin(_demoPhase) * 3.5,
           roll: Math.cos(_demoPhase) * 2.0
         },
-        color: { id: 1, s1: 1, s2: 0 }
+        color: { id: 1, s1: 1, s2: 0 },
+        ctrlMode: 4,
+        wall: { source: 1, err: 4.5 }
       });
     }, 100);
   }
