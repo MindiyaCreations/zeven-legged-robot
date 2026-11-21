@@ -425,13 +425,22 @@ private:
             int32_t corr = (int32_t)r + offset;
             corr_mm = (corr > 0) ? (uint16_t)corr : 0;
 
-            int32_t target = (int32_t)corr_mm;
-            if (_tofLpf[idx] < 0) {
-                _tofLpf[idx] = target; // Instant latch on first valid reading
+            // For left (idx=1) or right (idx=2) wall sensors:
+            // If the reading is not between WALL_FOLLOW_MIN and WALL_FOLLOW_MAX, disregard the LPF reading
+            // and reset the filter state so old wall history does not contaminate open wall sections.
+            if ((idx == 1 || idx == 2) &&
+                (corr_mm < (uint16_t)g_settings.wall.min_dist_mm || corr_mm > (uint16_t)g_settings.wall.max_dist_mm)) {
+                _tofLpf[idx] = -1; // Reset filter state: disregard LPF reading for absent wall
+                lpf_mm = 0xFFFF;
             } else {
-                _tofLpf[idx] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[idx] + 50) / 100;
+                int32_t target = (int32_t)corr_mm;
+                if (_tofLpf[idx] < 0) {
+                    _tofLpf[idx] = target; // Instant latch on first valid reading
+                } else {
+                    _tofLpf[idx] = (alpha_pct * target + (100 - alpha_pct) * _tofLpf[idx] + 50) / 100;
+                }
+                lpf_mm = (uint16_t)_tofLpf[idx];
             }
-            lpf_mm = (uint16_t)_tofLpf[idx];
         } else {
             raw_mm  = 0xFFFF;
             corr_mm = 0xFFFF;

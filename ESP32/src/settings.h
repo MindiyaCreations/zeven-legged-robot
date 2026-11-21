@@ -39,6 +39,9 @@ struct WallSettings {
     float kd;
     float max_steer;
     float speed;
+    float target_dist_mm; // Desired distance from wall (mm)
+    float min_dist_mm;    // WALL_FOLLOW_MIN (mm)
+    float max_dist_mm;    // WALL_FOLLOW_MAX (mm)
 };
 
 // ── ToF Calibration Offsets & LPF Alpha ──────────────────────────────────────
@@ -144,26 +147,33 @@ public:
     void loadWall() {
         Preferences prefs;
         prefs.begin("wall_cfg", true);
-        wall.kp        = validateFloat(prefs.getFloat("kp",    DEFAULT_WALL_KP),    0.0f, 1.0f, DEFAULT_WALL_KP);
-        wall.ki        = validateFloat(prefs.getFloat("ki",    DEFAULT_WALL_KI),    0.0f, 1.0f, DEFAULT_WALL_KI);
-        wall.kd        = validateFloat(prefs.getFloat("kd",    DEFAULT_WALL_KD),    0.0f, 1.0f, DEFAULT_WALL_KD);
-        wall.max_steer = validateFloat(prefs.getFloat("steer", DEFAULT_WALL_STEER), 0.1f, 1.0f, DEFAULT_WALL_STEER);
-        wall.speed     = validateFloat(prefs.getFloat("speed", DEFAULT_WALL_SPEED), 0.05f, 1.0f, DEFAULT_WALL_SPEED);
+        wall.kp             = validateFloat(prefs.getFloat("kp",       DEFAULT_WALL_KP),         0.0f, 1.0f, DEFAULT_WALL_KP);
+        wall.ki             = validateFloat(prefs.getFloat("ki",       DEFAULT_WALL_KI),         0.0f, 1.0f, DEFAULT_WALL_KI);
+        wall.kd             = validateFloat(prefs.getFloat("kd",       DEFAULT_WALL_KD),         0.0f, 1.0f, DEFAULT_WALL_KD);
+        wall.max_steer      = validateFloat(prefs.getFloat("steer",    DEFAULT_WALL_STEER),      0.1f, 1.0f, DEFAULT_WALL_STEER);
+        wall.speed          = validateFloat(prefs.getFloat("speed",    DEFAULT_WALL_SPEED),      0.05f, 1.0f, DEFAULT_WALL_SPEED);
+        wall.target_dist_mm = validateFloat(prefs.getFloat("target",   DEFAULT_WALL_TARGET_MM),  30.0f, 300.0f, DEFAULT_WALL_TARGET_MM);
+        wall.min_dist_mm    = validateFloat(prefs.getFloat("min_dist", DEFAULT_WALL_FOLLOW_MIN), 10.0f, 300.0f, DEFAULT_WALL_FOLLOW_MIN);
+        wall.max_dist_mm    = validateFloat(prefs.getFloat("max_dist", DEFAULT_WALL_FOLLOW_MAX), 30.0f, 600.0f, DEFAULT_WALL_FOLLOW_MAX);
         prefs.end();
-        Serial.printf("[SETTINGS] Wall PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f\n",
-                      wall.kp, wall.ki, wall.kd, wall.max_steer, wall.speed);
+        Serial.printf("[SETTINGS] Wall PID: Kp=%.4f, Ki=%.4f, Kd=%.4f, Steer=%.2f, Speed=%.2f, Target=%.1f mm, Bounds=[%.1f, %.1f] mm\n",
+                      wall.kp, wall.ki, wall.kd, wall.max_steer, wall.speed,
+                      wall.target_dist_mm, wall.min_dist_mm, wall.max_dist_mm);
     }
 
     void saveWall() {
         Preferences prefs;
         prefs.begin("wall_cfg", false);
-        prefs.putFloat("kp",    wall.kp);
-        prefs.putFloat("ki",    wall.ki);
-        prefs.putFloat("kd",    wall.kd);
-        prefs.putFloat("steer", wall.max_steer);
-        prefs.putFloat("speed", wall.speed);
+        prefs.putFloat("kp",       wall.kp);
+        prefs.putFloat("ki",       wall.ki);
+        prefs.putFloat("kd",       wall.kd);
+        prefs.putFloat("steer",    wall.max_steer);
+        prefs.putFloat("speed",    wall.speed);
+        prefs.putFloat("target",   wall.target_dist_mm);
+        prefs.putFloat("min_dist", wall.min_dist_mm);
+        prefs.putFloat("max_dist", wall.max_dist_mm);
         prefs.end();
-        Serial.println("[SETTINGS] Wall PID saved to NVS.");
+        Serial.println("[SETTINGS] Wall PID & Distance Bounds saved to NVS.");
     }
 
     // -------------------------------------------------------------------------
@@ -261,11 +271,14 @@ public:
         line.speed               = DEFAULT_LINE_SPEED;
         line.junction_forward_mm = DEFAULT_JUNCTION_FORWARD_MM;
 
-        wall.kp            = DEFAULT_WALL_KP;
-        wall.ki            = DEFAULT_WALL_KI;
-        wall.kd            = DEFAULT_WALL_KD;
-        wall.max_steer     = DEFAULT_WALL_STEER;
-        wall.speed         = DEFAULT_WALL_SPEED;
+        wall.kp             = DEFAULT_WALL_KP;
+        wall.ki             = DEFAULT_WALL_KI;
+        wall.kd             = DEFAULT_WALL_KD;
+        wall.max_steer      = DEFAULT_WALL_STEER;
+        wall.speed          = DEFAULT_WALL_SPEED;
+        wall.target_dist_mm = DEFAULT_WALL_TARGET_MM;
+        wall.min_dist_mm    = DEFAULT_WALL_FOLLOW_MIN;
+        wall.max_dist_mm    = DEFAULT_WALL_FOLLOW_MAX;
 
         tof.front_offset_mm = 0;
         tof.left_offset_mm  = 0;

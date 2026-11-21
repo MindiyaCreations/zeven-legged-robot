@@ -128,6 +128,9 @@ volatile bool flag_readColor = false;
 JointTargets currentTargets;
 LegInfo      currentLegInfo[4];
 
+// Forward Declarations
+void resetWallFollowState();
+
 // -----------------------------------------------------------------------------
 //  Settings Sync Helper
 // -----------------------------------------------------------------------------
@@ -165,11 +168,14 @@ String serializeSettingsJson() {
     line["junction_forward_mm"] = g_settings.line.junction_forward_mm;
 
     JsonObject wall = doc["wall"].to<JsonObject>();
-    wall["kp"]        = g_settings.wall.kp;
-    wall["ki"]        = g_settings.wall.ki;
-    wall["kd"]        = g_settings.wall.kd;
-    wall["max_steer"] = g_settings.wall.max_steer;
-    wall["speed"]     = g_settings.wall.speed;
+    wall["kp"]          = g_settings.wall.kp;
+    wall["ki"]          = g_settings.wall.ki;
+    wall["kd"]          = g_settings.wall.kd;
+    wall["max_steer"]   = g_settings.wall.max_steer;
+    wall["speed"]       = g_settings.wall.speed;
+    wall["target_dist"] = g_settings.wall.target_dist_mm;
+    wall["min_dist"]    = g_settings.wall.min_dist_mm;
+    wall["max_dist"]    = g_settings.wall.max_dist_mm;
 
     JsonObject tof = doc["tof"].to<JsonObject>();
     tof["front_offset"] = g_settings.tof.front_offset_mm;
@@ -466,18 +472,21 @@ void processCommand(const RobotCommand &cmd) {
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_auto") == 0 || strcmp(cmd.text, "follow_wall") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_AUTO;
+                resetWallFollowState();
                 gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.cycleMs = 400;
                 gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_left") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_LEFT;
+                resetWallFollowState();
                 gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.cycleMs = 400;
                 gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
                 gaitCtrl.walkForward();
             } else if (strcmp(cmd.text, "follow_wall_right") == 0) {
                 currentMode = ControlMode::WALL_FOLLOW_RIGHT;
+                resetWallFollowState();
                 gaitCtrl.setGait(GAIT_TROT);
                 gaitCtrl.cycleMs = 400;
                 gaitCtrl.stepLength = STEP_LENGTH_START * 1.2f;
@@ -638,6 +647,124 @@ void executeLineFollow(bool handle90Turns) {
 }
 
 // -----------------------------------------------------------------------------
+//  Wall Following Controller with Gap Rejection & IMU Heading Hold
+// -----------------------------------------------------------------------------
+static float s_wallTargetYaw = 0.0f;
+static bool  s_wallImuLocked = false;
+static float s_wallPrevErr   = 0.0f;
+static float s_wallIntegral  = 0.0f;
+
+void resetWallFollowState() {
+    s_wallTargetYaw = sensors.getYaw();
+    s_wallImuLocked = false;
+    s_wallPrevErr   = 0.0f;
+    s_wallIntegral  = 0.0f;
+}
+
+void executeWallFollow(ControlMode mode) {
+    portENTER_CRITICAL(&g_telemMux);
+    uint16_t dF_raw = g_telemMailbox.snapshot.tof.front_raw_mm;
+    uint16_t dF_lpf = g_telemMailbox.snapshot.tof.front_lpf_mm;
+    uint16_t dL_raw = g_telemMailbox.snapshot.tof.left_raw_mm;
+    uint16_t dL_lpf = g_telemMailbox.snapshot.tof.left_lpf_mm;
+    uint16_t dR_raw = g_telemMailbox.snapshot.tof.right_raw_mm;
+    uint16_t dR_lpf = g_telemMailbox.snapshot.tof.right_lpf_mm;
+    portEXIT_CRITICAL(&g_telemMux);
+
+    const float minWall    = g_settings.wall.min_dist_mm;
+    const float maxWall    = g_settings.wall.max_dist_mm;
+    const float targetWall = g_settings.wall.target_dist_mm;
+    const float kp         = g_settings.wall.kp;
+    const float ki         = g_settings.wall.ki;
+    const float kd         = g_settings.wall.kd;
+    const float maxSteer   = g_settings.wall.max_steer;
+
+    // Check if left/right sensor reading is within [WALL_FOLLOW_MIN, WALL_FOLLOW_MAX].
+    // If not, disregard the LPF reading because there are sections without the wall.
+    bool leftHasWall  = (dL_raw >= minWall && dL_raw <= maxWall && dL_lpf != 0xFFFF);
+    bool rightHasWall = (dR_raw >= minWall && dR_raw <= maxWall && dR_lpf != 0xFFFF);
+    bool frontObstacle = (dF_raw >= 10 && dF_raw <= WALL_FRONT_OBSTACLE_MM) ||
+                         (dF_lpf >= 10 && dF_lpf <= WALL_FRONT_OBSTACLE_MM);
+
+    float steer  = 0.0f;
+    float stride = 1.0f;
+
+    if (frontObstacle) {
+        // Front obstacle avoidance: steer away from blocked path
+        if (mode == ControlMode::WALL_FOLLOW_LEFT || (leftHasWall && !rightHasWall)) {
+            steer = maxSteer;  // Steer right away from left obstacle
+        } else if (mode == ControlMode::WALL_FOLLOW_RIGHT || (!leftHasWall && rightHasWall)) {
+            steer = -maxSteer; // Steer left away from right obstacle
+        } else {
+            steer = (dL_raw > dR_raw) ? -maxSteer : maxSteer;
+        }
+        stride = 0.4f;
+        s_wallImuLocked = false;
+    } else if (!leftHasWall && !rightHasWall) {
+        // If both walls are absent: move forward holding heading with the IMU Kalman filter
+        if (!s_wallImuLocked) {
+            s_wallTargetYaw = sensors.getYaw();
+            s_wallImuLocked = true;
+            s_wallIntegral  = 0.0f;
+            s_wallPrevErr   = 0.0f;
+            Serial.printf("[WALL] Both walls absent -> Locking IMU heading hold at yaw = %.1f°\n", s_wallTargetYaw);
+        }
+
+        // Heading error wrapped to [-180, +180] deg
+        float currentYaw = sensors.getYaw();
+        float yawDiff = currentYaw - s_wallTargetYaw;
+        while (yawDiff > 180.0f)  yawDiff -= 360.0f;
+        while (yawDiff < -180.0f) yawDiff += 360.0f;
+
+        // Proportional heading hold correction
+        steer  = -WALL_IMU_KP * yawDiff;
+        stride = 1.0f;
+    } else {
+        // At least one wall is present: track wall with PID and keep IMU reference aligned with corridor
+        s_wallImuLocked = false;
+        s_wallTargetYaw = sensors.getYaw();
+
+        float err = 0.0f;
+        if (mode == ControlMode::WALL_FOLLOW_LEFT ||
+           (mode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && !rightHasWall)) {
+            if (leftHasWall) {
+                err = (float)dL_lpf - targetWall;
+                s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
+                float deriv = (err - s_wallPrevErr) / 0.02f;
+                s_wallPrevErr = err;
+                steer = -(err * kp + s_wallIntegral * ki + deriv * kd);
+            } else {
+                steer = -0.2f;
+            }
+        } else if (mode == ControlMode::WALL_FOLLOW_RIGHT ||
+                  (mode == ControlMode::WALL_FOLLOW_AUTO && rightHasWall && !leftHasWall)) {
+            if (rightHasWall) {
+                err = (float)dR_lpf - targetWall;
+                s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
+                float deriv = (err - s_wallPrevErr) / 0.02f;
+                s_wallPrevErr = err;
+                steer = (err * kp + s_wallIntegral * ki + deriv * kd);
+            } else {
+                steer = 0.2f;
+            }
+        } else if (mode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && rightHasWall) {
+            // Corridor centering: err = dL - dR
+            err = (float)dL_lpf - (float)dR_lpf;
+            s_wallIntegral = constrain(s_wallIntegral + err * 0.02f, -50.0f, 50.0f);
+            float deriv = (err - s_wallPrevErr) / 0.02f;
+            s_wallPrevErr = err;
+            steer = -(err * (kp * 0.75f) + s_wallIntegral * ki + deriv * kd);
+        }
+        stride = 1.0f;
+    }
+
+    gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steer));
+    gaitCtrl.strideTarget = stride;
+    gaitCtrl.turnTarget   = 0.0f;
+    gaitCtrl.liftTarget   = 1.0f;
+}
+
+// -----------------------------------------------------------------------------
 //  TASK 1: motionTask (Core 1, Priority 5)
 //  Real-Time 50 Hz Gait Kinematics & Direct Hardware Servo PWM Control
 // -----------------------------------------------------------------------------
@@ -667,66 +794,7 @@ void motionTask(void* pvParameters) {
         } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO ||
                    currentMode == ControlMode::WALL_FOLLOW_LEFT ||
                    currentMode == ControlMode::WALL_FOLLOW_RIGHT) {
-            portENTER_CRITICAL(&g_telemMux);
-            uint16_t dF = g_telemMailbox.snapshot.tof.front_lpf_mm;
-            uint16_t dL = g_telemMailbox.snapshot.tof.left_lpf_mm;
-            uint16_t dR = g_telemMailbox.snapshot.tof.right_lpf_mm;
-            portEXIT_CRITICAL(&g_telemMux);
-
-            constexpr uint16_t WALL_OPEN_THRESH_MM = 160;
-            constexpr float    WALL_TARGET_DIST_MM = 110.0f;
-            constexpr uint16_t FRONT_OBSTACLE_MM   = 100;
-            const float        WALL_KP             = g_settings.wall.kp;
-
-            auto isWall = [](uint16_t d) {
-                return (d >= 10 && d <= WALL_OPEN_THRESH_MM);
-            };
-
-            bool leftHasWall   = isWall(dL);
-            bool rightHasWall  = isWall(dR);
-            bool frontObstacle = (dF >= 10 && dF <= FRONT_OBSTACLE_MM);
-
-            float steer = 0.0f;
-            float stride = 1.0f;
-
-            if (frontObstacle) {
-                if (currentMode == ControlMode::WALL_FOLLOW_LEFT || (leftHasWall && !rightHasWall)) {
-                    steer = 1.0f;
-                } else if (currentMode == ControlMode::WALL_FOLLOW_RIGHT || (!leftHasWall && rightHasWall)) {
-                    steer = -1.0f;
-                } else {
-                    steer = (dL > dR) ? -1.0f : 1.0f;
-                }
-                stride = 0.5f;
-            } else {
-                if (currentMode == ControlMode::WALL_FOLLOW_LEFT ||
-                   (currentMode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && !rightHasWall)) {
-                    if (leftHasWall) {
-                        float err = (float)dL - WALL_TARGET_DIST_MM;
-                        steer = -err * WALL_KP;
-                    } else {
-                        steer = -0.3f;
-                    }
-                } else if (currentMode == ControlMode::WALL_FOLLOW_RIGHT ||
-                          (currentMode == ControlMode::WALL_FOLLOW_AUTO && rightHasWall && !leftHasWall)) {
-                    if (rightHasWall) {
-                        float err = (float)dR - WALL_TARGET_DIST_MM;
-                        steer = err * WALL_KP;
-                    } else {
-                        steer = 0.3f;
-                    }
-                } else if (currentMode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall && rightHasWall) {
-                    float err = (float)dL - (float)dR;
-                    steer = -err * (WALL_KP * 0.75f);
-                } else {
-                    steer = 0.0f;
-                }
-            }
-
-            float maxSteer = g_settings.wall.max_steer;
-            gaitCtrl.steerTarget  = fmaxf(-maxSteer, fminf(maxSteer, steer));
-            gaitCtrl.strideTarget = stride;
-            gaitCtrl.liftTarget   = 1.0f;
+            executeWallFollow(currentMode);
         } else if (currentMode == ControlMode::STOP) {
             if (!gaitCtrl.grabBusy()) {
                 gaitCtrl.stop();
@@ -982,10 +1050,15 @@ void handleWebSocketMessage(void* arg, uint8_t* data, size_t len) {
             sendAllSettingsWs();
         }
         else if (strcmp(cmd, "set_wall_pid") == 0) {
-            if (!doc["kp"].isNull())        g_settings.wall.kp        = doc["kp"];
-            if (!doc["ki"].isNull())        g_settings.wall.ki        = doc["ki"];
-            if (!doc["kd"].isNull())        g_settings.wall.kd        = doc["kd"];
-            if (!doc["max_steer"].isNull()) g_settings.wall.max_steer = doc["max_steer"];
+            if (!doc["kp"].isNull())          g_settings.wall.kp             = doc["kp"];
+            if (!doc["ki"].isNull())          g_settings.wall.ki             = doc["ki"];
+            if (!doc["kd"].isNull())          g_settings.wall.kd             = doc["kd"];
+            if (!doc["max_steer"].isNull())   g_settings.wall.max_steer      = doc["max_steer"];
+            if (!doc["speed"].isNull())       g_settings.wall.speed          = doc["speed"];
+            if (!doc["target_dist"].isNull()) g_settings.wall.target_dist_mm = constrain((float)doc["target_dist"], 30.0f, 300.0f);
+            else if (!doc["target"].isNull()) g_settings.wall.target_dist_mm = constrain((float)doc["target"], 30.0f, 300.0f);
+            if (!doc["min_dist"].isNull())    g_settings.wall.min_dist_mm    = constrain((float)doc["min_dist"], 10.0f, 300.0f);
+            if (!doc["max_dist"].isNull())    g_settings.wall.max_dist_mm    = constrain((float)doc["max_dist"], 30.0f, 600.0f);
             if (doc["save"] | false) g_settings.saveWall();
             rcmd.type = CmdType::APPLY_SETTINGS;
             xQueueSend(g_cmdQueue, &rcmd, 0);
@@ -1098,11 +1171,15 @@ void setupRestApi() {
             }
             if (doc["wall"].is<JsonObject>()) {
                 JsonObject w = doc["wall"];
-                if (!w["kp"].isNull())        g_settings.wall.kp        = w["kp"];
-                if (!w["ki"].isNull())        g_settings.wall.ki        = w["ki"];
-                if (!w["kd"].isNull())        g_settings.wall.kd        = w["kd"];
-                if (!w["max_steer"].isNull()) g_settings.wall.max_steer = w["max_steer"];
-                if (!w["speed"].isNull())     g_settings.wall.speed     = w["speed"];
+                if (!w["kp"].isNull())          g_settings.wall.kp             = w["kp"];
+                if (!w["ki"].isNull())          g_settings.wall.ki             = w["ki"];
+                if (!w["kd"].isNull())          g_settings.wall.kd             = w["kd"];
+                if (!w["max_steer"].isNull())   g_settings.wall.max_steer      = w["max_steer"];
+                if (!w["speed"].isNull())       g_settings.wall.speed          = w["speed"];
+                if (!w["target_dist"].isNull()) g_settings.wall.target_dist_mm = constrain((float)w["target_dist"], 30.0f, 300.0f);
+                else if (!w["target"].isNull()) g_settings.wall.target_dist_mm = constrain((float)w["target"], 30.0f, 300.0f);
+                if (!w["min_dist"].isNull())    g_settings.wall.min_dist_mm    = constrain((float)w["min_dist"], 10.0f, 300.0f);
+                if (!w["max_dist"].isNull())    g_settings.wall.max_dist_mm    = constrain((float)w["max_dist"], 30.0f, 600.0f);
             }
             if (doc["tof"].is<JsonObject>()) {
                 JsonObject t = doc["tof"];
@@ -1178,7 +1255,7 @@ void setupRestApi() {
             request->send(200, "application/json", "{\"status\":\"ok\",\"message\":\"Line PID settings saved\"}");
         });
 
-    // 5. POST /api/settings/wall - Calibrate Wall Following PID
+    // 5. POST /api/settings/wall - Calibrate Wall Following PID & Distances
     server.on("/api/settings/wall", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
             JsonDocument doc;
@@ -1186,11 +1263,15 @@ void setupRestApi() {
                 request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
                 return;
             }
-            if (!doc["kp"].isNull())        g_settings.wall.kp        = doc["kp"];
-            if (!doc["ki"].isNull())        g_settings.wall.ki        = doc["ki"];
-            if (!doc["kd"].isNull())        g_settings.wall.kd        = doc["kd"];
-            if (!doc["max_steer"].isNull()) g_settings.wall.max_steer = doc["max_steer"];
-            if (!doc["speed"].isNull())     g_settings.wall.speed     = doc["speed"];
+            if (!doc["kp"].isNull())          g_settings.wall.kp             = doc["kp"];
+            if (!doc["ki"].isNull())          g_settings.wall.ki             = doc["ki"];
+            if (!doc["kd"].isNull())          g_settings.wall.kd             = doc["kd"];
+            if (!doc["max_steer"].isNull())   g_settings.wall.max_steer      = doc["max_steer"];
+            if (!doc["speed"].isNull())       g_settings.wall.speed          = doc["speed"];
+            if (!doc["target_dist"].isNull()) g_settings.wall.target_dist_mm = constrain((float)doc["target_dist"], 30.0f, 300.0f);
+            else if (!doc["target"].isNull()) g_settings.wall.target_dist_mm = constrain((float)doc["target"], 30.0f, 300.0f);
+            if (!doc["min_dist"].isNull())    g_settings.wall.min_dist_mm    = constrain((float)doc["min_dist"], 10.0f, 300.0f);
+            if (!doc["max_dist"].isNull())    g_settings.wall.max_dist_mm    = constrain((float)doc["max_dist"], 30.0f, 600.0f);
             if (doc["save"] | true) g_settings.saveWall();
 
             RobotCommand rcmd; rcmd.type = CmdType::APPLY_SETTINGS;
@@ -1372,6 +1453,24 @@ void setupRestApi() {
             strncpy(rcmd.text, enable90 ? "follow_line_90" : "follow_line", sizeof(rcmd.text) - 1);
             xQueueSend(g_cmdQueue, &rcmd, 0);
             request->send(200, "application/json", enable90 ? "{\"status\":\"ok\",\"mode\":\"LINE_FOLLOW_90\"}" : "{\"status\":\"ok\",\"mode\":\"LINE_FOLLOW\"}");
+        });
+
+    // 14b2. POST /api/wall_follow - Trigger Wall Follow Mode (auto, left, right)
+    server.on("/api/wall_follow", HTTP_POST, [](AsyncWebServerRequest *request){}, NULL,
+        [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total){
+            JsonDocument doc;
+            if (deserializeJson(doc, data, len)) {
+                request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
+                return;
+            }
+            const char* wmode = doc["mode"] | "auto";
+            RobotCommand rcmd;
+            rcmd.type = CmdType::MODE;
+            if (strcmp(wmode, "left") == 0) strncpy(rcmd.text, "follow_wall_left", sizeof(rcmd.text) - 1);
+            else if (strcmp(wmode, "right") == 0) strncpy(rcmd.text, "follow_wall_right", sizeof(rcmd.text) - 1);
+            else strncpy(rcmd.text, "follow_wall_auto", sizeof(rcmd.text) - 1);
+            xQueueSend(g_cmdQueue, &rcmd, 0);
+            request->send(200, "application/json", "{\"status\":\"ok\",\"mode\":rcmd.text}");
         });
 
     // 14c. POST /api/turn/left - Autonomous 90° Turn Left (Right pos, Left neg stride, IMU Kalman)

@@ -141,11 +141,16 @@ constexpr float IMU_UTURN_DEG               = 180.0f;// Standalone U-Turn angle 
 constexpr float IMU_UTURN_LINE_PRE_DEG      = 120.0f;// U-Turn line pre-turn angle before line acquisition (deg)
 
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
-constexpr float DEFAULT_WALL_KP       = 0.0150f;
-constexpr float DEFAULT_WALL_KI       = 0.0000f;
-constexpr float DEFAULT_WALL_KD       = 0.0020f;
-constexpr float DEFAULT_WALL_STEER    = 0.5000f;
-constexpr float DEFAULT_WALL_SPEED    = 0.20f;
+constexpr float DEFAULT_WALL_FOLLOW_MIN = 40.0f;  // Minimum valid wall distance (WALL_FOLLOW_MIN, mm)
+constexpr float DEFAULT_WALL_FOLLOW_MAX = 220.0f; // Maximum valid wall distance (WALL_FOLLOW_MAX, mm)
+constexpr float DEFAULT_WALL_TARGET_MM  = 120.0f; // Target distance to wall (mm)
+constexpr float DEFAULT_WALL_KP         = 0.0150f;
+constexpr float DEFAULT_WALL_KI         = 0.0000f;
+constexpr float DEFAULT_WALL_KD         = 0.0020f;
+constexpr float DEFAULT_WALL_STEER      = 0.5000f;
+constexpr float DEFAULT_WALL_SPEED      = 0.20f;
+constexpr float WALL_IMU_KP             = 0.035f; // Heading hold proportional gain when both walls absent
+constexpr uint16_t WALL_FRONT_OBSTACLE_MM = 100;  // Front ToF obstacle collision avoidance threshold (mm)
 
 // ── Gripper & Ball Mechanism Defaults (deg & mm) ─────────────────────────────
 constexpr float DEFAULT_GRAB_HOME_ANGLE    = 75.0f; // Neutral resting angle (deg)

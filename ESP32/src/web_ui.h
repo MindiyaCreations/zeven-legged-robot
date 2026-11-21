@@ -879,11 +879,27 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             <input type="range" id="p_wall_ki" min="0.000" max="0.020" step="0.0005" value="0.0000" oninput="updateCalLabel('wall_ki', this.value, '')">
           </div>
           <div class="slider-item">
-            <div class="slider-label"><span>Wall Kd (Derivative)</span><span id="val_wall_kd">0.0000</span></div>
-            <input type="range" id="p_wall_kd" min="0.000" max="0.020" step="0.0005" value="0.0000" oninput="updateCalLabel('wall_kd', this.value, '')">
+            <div class="slider-label"><span>Wall Kd (Derivative)</span><span id="val_wall_kd">0.0020</span></div>
+            <input type="range" id="p_wall_kd" min="0.000" max="0.020" step="0.0005" value="0.0020" oninput="updateCalLabel('wall_kd', this.value, '')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Max Steering</span><span id="val_wall_steer">0.50</span></div>
+            <input type="range" id="p_wall_steer" min="0.10" max="1.00" step="0.05" value="0.50" oninput="updateCalLabel('wall_steer', this.value, '')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Target Distance to Wall (mm)</span><span id="val_wall_target">120.0 mm</span></div>
+            <input type="range" id="p_wall_target" min="30" max="300" step="1" value="120" oninput="updateCalLabel('wall_target', this.value, ' mm')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Min Valid Wall (WALL_FOLLOW_MIN, mm)</span><span id="val_wall_min">40.0 mm</span></div>
+            <input type="range" id="p_wall_min" min="10" max="200" step="1" value="40" oninput="updateCalLabel('wall_min', this.value, ' mm')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Max Valid Wall (WALL_FOLLOW_MAX, mm)</span><span id="val_wall_max">220.0 mm</span></div>
+            <input type="range" id="p_wall_max" min="50" max="500" step="1" value="220" oninput="updateCalLabel('wall_max', this.value, ' mm')">
           </div>
         </div>
-        <button class="primary" style="margin-top: 6px;" onclick="applyWallCal(true)">💾 SAVE WALL PID TO FLASH</button>
+        <button class="primary" style="margin-top: 6px;" onclick="applyWallCal(true)">💾 SAVE WALL PID & BOUNDS TO FLASH</button>
       </div>
 
       <!-- 4. TOF OFFSETS PANEL -->
@@ -1272,9 +1288,13 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       kp: parseFloat(document.getElementById('p_wall_kp').value),
       ki: parseFloat(document.getElementById('p_wall_ki').value),
       kd: parseFloat(document.getElementById('p_wall_kd').value),
+      max_steer: parseFloat(document.getElementById('p_wall_steer').value),
+      target_dist: parseFloat(document.getElementById('p_wall_target').value),
+      min_dist: parseFloat(document.getElementById('p_wall_min').value),
+      max_dist: parseFloat(document.getElementById('p_wall_max').value),
       save: save
     };
-    sendApiOrWs('/api/settings/wall', payload, save ? '💾 Wall PID saved via REST/WS' : 'Wall PID applied');
+    sendApiOrWs('/api/settings/wall', payload, save ? '💾 Wall PID & Bounds saved via REST/WS' : 'Wall PID applied');
   }
 
   function applyTofCal(save = false) {
@@ -1311,10 +1331,6 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   function factoryResetSettings() {
     if (!confirm("Are you sure you want to reset all parameters to factory defaults?")) return;
     sendApiOrWs('/api/settings/reset', { cmd: "factory_reset" }, '⚠ Reset to factory defaults');
-  }
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ cmd: "factory_reset" }));
-    showTrimToast('⚠ Settings reset to factory defaults!');
   }
 
   // Navigation & Direction Commands
@@ -1606,6 +1622,22 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       updateCalLabel('wall_ki', cfg.wall.ki, '');
       document.getElementById('p_wall_kd').value = cfg.wall.kd;
       updateCalLabel('wall_kd', cfg.wall.kd, '');
+      if (cfg.wall.max_steer !== undefined) {
+        document.getElementById('p_wall_steer').value = cfg.wall.max_steer;
+        updateCalLabel('wall_steer', cfg.wall.max_steer, '');
+      }
+      if (cfg.wall.target_dist !== undefined) {
+        document.getElementById('p_wall_target').value = cfg.wall.target_dist;
+        updateCalLabel('wall_target', cfg.wall.target_dist, ' mm');
+      }
+      if (cfg.wall.min_dist !== undefined) {
+        document.getElementById('p_wall_min').value = cfg.wall.min_dist;
+        updateCalLabel('wall_min', cfg.wall.min_dist, ' mm');
+      }
+      if (cfg.wall.max_dist !== undefined) {
+        document.getElementById('p_wall_max').value = cfg.wall.max_dist;
+        updateCalLabel('wall_max', cfg.wall.max_dist, ' mm');
+      }
     }
     if (cfg.tof) {
       document.getElementById('p_tof_front').value = cfg.tof.front_offset;

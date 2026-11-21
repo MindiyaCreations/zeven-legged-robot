@@ -72,6 +72,17 @@ def set_line_follow_mode(robot_ip, enable_90=False):
     except Exception as e:
         print(f"[REST] Failed to set mode: {e}")
 
+def set_wall_follow_mode(robot_ip, mode="auto"):
+    """Trigger wall follow mode (auto, left, right) via REST."""
+    try:
+        url = f"http://{robot_ip}/api/wall_follow"
+        body = json.dumps({"mode": mode}).encode('utf-8')
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+        resp = urllib.request.urlopen(req, timeout=2.0)
+        print(f"[REST] Wall follow set: {resp.read().decode('utf-8')}")
+    except Exception as e:
+        print(f"[REST] Failed to set wall follow mode: {e}")
+
 def main():
     robot_ip = sys.argv[1] if len(sys.argv) > 1 else "0.0.0.0"
     port     = int(sys.argv[2]) if len(sys.argv) > 2 else 8888

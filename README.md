@@ -99,6 +99,22 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 - **Smooth Line Following (`follow_line`):** Continuous PID steering for smooth courses without junction triggering.
 - **Line Following with $90^\circ$ Turn Handling (`follow_line_90`):** Automatically detects $90^\circ$ left/right turns and T-junctions, executing **Turn Left Line** or **Turn Right Line** before returning to line tracking.
 
+### Wall Following Mode with Gap Rejection & IMU Heading Hold
+- **Modes Available:** `follow_wall_auto` (bilateral/corridor centering or unilateral tracking), `follow_wall_left`, `follow_wall_right`.
+- **Validation Bounds Window ($[\text{WALL\_FOLLOW\_MIN}, \text{WALL\_FOLLOW\_MAX}]$):**
+  - Configurable NVS thresholds (`min_dist_mm`, default $40.0\text{ mm}$, and `max_dist_mm`, default $220.0\text{ mm}$).
+  - Target wall separation: `target_dist_mm` (default $120.0\text{ mm}$).
+- **LPF Disregard on Wall Gaps:**
+  - If a sensor's distance reading falls outside $[\text{WALL\_FOLLOW\_MIN}, \text{WALL\_FOLLOW\_MAX}]$, the LPF reading is **completely disregarded** and the internal filter state is reset (`_tofLpf[idx] = -1`), preventing lingering filter values from steering the robot into openings.
+  - When a wall returns within range, the filter instantly latches the new wall distance on the very first sample without lag.
+- **IMU Heading Hold When Both Walls Are Absent:**
+  - When both left and right walls are absent (`!leftHasWall && !rightHasWall`), the robot transitions into IMU heading hold mode, locking the corridor reference yaw ($\psi_{\text{ref}}$).
+  - Maintains full forward stride while correcting steering via Kalman-filtered IMU yaw:
+    $$\text{steer} = -K_{p,\text{IMU}} \cdot (\psi - \psi_{\text{ref}})$$
+    with proportional gain $\text{WALL\_IMU\_KP} = 0.035$.
+- **Front Obstacle Avoidance:**
+  - If the front ToF detects an obstruction $\le 100\text{ mm}$, the robot slows stride and steers away from the blocked direction.
+
 ### Ball Gripper & Pitch-Tilt Release
 - Centralized NVS angles for Home ($75^\circ$), Grab ($20^\circ$), and Release ($140^\circ$).
 - **Pitch-Tilt Release:** Upon release, the front leg height drops by $25\text{ mm}$ while the rear leg height lifts by $25\text{ mm}$, smoothly lowering the ball directly onto the drop zone before leveling back to neutral.
@@ -217,7 +233,8 @@ While high-speed telemetry is broadcast over raw binary UDP, all robot calibrati
 | `/api/settings` | `POST` | `{"gait":{...}, "line":{...}, ...}` | Atomically updates & saves all settings |
 | `/api/settings/gait` | `POST` | `{"ground":100, "lift":30, "stride":75}` | Calibrates ground height, lift apex, and stride |
 | `/api/settings/line` | `POST` | `{"kp":..., "ki":..., "kd":..., "junction_forward_mm":35}` | Tunes line PID & forward junction distance |
-| `/api/settings/wall` | `POST` | `{"kp":..., "ki":..., "kd":..., "speed":...}` | Tunes wall following PID |
+| `/api/settings/wall` | `POST` | `{"kp":..., "ki":..., "kd":..., "target_dist":120, "min_dist":40, "max_dist":220}` | Tunes wall PID, target distance, and valid distance bounds |
+| `/api/wall_follow` | `POST` | `{"mode": "auto" / "left" / "right"}` | Starts wall following mode with gap rejection & IMU hold |
 | `/api/settings/tof` | `POST` | `{"front_offset":0, "left_offset":0, ...}` | Calibrates ToF physical mounting offsets & LPF |
 | `/api/settings/gripper` | `POST` | `{"home":75, "grab":20, "release":140}` | Configures ball gripper mechanism angles |
 | `/api/settings/trims` | `POST` | `{"trims":[...], "save":true}` | Calibrates 8-channel servo zero offsets |
