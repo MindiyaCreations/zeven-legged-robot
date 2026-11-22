@@ -86,8 +86,8 @@ constexpr uint8_t OLED_WIDTH    = 128;
 constexpr uint8_t OLED_HEIGHT   = 64;
 
 // Physical Buttons (Active LOW with internal pull-up)
-constexpr uint8_t PIN_BUTTON0 = 39; // Button 0: start the selected mode / stop when running
-constexpr uint8_t PIN_BUTTON1 = 40; // Button 1: select the next mode (BUTTON_MODES in main.cpp)
+constexpr uint8_t PIN_BUTTON0 = 40; // Button 0: start the selected mode / stop when running
+constexpr uint8_t PIN_BUTTON1 = 39; // Button 1: select the next mode (BUTTON_MODES in main.cpp)
 
 // Bosch BMI160 6-Axis IMU
 constexpr uint8_t BMI160_ADDR = 0x68;
@@ -99,8 +99,8 @@ constexpr uint8_t TOFL_ADDR      = 0x31; // Left ToF remapped address
 constexpr uint8_t PIN_TOFR_XSHUT = 14;   // Right ToF XSHUT pin
 constexpr uint8_t TOFR_ADDR      = 0x30; // Right ToF remapped address
 constexpr float   DEFAULT_TOF_LPF_ALPHA = 0.40f; // Low-pass filter factor (0.05=max smooth, 1.0=raw)
-constexpr uint32_t TOF_BOOT_DELAY_MS = 100; // Wait after switching a ToF on (XSHUT HIGH) before initialising it
-constexpr uint32_t TOF_INIT_GAP_MS   = 50;  // Pause after each ToF is set up, before switching on the next
+constexpr uint32_t TOF_BOOT_DELAY_MS = 2000; // Wait before initialising each ToF (after XSHUT HIGH; front: after the reset hold)
+constexpr uint32_t TOF_INIT_GAP_MS   = 2000; // Pause between one ToF's set-up and switching on the next
 
 // ----------------- I2C Bus 1 (Line Tracker) -------------------------
 constexpr uint8_t I2C1_SDA = 16;

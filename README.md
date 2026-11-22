@@ -151,7 +151,7 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 - **Debug:** the dashboard's *Task 1 · Grid Navigation* card shows the state, node, heading, route, ball, front ToF, junction and leg distance on a live grid map, plus an event log (WebSocket `{"type":"task1"}` status and `{"type":"task1_log"}` events). `⚾ SIMULATE BALL` (`{"cmd":"task1","action":"ball"}`) tests the recovery routes without a ball holder. The same events are printed on serial as `[TASK1] ...`.
 - All distances, thresholds and timeouts are constants in `config.h` (Task 1 section).
 
-### Physical Buttons (GPIO 39 / 40) & OLED
+### Physical Buttons (Button 0 = GPIO 40, Button 1 = GPIO 39) & OLED
 - **Button 1** selects the next mode (only while the robot is idle): `T1 NORTH` → `T1 WEST` → `LINE` → `LINE 90` → `WALL` → `GRAB` → `RELEASE` → `COLOR` → back to `T1 NORTH`.
 - **Button 0** starts the selected mode, or stops the robot if anything is running.
 - While idle the OLED shows the selected mode in large text and `B0:start B1:next n/8`; while running it shows the active mode and its live status. The list is `BUTTON_MODES` in `main.cpp`.

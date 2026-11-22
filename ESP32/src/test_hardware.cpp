@@ -16,7 +16,7 @@
 //
 //  Other peripherals:
 //    SSD1306 128x64 OLED  -> I2C0 (SDA 8, SCL 18), addr 0x3C
-//    Button 0 / Button 1  -> GPIO 39 / GPIO 40 (active LOW, internal pull-up)
+//    Button 0 / Button 1  -> GPIO 40 / GPIO 39 (active LOW, internal pull-up)
 //    Indicator WS2812B    -> GPIO 42 (driven with FastLED, as in the main program)
 //
 //  Serial Monitor: 115200 baud
@@ -59,8 +59,8 @@ constexpr uint8_t PIN_TOFL_XSHUT      = 13;  // ToF Left XSHUT
 constexpr uint8_t TOFR_I2C_ADDR       = 0x30; // Remapped address for TOF Right
 constexpr uint8_t TOFL_I2C_ADDR       = 0x31; // Remapped address for TOF Left
 constexpr uint8_t TOF_FRONT_ADDR      = 0x32; // Remapped address for TOF Front (No XSHUT)
-constexpr uint32_t TOF_BOOT_DELAY_MS  = 100;  // Wait after switching a ToF on (XSHUT HIGH) before init
-constexpr uint32_t TOF_INIT_GAP_MS    = 50;   // Pause after each ToF is set up, before the next
+constexpr uint32_t TOF_BOOT_DELAY_MS  = 2000; // Wait before initialising each ToF (after XSHUT HIGH)
+constexpr uint32_t TOF_INIT_GAP_MS    = 2000; // Pause between one ToF's set-up and the next
 
 // SSD1306 OLED (on I2C0)
 constexpr uint8_t OLED_I2C_ADDR       = 0x3C;
@@ -68,8 +68,8 @@ constexpr uint8_t OLED_WIDTH          = 128;
 constexpr uint8_t OLED_HEIGHT         = 64;
 
 // Physical buttons (active LOW, internal pull-up)
-constexpr uint8_t PIN_BUTTON0         = 39;   // Button 0: Start / Stop
-constexpr uint8_t PIN_BUTTON1         = 40;   // Button 1: Mode cycle
+constexpr uint8_t PIN_BUTTON0         = 40;   // Button 0: start selected mode / stop
+constexpr uint8_t PIN_BUTTON1         = 39;   // Button 1: select next mode
 
 // System status indicator WS2812B
 constexpr uint8_t PIN_INDICATOR_WS2812 = 42;
@@ -573,7 +573,7 @@ void testOLED() {
 }
 
 // -----------------------------------------------------------------------------
-//  PHYSICAL BUTTONS (GPIO 39 / 40, active LOW with internal pull-up)
+//  PHYSICAL BUTTONS (B0 = GPIO 40, B1 = GPIO 39, active LOW with internal pull-up)
 // -----------------------------------------------------------------------------
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
 
@@ -1268,7 +1268,7 @@ void setup() {
     delay(30);
     buzzerBeep(70);
 
-    // 1b. WS2812B LEDs (Col1, Col2, Indicator) & Buttons (GPIO 39 / 40)
+    // 1b. WS2812B LEDs (Col1, Col2, Indicator) & Buttons (B0 = GPIO 40, B1 = GPIO 39)
     initLeds();
     setIndicator(0, 0, 64); // Dim blue while booting
     initButtons();

@@ -536,12 +536,16 @@ private:
         pinMode(PIN_TOFR_XSHUT, OUTPUT);
         digitalWrite(PIN_TOFL_XSHUT, LOW);
         digitalWrite(PIN_TOFR_XSHUT, LOW);
+        Serial.printf("[ToF] Waiting %lu ms (left/right off, front booting)...\n",
+                      (unsigned long)TOF_BOOT_DELAY_MS);
         delay(TOF_BOOT_DELAY_MS); // Left/right fully off; front (always powered) finishes booting
         recoverFrontToFAddress();
 
         for (uint8_t i = 0; i < 3; i++) {
             if (xshut[i] >= 0) {
                 digitalWrite(xshut[i], HIGH);
+                Serial.printf("[ToF] %s switched on, waiting %lu ms before init...\n", name[i],
+                              (unsigned long)TOF_BOOT_DELAY_MS);
                 delay(TOF_BOOT_DELAY_MS); // Let the sensor boot before talking to it
             }
             tof.ok[i] = _tofSensors[i].begin(addr[i], false, &Wire);
@@ -552,7 +556,11 @@ private:
                 Serial.println("[WARN] Front ToF init failed (power-cycle the robot; "
                                "an XSHUT pin on the front sensor makes resets reliable)");
             }
-            delay(TOF_INIT_GAP_MS); // Gap before switching on the next sensor
+            if (i < 2) {
+                Serial.printf("[ToF] Waiting %lu ms before the next sensor...\n",
+                              (unsigned long)TOF_INIT_GAP_MS);
+                delay(TOF_INIT_GAP_MS); // Gap before switching on the next sensor
+            }
         }
     }
 };
