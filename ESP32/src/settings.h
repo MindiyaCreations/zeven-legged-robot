@@ -56,6 +56,10 @@ struct GripperSettings {
     float grab_walk;     // Grab: forward movement while low (mm)
     float release_front; // Release: front leg height (mm)
     float release_back;  // Release: back leg height (mm)
+    float grab_time;     // Grab: how long the gripper takes to close (s; sets its speed)
+    float grab_tof_mm;   // Grab: step until the front ToF reads this ...
+    float grab_tof_tol_mm; // ... within +/- this (mm)
+    float release_time;  // Release: how long the gripper takes to open (s; sets its speed)
 };
 
 // Task-specific constants (web UI "Tasks" tab), prefixed by task number
@@ -68,6 +72,9 @@ struct TaskSettings {
     float t3_color_fwd_cm;  // Task 3: forward past the T before the colour read (TASK3_DETECT_COLOR_FRONT_DIS, cm)
     float t3_box;           // Task 3: station that gets the ball (BOX: 0 red, 1 blue, 2 green)
     float t3_read_height;   // Task 3: body height while reading the colour (mm)
+    float t3_pre_turn_cm;   // Task 3: forward after the colour read, before the left turn (cm)
+    float t3_release_fwd_cm; // Task 3: forward from where both walls appear to the release (cm)
+    float t3_end_fwd_cm;    // Task 3: forward after the last T, before the final stop (cm)
 };
 
 enum class SettingsGroup : uint8_t { GAIT, LINE, WALL, TOF, GRIPPER, TRIMS, TASK };
@@ -229,6 +236,10 @@ private:
             {G::GRIPPER, "grab_fwd", "grab_walk",        &gripper.grab_walk,        nullptr, DEFAULT_GRAB_WALK,           0.0f,   100.0f},
             {G::GRIPPER, "rel_front", "release_front",   &gripper.release_front,    nullptr, DEFAULT_RELEASE_FRONT_H,     GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
             {G::GRIPPER, "rel_back", "release_back",     &gripper.release_back,     nullptr, DEFAULT_RELEASE_BACK_H,      GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
+            {G::GRIPPER, "grab_t",   "grab_time",        &gripper.grab_time,        nullptr, DEFAULT_GRAB_TIME,           0.0f,   10.0f},
+            {G::GRIPPER, "grab_tof", "grab_tof_mm",      &gripper.grab_tof_mm,      nullptr, DEFAULT_GRAB_TOF_MM,         10.0f,  300.0f},
+            {G::GRIPPER, "grab_tol", "grab_tof_tol_mm",  &gripper.grab_tof_tol_mm,  nullptr, DEFAULT_GRAB_TOF_TOL_MM,     1.0f,   50.0f},
+            {G::GRIPPER, "rel_t",    "release_time",     &gripper.release_time,     nullptr, DEFAULT_RELEASE_TIME,        0.0f,   10.0f},
 
             {G::TRIMS, "t0", nullptr, &servo_trim[0], nullptr, 0.0f, -15.0f, 15.0f},
             {G::TRIMS, "t1", nullptr, &servo_trim[1], nullptr, 0.0f, -15.0f, 15.0f},
@@ -246,6 +257,9 @@ private:
             {G::TASK, "t3_fwd_cm",  "t3_color_fwd_cm",    &task.t3_color_fwd_cm,     nullptr, DEFAULT_TASK3_COLOR_FWD_CM,         0.0f, 100.0f},
             {G::TASK, "t3_box",     "t3_box",             &task.t3_box,              nullptr, DEFAULT_TASK3_BOX,                  0.0f, 2.0f},
             {G::TASK, "t3_read_h",  "t3_read_height",     &task.t3_read_height,      nullptr, DEFAULT_TASK3_READ_HEIGHT,          GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
+            {G::TASK, "t3_pre_cm",  "t3_pre_turn_cm",     &task.t3_pre_turn_cm,      nullptr, DEFAULT_TASK3_PRE_TURN_CM,          0.0f, 100.0f},
+            {G::TASK, "t3_rel_cm",  "t3_release_fwd_cm",  &task.t3_release_fwd_cm,   nullptr, DEFAULT_TASK3_RELEASE_FWD_CM,       0.0f, 100.0f},
+            {G::TASK, "t3_end_cm",  "t3_end_fwd_cm",      &task.t3_end_fwd_cm,       nullptr, DEFAULT_TASK3_END_FWD_CM,           0.0f, 100.0f},
         };
         for (const SettingField &f : fields) {
             if (f.group == g) fn(f);

@@ -91,6 +91,9 @@ constexpr uint8_t PIN_BUTTON1 = 39; // Button 1: select the next mode (BUTTON_MO
 
 // Bosch BMI160 6-Axis IMU
 constexpr uint8_t BMI160_ADDR = 0x68;
+constexpr uint32_t I2C_POWERUP_DELAY_MS = 200; // Wait after starting the I2C buses before the first device access
+constexpr uint8_t  IMU_INIT_TRIES       = 10;  // BMI160 probe attempts ...
+constexpr uint32_t IMU_INIT_RETRY_MS    = 100; // ... this far apart (~1 s in total)
 
 // 3x VL53L0X Laser ToF Sensors
 constexpr uint8_t TOF_FRONT_ADDR = 0x32; // Front ToF (readdressed from default 0x29)
@@ -101,6 +104,8 @@ constexpr uint8_t TOFR_ADDR      = 0x30; // Right ToF remapped address
 constexpr float   DEFAULT_TOF_LPF_ALPHA = 0.40f; // Low-pass filter factor (0.05=max smooth, 1.0=raw)
 constexpr uint32_t TOF_BOOT_DELAY_MS = 2000; // Wait before initialising each ToF (after XSHUT HIGH; front: after the reset hold)
 constexpr uint32_t TOF_INIT_GAP_MS   = 2000; // Pause between one ToF's set-up and switching on the next
+constexpr uint8_t  TOF_INIT_TRIES    = 3;    // Init attempts per ToF ...
+constexpr uint32_t TOF_RETRY_MS      = 200;  // ... this far apart
 
 // ----------------- I2C Bus 1 (Line Tracker) -------------------------
 constexpr uint8_t I2C1_SDA = 16;
@@ -178,6 +183,9 @@ constexpr float    DEFAULT_TASK3_BOX           = 0.0f;  // Station that gets the
 constexpr uint32_t TASK3_BALL_DROP_MS          = 3000;  // Ball drop placeholder: green blink time
 constexpr uint32_t TASK3_COLOR_SHOW_MS         = 3000;  // Indicator shows the colour read for this long
 constexpr float    DEFAULT_TASK3_READ_HEIGHT   = 80.0f; // Body height while reading the colour (mm, Tasks tab)
+constexpr float    DEFAULT_TASK3_PRE_TURN_CM   = 10.0f; // Forward after the colour read, before the left turn (cm, Tasks tab)
+constexpr float    DEFAULT_TASK3_RELEASE_FWD_CM = 5.0f; // Forward from where both walls appear to the release (cm, Tasks tab)
+constexpr float    DEFAULT_TASK3_END_FWD_CM    = 10.0f; // Forward after the last T, before the final stop (cm, Tasks tab)
 constexpr float    TASK3_JUNCTION_BLANK_MM     = 100.0f; // Ignore junctions this far after a turn
 constexpr uint32_t TASK3_STEP_TIMEOUT_MS       = 30000; // Fail if a step does not finish
 
@@ -200,4 +208,9 @@ constexpr float DEFAULT_GRAB_HEIGHT        = 65.0f; // Body (robot) height while
 constexpr float DEFAULT_GRAB_WALK          = 5.0f;  // Forward walk while low to grab (mm, Gripper tab)
 constexpr float DEFAULT_RELEASE_FRONT_H    = 75.0f; // Front leg height during release (mm, Gripper tab)
 constexpr float DEFAULT_RELEASE_BACK_H     = 125.0f;// Back leg height during release (mm, Gripper tab)
+constexpr float DEFAULT_GRAB_TIME          = 2.0f;  // How long the gripper takes to close (s, Gripper tab)
+constexpr float DEFAULT_GRAB_TOF_MM        = 40.0f; // Grab approach: front ToF distance to stop at (mm, Gripper tab)
+constexpr float DEFAULT_GRAB_TOF_TOL_MM    = 5.0f;  // Grab approach: +/- tolerance on that distance (mm, Gripper tab)
+constexpr uint32_t GRAB_APPROACH_TIMEOUT_MS = 10000; // Grab approach gives up (and grabs anyway) after this
+constexpr float DEFAULT_RELEASE_TIME       = 2.0f;  // How long the gripper takes to open (s, Gripper tab)
 

@@ -116,6 +116,36 @@ static SemaphoreHandle_t g_wsMutex = NULL;
 
 volatile bool flag_readColor = false;
 
+// Ball colour (0 red, 1 green, 2 blue; -1 = not read yet), read with colour
+// sensor 2 at the start of the grab, while still standing. Task 3 uses it to
+// pick the sorting station.
+int8_t g_ballColor = -1;
+static const char *const BALL_COLOR_NAME[3] = {"RED", "GREEN", "BLUE"};
+
+// Colour detector: colour sensor 2's LED shows the ball colour while a ball is
+// held. readColor() switches the LEDs of the sensor(s) it read off, so call this after one.
+static const CRGB BALL_RGB[3] = {CRGB(255, 0, 0), CRGB(0, 255, 0), CRGB(0, 0, 255)};
+static void showBallColorLed(bool held) {
+  if (held && g_ballColor >= 0)
+    sensors.setColorLed(1, BALL_RGB[g_ballColor]);
+}
+
+// Indicator LED when nothing else is using it: the ball colour while a ball is
+// held (from the grab's colour reading), else off
+static CRGB indicatorIdleColor() {
+  return (gaitCtrl.ballHeld && g_ballColor >= 0) ? BALL_RGB[g_ballColor] : CRGB(CRGB::Black);
+}
+
+static void rememberBallColor(const char *where) {
+  sensors.readColor(1); // Colour sensor 2 only; blocks ~0.9 s, the robot stands still
+  const ColorReading &c = sensors.color[1]; // Colour sensor 2 (LDR GPIO 10 / LED GPIO 3)
+  g_ballColor = (int8_t)(c.color_id % 3);
+  showBallColorLed(true);
+  sensors.setIndicator(BALL_RGB[g_ballColor]); // Indicator shows the ball colour too
+  Serial.printf("[BALL] %s: colour sensor 2 reads %s (R%u G%u B%u) -> remembered\n", where,
+                BALL_COLOR_NAME[g_ballColor], c.rgb[0], c.rgb[1], c.rgb[2]);
+}
+
 // Manual-drive failsafe: the web UI sends {"cmd":"hb"} every 150 ms while a
 // move is held. Manual motion started over WebSocket stops if no WebSocket
 // message arrives for CMD_TIMEOUT_MS (Wi-Fi drop, tab closed, browser froze).
@@ -172,11 +202,13 @@ void applyAllSettings() {
   gaitCtrl.stepLength = g_settings.gait.stride;
 
   // Gripper calibration: grab/release angles are used by the next sequence;
-  // a new home angle is swept to now if no sequence is running.
+  // a new home angle is swept to now if no sequence is running and no ball is
+  // held (a held ball stays locked at the grab angle).
   gaitCtrl.grabAngle = g_settings.gripper.grab_angle;
   gaitCtrl.releaseAngle = g_settings.gripper.release_angle;
   if (!gaitCtrl.grabBusy()) {
-    gaitCtrl.grabServoTarget = g_settings.gripper.home_angle;
+    gaitCtrl.grabServoTarget = gaitCtrl.ballHeld ? gaitCtrl.grabAngle : g_settings.gripper.home_angle;
+    gaitCtrl.sweepDps = GRAB_SWEEP_DPS;
   }
 }
 
@@ -599,6 +631,7 @@ struct Task1Controller {
   float holdYaw = 0.0f;     // Heading hold target while walking off the line
   float reverseMm = 0.0f;   // Back-off distance for this run (from the Tasks tab)
   bool ledOn = false;       // Red blink phase (BALL_SIGNAL)
+  bool ballColorRead = false; // Placeholder grab: colour read on this ball
   char lastEvent[112] = "Idle";
   volatile bool statusDirty = true; // Push the status to the UI now (any task)
   uint32_t lastStatusMs = 0;
@@ -723,6 +756,12 @@ struct Task1Controller {
     }
 
     case Task1State::BALL_SIGNAL: {
+      // Placeholder for the grab: once stopped, read and remember the ball colour
+      if (!ballColorRead && gaitCtrl.robotAtRest()) {
+        ballColorRead = true;
+        rememberBallColor("Task 1 ball (grab placeholder)");
+        log("Ball colour %s remembered for Task 3", BALL_COLOR_NAME[g_ballColor]);
+      }
       // Robot ramps to a stop while the indicator blinks red at 4 Hz
       const bool on = ((elapsed / 125) % 2) == 0;
       if (on != ledOn) {
@@ -858,7 +897,7 @@ private:
   void enter(Task1State s) {
     if (state == Task1State::BALL_SIGNAL && s != Task1State::BALL_SIGNAL && ledOn) {
       ledOn = false;
-      sensors.setIndicator(CRGB::Black);
+      sensors.setIndicator(indicatorIdleColor());
     }
     state = s;
     stateStartMs = millis();
@@ -923,6 +962,7 @@ private:
   void onBall(bool simulated) {
     ballNode = route.nodes[routeIdx];
     ballFromNode = node;
+    ballColorRead = false;
     gaitCtrl.stop();
     enter(TASK1_GRAB_BALL ? Task1State::BALL_STOP : Task1State::BALL_SIGNAL);
     log("%sBall holder ahead at node %d (front ToF %d mm) -> stop, %s", simulated ? "[SIMULATED] " : "",
@@ -1401,7 +1441,7 @@ static void startTask2AfterTask1() {
 //   MoveUntilDetectColor(Green); if BOX == 2: GoAndPlace
 //   line follow until a right turn, turn right, line follow until T, stop.
 // MoveUntilDetectColor: line follow until T, forward TASK3_DETECT_COLOR_FRONT_DIS,
-//   read colour sensor 1 (sensors.color[1]) and show that colour on the indicator for 3 s.
+//   read colour sensor 1 (sensors.color[0]) and show that colour on the indicator for 3 s.
 // GoAndPlace: turn left line without the forward step, line follow until T,
 //   ball drop (for now: blink green 3 s), back TASK3_BALL_PLACE_BACK_DIS,
 //   U-turn line, line follow until T, turn left line.
@@ -1410,21 +1450,23 @@ static void startTask2AfterTask1() {
 enum class T3Op : uint8_t {
   FOLLOW_T,     // Line follow until a T junction
   FOLLOW_RIGHT, // Line follow until a right-turn junction
-  FORWARD,      // Walk forward TASK3_DETECT_COLOR_FRONT_DIS (IMU heading)
+  FORWARD,      // Walk forward (IMU heading); arg: 0 colour read, 1 before the left turn, 2 to the release, 3 to the finish
+  FOLLOW_WALLS, // Line follow until the left and right ToF both see a wall (colour segment)
   DETECT,       // Stop, read colour sensor 0, blink it (arg = station)
   TURN_LEFT_NOFWD,
   TURN_LEFT,
   TURN_RIGHT,
   UTURN,
-  DROP,         // Ball drop (for now: blink green)
+  DROP,         // Ball release sequence
   BACK,         // Walk back TASK3_BALL_PLACE_BACK_DIS (IMU heading)
   STOP
 };
 struct T3Step {
   T3Op op;
-  int8_t arg; // DETECT: station 0..2
+  int8_t arg;   // DETECT: station 0..2
+  uint8_t skip; // DETECT: step after this station's Go&Place (taken when the colour does not match)
 };
-constexpr uint8_t TASK3_MAX_STEPS = 24;
+constexpr uint8_t TASK3_MAX_STEPS = 48;
 // Station order and the colour each one expects (colour ids: 0 red, 1 green, 2 blue)
 static const char *const T3_STATION_NAME[3] = {"RED", "BLUE", "GREEN"};
 static const uint8_t T3_STATION_COLOR[3] = {0, 2, 1};
@@ -1440,7 +1482,9 @@ struct Task3Controller {
   uint8_t pc = 0;     // Current step
   uint8_t phase = 0;  // Sub-phase inside the step (0 = begin)
   uint32_t stepStartMs = 0;
-  uint8_t box = 0;    // Target station for the ball (Tasks tab)
+  uint8_t box = 0;    // Station whose colour is the target (for the UI)
+  uint8_t targetColor = 0; // Colour id the ball goes to (0 red, 1 green, 2 blue)
+  bool placed = false; // Ball released at a station this run
   int8_t colorRead[3] = {-1, -1, -1};
   float blankMm = 0.0f;
   float holdYaw = 0.0f;
@@ -1461,7 +1505,19 @@ struct Task3Controller {
       log("Start refused: grab/release sequence running");
       return;
     }
-    box = (uint8_t)constrain(boxOverride >= 0 ? (int)boxOverride : (int)roundf(g_settings.task.t3_box), 0, 2);
+    // Target colour: button override, else the ball colour from the grab, else the
+    // Tasks-tab BOX station's colour. Go&Place runs only at a junction whose colour
+    // read matches it; other junctions are passed. Colour ids: 0 red, 1 green, 2 blue.
+    static const uint8_t STATION_OF_COLOR[3] = {0, 2, 1};
+    const char *boxFrom = boxOverride >= 0 ? "button" : g_ballColor >= 0 ? "ball colour" : "Tasks tab";
+    if (boxOverride >= 0)
+      targetColor = T3_STATION_COLOR[constrain((int)boxOverride, 0, 2)];
+    else if (g_ballColor >= 0)
+      targetColor = (uint8_t)g_ballColor;
+    else
+      targetColor = T3_STATION_COLOR[constrain((int)roundf(g_settings.task.t3_box), 0, 2)];
+    box = STATION_OF_COLOR[targetColor % 3];
+    placed = false;
     buildProgram();
     for (int8_t &c : colorRead)
       c = -1;
@@ -1471,7 +1527,8 @@ struct Task3Controller {
     state = Task3State::RUNNING;
     blankMm = 0.0f;
     beginStep(0);
-    log("Start: %u steps, ball goes to the %s station (BOX = %u)", progLen, T3_STATION_NAME[box], box);
+    log("Start: ball colour %s (from the %s): Go&Place at the junction that reads %s",
+        COLOR_NAME[targetColor % 3], boxFrom, COLOR_NAME[targetColor % 3]);
   }
 
   void abort(const char *why) {
@@ -1516,8 +1573,7 @@ struct Task3Controller {
           gaitCtrl.stop();
           break;
         }
-        targetMm = (st.op == T3Op::FORWARD ? g_settings.task.t3_color_fwd_cm
-                                           : g_settings.task.t3_place_back_cm) * 10.0f;
+        targetMm = (st.op == T3Op::BACK ? g_settings.task.t3_place_back_cm : forwardCm(st.arg)) * 10.0f;
         if (targetMm <= 0.0f) {
           nextStep();
           break;
@@ -1545,8 +1601,9 @@ struct Task3Controller {
         }
       } else if (phase == 1) { // Lowered: steady reading
         if (fabsf(gaitCtrl.bodyHeightNow - gaitCtrl.bodyHeightGoal()) < 0.5f) {
-          sensors.readColor(); // Blocks ~0.9 s while standing low
-          const ColorReading &cr = sensors.color[1]; // Colour sensor 1 (2nd unit: LDR 10, LED 3)
+          sensors.readColor(0); // Colour sensor 1 only; blocks ~0.9 s while standing low
+          showBallColorLed(gaitCtrl.ballHeld);
+          const ColorReading &cr = sensors.color[0]; // Colour sensor 1 (LDR GPIO 9 / LED GPIO 11)
           const uint8_t c = cr.color_id;
           colorRead[st.arg] = (int8_t)c;
           log("%s station: colour sensor 1 reads %s (R%u G%u B%u)%s", T3_STATION_NAME[st.arg],
@@ -1566,25 +1623,55 @@ struct Task3Controller {
         }
         if (elapsed >= TASK3_COLOR_SHOW_MS) {
           setLed(false);
-          nextStep();
+          if (!placed && colorRead[st.arg] == (int8_t)targetColor) {
+            log("%s junction reads %s = ball colour -> Go&Place", T3_STATION_NAME[st.arg],
+                COLOR_NAME[targetColor % 3]);
+            nextStep();
+          } else {
+            log("%s junction reads %s%s -> continue", T3_STATION_NAME[st.arg],
+                COLOR_NAME[colorRead[st.arg] % 3], placed ? " (ball already placed)" : " (not the ball colour)");
+            blankMm = 0.0f;
+            beginStep(st.skip);
+          }
         }
       }
       break;
 
-    case T3Op::DROP:
+    case T3Op::DROP: // Ball release sequence (tilt, gripper opens slowly, level)
       if (phase == 0) {
         gaitCtrl.stop();
-        phase = 1;
-        stepStartMs = millis();
-        log("Ball drop: blinking green %lu s", (unsigned long)(TASK3_BALL_DROP_MS / 1000));
-        break;
-      }
-      blink(CRGB(0, 255, 0), elapsed, 125);
-      if (elapsed >= TASK3_BALL_DROP_MS) {
-        setLed(false);
+        if (gaitCtrl.robotAtRest() && gaitCtrl.poseSent) {
+          gaitCtrl.startRelease();
+          if (gaitCtrl.grabBusy()) {
+            phase = 1;
+            stepStartMs = millis();
+            log("Releasing the ball");
+          }
+        } else if (elapsed > TASK3_STEP_TIMEOUT_MS) {
+          fail("robot did not come to rest for the release");
+        }
+      } else if (!gaitCtrl.grabBusy()) {
+        log("Ball released");
+        placed = true;
         nextStep();
+      } else if (elapsed > TASK3_STEP_TIMEOUT_MS) {
+        fail("release sequence did not finish");
       }
       break;
+
+    case T3Op::FOLLOW_WALLS: { // Release point: both side ToFs see the segment walls
+      trackLineHoldingJunctions();
+      const bool walls = sensors.tof.wall_mm[TOF_LEFT] != 0xFFFF && sensors.tof.wall_mm[TOF_RIGHT] != 0xFFFF;
+      const uint32_t sampleMs = max(sensors.tof.sample_ms[TOF_LEFT], sensors.tof.sample_ms[TOF_RIGHT]);
+      if (debounced(walls, sampleMs, juncSampleMs, juncCount, 3)) { // No junction blanking here
+        log("Walls on both sides (L %u, R %u mm) after %.0f mm", sensors.tof.wall_mm[TOF_LEFT],
+            sensors.tof.wall_mm[TOF_RIGHT], gaitCtrl.getDistanceWalked());
+        nextStep();
+      } else if (elapsed > TASK3_STEP_TIMEOUT_MS) {
+        fail("no walls on both sides within %lu s", (unsigned long)(TASK3_STEP_TIMEOUT_MS / 1000));
+      }
+      break;
+    }
 
     case T3Op::TURN_LEFT_NOFWD:
     case T3Op::TURN_LEFT:
@@ -1606,7 +1693,7 @@ struct Task3Controller {
       currentMode = ControlMode::STOP;
       state = Task3State::DONE;
       statusDirty = true;
-      log("Task 3 complete");
+      log(placed ? "Task 3 complete" : "Task 3 complete - WARNING: no junction matched the ball colour, ball not released");
       break;
     }
   }
@@ -1626,6 +1713,7 @@ struct Task3Controller {
     doc["step_ms"] = now - stepStartMs;
     doc["pc"] = pc;
     doc["box"] = state == Task3State::IDLE ? (int)roundf(g_settings.task.t3_box) : box;
+    doc["ball_color"] = g_ballColor;
     JsonArray steps = doc["steps"].to<JsonArray>();
     char label[48];
     for (uint8_t i = 0; i < progLen; i++) {
@@ -1647,7 +1735,7 @@ struct Task3Controller {
 private:
   void add(T3Op op, int8_t arg = 0) {
     if (progLen < TASK3_MAX_STEPS)
-      prog[progLen++] = {op, arg};
+      prog[progLen++] = {op, arg, 0};
   }
 
   void buildProgram() {
@@ -1655,34 +1743,53 @@ private:
     for (int8_t station = 0; station < 3; station++) {
       add(T3Op::FOLLOW_T); // MoveUntilDetectColor(station colour)
       add(T3Op::FORWARD);
+      const uint8_t detect = progLen;
       add(T3Op::DETECT, station);
-      if (station == box) { // GoAndPlace
+      { // GoAndPlace (run only if this junction's colour matches the ball)
+        add(T3Op::FORWARD, 1);      // Before the left turn
         add(T3Op::TURN_LEFT_NOFWD);
-        add(T3Op::FOLLOW_T);
+        add(T3Op::FOLLOW_WALLS);    // Into the colour segment (walls both sides)
+        add(T3Op::FORWARD, 2);      // On to the release point
         add(T3Op::DROP);
         add(T3Op::BACK);
         add(T3Op::UTURN);
         add(T3Op::FOLLOW_T);
         add(T3Op::TURN_LEFT);
       }
+      prog[detect].skip = progLen; // No match: continue from here
     }
     add(T3Op::FOLLOW_RIGHT);
     add(T3Op::TURN_RIGHT);
     add(T3Op::FOLLOW_T);
+    add(T3Op::FORWARD, 3); // Final move past the last T before stopping
     add(T3Op::STOP);
+  }
+
+  // FORWARD distances (Tasks tab): 0 past the T for the colour read, 1 before
+  // the left turn, 2 from where both walls appear to the release point
+  static float forwardCm(int8_t which) {
+    return which == 1 ? g_settings.task.t3_pre_turn_cm
+         : which == 2 ? g_settings.task.t3_release_fwd_cm
+         : which == 3 ? g_settings.task.t3_end_fwd_cm
+                      : g_settings.task.t3_color_fwd_cm;
   }
 
   void stepLabel(const T3Step &st, char *buf, size_t len) const {
     switch (st.op) {
     case T3Op::FOLLOW_T: snprintf(buf, len, "Line follow until T"); break;
     case T3Op::FOLLOW_RIGHT: snprintf(buf, len, "Line follow until right"); break;
-    case T3Op::FORWARD: snprintf(buf, len, "Forward %.1f cm", g_settings.task.t3_color_fwd_cm); break;
-    case T3Op::DETECT: snprintf(buf, len, "Lower to %.0f mm, read colour 1 (%s)", g_settings.task.t3_read_height, T3_STATION_NAME[st.arg]); break;
+    case T3Op::FORWARD:
+      snprintf(buf, len, "Forward %.1f cm%s", forwardCm(st.arg),
+               st.arg == 1 ? " (before the left turn)" : st.arg == 2 ? " (to the release point)"
+               : st.arg == 3 ? " (to the finish)" : "");
+      break;
+    case T3Op::FOLLOW_WALLS: snprintf(buf, len, "Line follow until walls left and right"); break;
+    case T3Op::DETECT: snprintf(buf, len, "Read colour 1 at %s junction: Go&Place if it matches", T3_STATION_NAME[st.arg]); break;
     case T3Op::TURN_LEFT_NOFWD: snprintf(buf, len, "Turn left line (no forward)"); break;
     case T3Op::TURN_LEFT: snprintf(buf, len, "Turn left line"); break;
     case T3Op::TURN_RIGHT: snprintf(buf, len, "Turn right line"); break;
     case T3Op::UTURN: snprintf(buf, len, "U-turn line"); break;
-    case T3Op::DROP: snprintf(buf, len, "Ball drop (green blink)"); break;
+    case T3Op::DROP: snprintf(buf, len, "Release the ball"); break;
     case T3Op::BACK: snprintf(buf, len, "Back %.1f cm", g_settings.task.t3_place_back_cm); break;
     case T3Op::STOP: snprintf(buf, len, "Stop"); break;
     }
@@ -1694,7 +1801,7 @@ private:
     stepStartMs = millis();
     statusDirty = true;
     const T3Op op = prog[pc].op;
-    if (op == T3Op::FOLLOW_T || op == T3Op::FOLLOW_RIGHT) {
+    if (op == T3Op::FOLLOW_T || op == T3Op::FOLLOW_RIGHT || op == T3Op::FOLLOW_WALLS) {
       gaitCtrl.resetDistanceWalked();
       resetLineFollowState();
       juncCount = 0;
@@ -1720,7 +1827,7 @@ private:
   }
   void setLed(bool on) {
     if (!on && ledOn)
-      sensors.setIndicator(CRGB::Black);
+      sensors.setIndicator(indicatorIdleColor());
     ledOn = on;
   }
 
@@ -2429,6 +2536,7 @@ void updateSensors() {
   if (flag_readColor) {
     flag_readColor = false;
     sensors.readColor();
+    showBallColorLed(gaitCtrl.ballHeld);
     for (int s = 0; s < 2; s++) {
       const ColorReading &c = sensors.color[s];
       Serial.printf("[COLOR] S%d: %u (R:%u G:%u B:%u | dark:%u)\n", s + 1, c.color_id,
@@ -2486,6 +2594,41 @@ void updateServos() {
   // C. Update kinematics & drive hardware servos
   gaitCtrl.update(CONTROL_LOOP_MS, currentTargets);
   servos.write(currentTargets);
+
+  // C1. Grab, first step: small steps forward / back until the front ToF reads
+  // grab_tof_mm +/- grab_tof_tol_mm (no reading = too far), then stand still
+  if (gaitCtrl.grabState == GRAB_APPROACH) {
+    const int d = frontToFMm();
+    const float lim = g_settings.gripper.grab_tof_mm, tol = g_settings.gripper.grab_tof_tol_mm;
+    const bool timedOut = millis() - gaitCtrl.grabTimerMs > GRAB_APPROACH_TIMEOUT_MS;
+    float stride = 0.0f;
+    if (!timedOut) {
+      if (d < 0 || d > lim + tol)
+        stride = 1.0f; // Too far (or nothing seen): step closer
+      else if (d < lim - tol)
+        stride = -1.0f; // Too close: step back
+    }
+    gaitCtrl.steerTarget = 0.0f;
+    gaitCtrl.turnTarget = 0.0f;
+    gaitCtrl.strideTarget = stride;
+    gaitCtrl.liftTarget = stride != 0.0f ? 1.0f : 0.0f;
+    if (stride == 0.0f && gaitCtrl.robotAtRest()) {
+      Serial.printf("[GRAB] Approach %s: front ToF %d mm (target %.0f +/- %.0f)\n",
+                    timedOut ? "timed out" : "done", d, lim, tol);
+      gaitCtrl.approachDone();
+    }
+  }
+
+  // C2. Grab: read the ball colour while standing still, then lower
+  if (gaitCtrl.grabState == GRAB_COLOR) {
+    rememberBallColor("Grab");
+    gaitCtrl.colorRead();
+  }
+  if (gaitCtrl.ballReleased) { // Ball gone: colour detector LED off
+    gaitCtrl.ballReleased = false;
+    sensors.setColorLed(1, CRGB::Black);
+    sensors.setIndicator(CRGB::Black); // Ball gone: indicator off
+  }
 
   // D. Deferred IMU calibration: only once fully at rest in the stand pose
   // (blocks ~2.2 s; servos hold the stand pose meanwhile)

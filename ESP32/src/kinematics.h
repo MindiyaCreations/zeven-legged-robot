@@ -77,8 +77,8 @@ constexpr float TURN_STEP_FACTOR = 0.6f;  // pivot turn uses this fraction of th
 constexpr uint32_t RAMP_MS = 500; // ramp step length / lift in or out (soft start, no current surges)
 
 // ---- Ball grab mechanism ----
-constexpr uint32_t GRAB_WAIT_MS = 2000;    // ms, wait while grabbing / releasing
-constexpr float GRAB_SWEEP_DPS = 30.0f;    // deg per second, slow grab servo sweep
+constexpr float GRAB_SWEEP_DPS = 30.0f;    // deg per second, default gripper sweep (abort / home)
+constexpr uint32_t GRAB_SETTLE_MS = 300;   // ms, pause once the gripper has finished its move
 constexpr float GRAB_WALK_STEP_MM = 10.0f; // mm, step length for this small walk
 constexpr float GRAB_WALK_LIFT_MM = 10.0f; // mm, foot lift for this small walk
 
@@ -112,6 +112,8 @@ enum GrabState {
   GRAB_LOWER,
   GRAB_WALK,
   GRAB_WALK_STOP,
+  GRAB_APPROACH, // Main loop steps fwd/back until the front ToF is at grab_tof_mm +/- tol
+  GRAB_COLOR,   // In place, gripper not closed yet: main loop reads the ball colour
   GRAB_HOLD,
   GRAB_RAISE,
   RELEASE_TILT, // Tilting to the release leg heights (gripper not moved yet)
@@ -244,6 +246,9 @@ public:
   float grabWalkedMm = 0.0f;
   float grabServoNow = DEFAULT_GRAB_HOME_ANGLE;
   float grabServoTarget = DEFAULT_GRAB_HOME_ANGLE;
+  bool ballHeld = false; // Grabbed: gripper stays locked at the grab angle until a release
+  bool ballReleased = false; // Set when a release finishes (cleared by the main loop)
+  float sweepDps = GRAB_SWEEP_DPS; // Current gripper sweep speed (deg/s)
   float grabAngle = DEFAULT_GRAB_ANGLE;
   float releaseAngle = DEFAULT_RELEASE_ANGLE;
 
@@ -364,6 +369,16 @@ public:
   // ---- ball grab / release ----
   void grabServoJump(float angle) { grabServoNow = grabServoTarget = angle; }
 
+  // Move the gripper to `angle` so that the move takes `seconds` (0 = at once)
+  void moveGripperOver(float angle, float seconds) {
+    if (seconds < 0.05f) {
+      grabServoJump(angle);
+      return;
+    }
+    grabServoTarget = angle;
+    sweepDps = fmaxf(fabsf(angle - grabServoNow) / seconds, 1.0f);
+  }
+
   bool grabArrived() const {
     return (fabsf(grabServoNow - grabServoTarget) < 0.5f) &&
            (fabsf(bodyHeightNow - bodyHeightGoal()) < 0.5f);
@@ -385,11 +400,12 @@ public:
   void startGrab() {
     if (!grabReady())
       return;
-    // Body down and forward first; the gripper closes last (GRAB_WALK_STOP)
-    grabDrop = bodyHeightTarget - g_settings.gripper.grab_height; // Down to the grab height
-    poseSent = false;
-    grabState = GRAB_LOWER;
-    Serial.println(F("grabbing: body down, then forward, gripper last"));
+    // Read the colour (standing), lower, close the gripper, walk forward, stand up
+    grabWalking = true;     // Small, slow steps (GRAB_WALK_STEP_MM) for the approach
+    grabTimerMs = millis();
+    grabState = GRAB_APPROACH; // Main loop positions on the front ToF, then approachDone()
+    Serial.printf("[GRAB] Approaching until the front ToF reads %.0f +/- %.0f mm\n",
+                  g_settings.gripper.grab_tof_mm, g_settings.gripper.grab_tof_tol_mm);
   }
 
   void startRelease() {
@@ -401,6 +417,24 @@ public:
     grabState = RELEASE_TILT;
     Serial.printf("[GRAB] Releasing: tilting (front %.0f mm, back %.0f mm), then servo %.1f deg\n",
                   g_settings.gripper.release_front, g_settings.gripper.release_back, releaseAngle);
+  }
+
+  // Approach finished (at rest at the ToF distance, or timed out): read the colour next
+  void approachDone() {
+    if (grabState != GRAB_APPROACH)
+      return;
+    grabWalking = false;
+    grabState = GRAB_COLOR; // Main loop reads the ball colour, then colorRead()
+  }
+
+  // Ball colour read (GRAB_COLOR): now lower the body
+  void colorRead() {
+    if (grabState != GRAB_COLOR)
+      return;
+    grabDrop = bodyHeightTarget - g_settings.gripper.grab_height; // Down to the grab height
+    poseSent = false;
+    grabState = GRAB_LOWER;
+    Serial.println(F("[GRAB] Colour read -> body down"));
   }
 
   // 's' during the grab: stop walking, arm back, body up
@@ -415,6 +449,7 @@ public:
     grabDrop = 0.0f;
     releasePitchTarget = 0.0f;
     grabServoTarget = g_settings.gripper.home_angle;
+    sweepDps = GRAB_SWEEP_DPS;
     poseSent = false;
     grabState = GRAB_RAISE;
     Serial.println(F("grab aborted, arm back and body up"));
@@ -427,14 +462,11 @@ public:
 
     case GRAB_LOWER:
       if (grabArrived()) {
-        grabWalking = true;
-        grabWalkedMm = 0.0f;
-        steer = steerTarget = 0.0f;
-        strideTarget = 1.0f;
-        turnTarget = 0.0f;
-        liftTarget = 1.0f;
-        grabState = GRAB_WALK;
-        Serial.println(F("walking forward a little"));
+        moveGripperOver(grabAngle, g_settings.gripper.grab_time); // Gripping time = how slowly it closes
+        grabTimerMs = millis();
+        grabState = GRAB_HOLD;
+        Serial.printf("[GRAB] Down -> gripper closing to %.1f deg over %.1f s\n", grabAngle,
+                      g_settings.gripper.grab_time);
       }
       break;
 
@@ -455,20 +487,28 @@ public:
     case GRAB_WALK_STOP:
       if (robotAtRest() && grabArrived()) {
         grabWalking = false;
-        grabServoJump(grabAngle); // Gripper moves last, once low and in place
-        grabTimerMs = millis();
-        grabState = GRAB_HOLD;
-        Serial.printf("[GRAB] In place -> gripper to %.1f deg\n", grabAngle);
+        grabDrop = 0.0f;
+        poseSent = false;
+        grabState = GRAB_RAISE;
+        Serial.println(F("[GRAB] Getting up, gripper stays locked on the ball"));
       }
       break;
 
-    case GRAB_HOLD:
-      if (millis() - grabTimerMs >= GRAB_WAIT_MS) {
-        grabDrop = 0.0f;
-        poseSent = false;
-        grabServoTarget = g_settings.gripper.home_angle;
-        grabState = GRAB_RAISE;
-        Serial.println(F("getting up, servo sweeping back"));
+    case GRAB_HOLD: // Gripper closing; the robot only walks once it is done
+      if (grabServoNow != grabServoTarget) {
+        grabTimerMs = millis();
+        break;
+      }
+      if (millis() - grabTimerMs >= GRAB_SETTLE_MS) {
+        ballHeld = true; // Gripper stays locked at the grab angle from here on
+        grabWalking = true;
+        grabWalkedMm = 0.0f;
+        steer = steerTarget = 0.0f;
+        strideTarget = 1.0f;
+        turnTarget = 0.0f;
+        liftTarget = 1.0f;
+        grabState = GRAB_WALK;
+        Serial.println(F("[GRAB] Gripper closed -> walking forward a little"));
       }
       break;
 
@@ -481,16 +521,24 @@ public:
 
     case RELEASE_TILT:
       if (releasePitchNow == releasePitchTarget && grabArrived()) {
-        grabServoJump(releaseAngle); // Gripper moves last, once tilted
+        // From where it is (the locked grab angle); releasing time = how slowly it opens
+        moveGripperOver(releaseAngle, g_settings.gripper.release_time);
         grabTimerMs = millis();
         grabState = RELEASE_WAIT;
-        Serial.printf("[GRAB] Tilted -> gripper to %.1f deg\n", releaseAngle);
+        Serial.printf("[GRAB] Tilted -> gripper opening to %.1f deg over %.1f s\n", releaseAngle,
+                      g_settings.gripper.release_time);
       }
       break;
 
     case RELEASE_WAIT:
-      if (millis() - grabTimerMs >= GRAB_WAIT_MS) {
+      if (grabServoNow != grabServoTarget) { // Still opening
+        grabTimerMs = millis();
+        break;
+      }
+      if (millis() - grabTimerMs >= GRAB_SETTLE_MS) {
         grabServoJump(g_settings.gripper.home_angle);
+        ballHeld = false;
+        ballReleased = true; // Main loop turns the colour detector LED off
         releasePitchTarget = 0.0f; // Level body back out
         poseSent = false;
         grabState = GRAB_IDLE;
@@ -505,7 +553,7 @@ public:
     if (grabServoNow == grabServoTarget)
       return;
     grabServoNow = rampTo_k(grabServoNow, grabServoTarget,
-                            GRAB_SWEEP_DPS * (float)dtMs / 1000.0f);
+                            sweepDps * (float)dtMs / 1000.0f);
   }
 
   // ---- main update ----

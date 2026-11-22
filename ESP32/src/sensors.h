@@ -175,6 +175,12 @@ public:
         FastLED.show();
     }
 
+    // Colour sensor s's own WS2812B (s = 0: sensor 1, 1: sensor 2)
+    void setColorLed(uint8_t s, const CRGB &c) {
+        _ledCol[s & 1][0] = c;
+        FastLED.show();
+    }
+
     /**
      * Zero-rate gyro bias and stationary attitude calibration.
      * Call when robot is stationary (e.g. standing stable).
@@ -233,6 +239,7 @@ public:
         Wire1.begin(I2C1_SDA, I2C1_SCL);
         Wire1.setClock(400000);
         Wire1.setTimeOut(25);
+        delay(I2C_POWERUP_DELAY_MS); // Let the buses and sensors power up before the first access
 
         initIMU();
         initToF();
@@ -368,22 +375,29 @@ public:
      * measure the ambient dark level, strobe red/green/blue on each unit's
      * WS2812B, subtract the ambient baseline, classify the dominant reflection
      * (0=Red, 1=Green, 2=Blue) per sensor and show it briefly on each LED.
-     * Blocks for ~0.9 s. Returns sensor 1's color.
+     * Blocks for ~0.9 s. sensor: 0 = colour sensor 1 (LDR 9 / LED 11), 1 = colour
+     * sensor 2 (LDR 10 / LED 3), -1 = both. Only the sensor(s) in use are lit and
+     * read. The result is shown on that sensor's LED and on the indicator LED for
+     * 600 ms (the indicator then goes back to what it showed). Returns the colour
+     * of the sensor read (sensor 1 when both).
      */
-    uint8_t readColor() {
+    uint8_t readColor(int8_t sensor = -1) {
         static const CRGB strobe[3] = {CRGB(255, 0, 0), CRGB(0, 255, 0), CRGB(0, 0, 255)};
         static const uint8_t ldrPin[2] = {PIN_COL1_LDR, PIN_COL2_LDR};
+        const int s0 = sensor < 0 ? 0 : (sensor & 1);
+        const int s1 = sensor < 0 ? 1 : (sensor & 1);
 
         // Dark (ambient) baseline, then one reading per strobe color
         uint16_t level[2][4]; // [sensor][dark, r, g, b]
         for (int c = 0; c < 4; c++) {
-            _ledCol[0][0] = _ledCol[1][0] = (c == 0) ? CRGB(CRGB::Black) : strobe[c - 1];
+            for (int s = s0; s <= s1; s++)
+                _ledCol[s][0] = (c == 0) ? CRGB(CRGB::Black) : strobe[c - 1];
             FastLED.show();
             delay(50); // Optical & LDR settling
-            for (int s = 0; s < 2; s++) level[s][c] = sampleLdrAverage(ldrPin[s], 8);
+            for (int s = s0; s <= s1; s++) level[s][c] = sampleLdrAverage(ldrPin[s], 8);
         }
 
-        for (int s = 0; s < 2; s++) {
+        for (int s = s0; s <= s1; s++) {
             ColorReading &out = color[s];
             out.dark = level[s][0];
             out.color_id = 0;
@@ -394,12 +408,16 @@ public:
             }
             _ledCol[s][0] = strobe[out.color_id]; // Visual feedback for 600 ms
         }
+        const CRGB indicatorBefore = _ledIndicator[0];
+        _ledIndicator[0] = strobe[color[s0].color_id]; // Indicator shows the result too
         FastLED.show();
         delay(600);
-        _ledCol[0][0] = _ledCol[1][0] = CRGB::Black;
+        for (int s = s0; s <= s1; s++)
+            _ledCol[s][0] = CRGB::Black;
+        _ledIndicator[0] = indicatorBefore;
         FastLED.show();
         colorReadMs = millis() | 1; // Never 0 once read
-        return color[0].color_id;
+        return color[s0].color_id;
     }
 
 private:
@@ -463,19 +481,33 @@ private:
         return true;
     }
 
+    // The BMI160 sometimes does not answer right after power-up: probe it
+    // (chip ID 0xD1 at 0x68 or 0x69) up to IMU_INIT_TRIES times, then soft-reset it
     bool initIMU() {
         imu.ok = false;
-        for (uint8_t addr : {BMI160_ADDR, (uint8_t)(BMI160_ADDR + 1)}) { // SDO low / high
-            if (i2cRead8(addr, BMI160_REG_CHIPID) >= 0) {
-                _bmi160_addr = addr;
-                imu.ok = true;
-                break;
+        int id = -1;
+        for (uint8_t attempt = 1; attempt <= IMU_INIT_TRIES && !imu.ok; attempt++) {
+            for (uint8_t addr : {BMI160_ADDR, (uint8_t)(BMI160_ADDR + 1)}) { // SDO low / high
+                id = i2cRead8(addr, BMI160_REG_CHIPID);
+                if (id == 0xD1) {
+                    _bmi160_addr = addr;
+                    imu.ok = true;
+                    if (attempt > 1)
+                        Serial.printf("[IMU] BMI160 answered on attempt %u\n", attempt);
+                    break;
+                }
             }
+            if (!imu.ok)
+                delay(IMU_INIT_RETRY_MS);
         }
         if (!imu.ok) {
-            Serial.println("[WARN] BMI160 IMU not responding on I2C0!");
+            Serial.printf("[WARN] BMI160 IMU not responding on I2C0 after %u tries (last ID read %d)\n",
+                          IMU_INIT_TRIES, id);
             return false;
         }
+
+        i2cWrite(_bmi160_addr, BMI160_REG_CMD, 0xB6); // Soft reset: known state after a warm reset
+        delay(60);                                    // >= 55 ms after the soft reset
 
         i2cWrite(_bmi160_addr, BMI160_REG_CMD, BMI160_CMD_ACC_MODE_NORMAL);
         delay(10);
@@ -527,8 +559,23 @@ private:
         delay(2);
     }
 
+    // Log every device answering on I2C0 (diagnostics before / after ToF start-up)
+    static void scanI2C0(const char *when) {
+        Serial.printf("[I2C0] %s:", when);
+        uint8_t n = 0;
+        for (uint8_t a = 1; a < 127; a++) {
+            if (i2cProbe(a)) {
+                Serial.printf(" 0x%02X", a);
+                n++;
+            }
+        }
+        Serial.println(n ? "" : " nothing");
+    }
+
     // Wake the ToFs one at a time (front has no XSHUT) and move each from the
-    // default 0x29 to its own address
+    // default 0x29 to its own address. Every sensor is retried; a front sensor
+    // that still fails is moved off 0x29 so it cannot collide with the left and
+    // right sensors, which also start at 0x29.
     void initToF() {
         static const int8_t   xshut[3] = {-1, PIN_TOFL_XSHUT, PIN_TOFR_XSHUT};
         static const uint8_t  addr[3]  = {TOF_FRONT_ADDR, TOFL_ADDR, TOFR_ADDR};
@@ -541,22 +588,49 @@ private:
         Serial.printf("[ToF] Waiting %lu ms (left/right off, front booting)...\n",
                       (unsigned long)TOF_BOOT_DELAY_MS);
         delay(TOF_BOOT_DELAY_MS); // Left/right fully off; front (always powered) finishes booting
-        recoverFrontToFAddress();
+        scanI2C0("before ToF start-up (expect IMU 0x68/0x69, OLED 0x3C, front ToF 0x29 or 0x32)");
 
         for (uint8_t i = 0; i < 3; i++) {
             if (xshut[i] >= 0) {
+                if (i2cProbe(0x29)) // Something (a failed front sensor) still sits on 0x29
+                    Serial.printf("[WARN] 0x29 is still occupied before the %s ToF starts\n", name[i]);
                 digitalWrite(xshut[i], HIGH);
                 Serial.printf("[ToF] %s switched on, waiting %lu ms before init...\n", name[i],
                               (unsigned long)TOF_BOOT_DELAY_MS);
                 delay(TOF_BOOT_DELAY_MS); // Let the sensor boot before talking to it
             }
-            tof.ok[i] = _tofSensors[i].begin(addr[i], false, &Wire);
+            tof.ok[i] = false;
+            for (uint8_t attempt = 1; attempt <= TOF_INIT_TRIES && !tof.ok[i]; attempt++) {
+                if (i == TOF_FRONT)
+                    recoverFrontToFAddress(); // Back to 0x29 if it kept 0x32 over a warm reset
+                tof.ok[i] = _tofSensors[i].begin(addr[i], false, &Wire);
+                if (!tof.ok[i]) {
+                    Serial.printf("[WARN] %s ToF init failed (try %u/%u)\n", name[i], attempt, TOF_INIT_TRIES);
+                    if (xshut[i] >= 0) { // Power-cycle it through XSHUT before the next try
+                        digitalWrite(xshut[i], LOW);
+                        delay(10);
+                        digitalWrite(xshut[i], HIGH);
+                    }
+                    delay(TOF_RETRY_MS);
+                }
+            }
             if (tof.ok[i]) {
                 _tofSensors[i].startRangeContinuous(33);
                 Serial.printf("[OK] %s ToF remapped to 0x%02X\n", name[i], addr[i]);
-            } else if (i == TOF_FRONT) {
-                Serial.println("[WARN] Front ToF init failed (power-cycle the robot; "
-                               "an XSHUT pin on the front sensor makes resets reliable)");
+            } else {
+                if (xshut[i] >= 0) {
+                    digitalWrite(xshut[i], LOW); // Keep a dead side sensor off the bus
+                } else if (i2cProbe(0x29)) {
+                    // Front answers but won't initialise: move it off 0x29 so it can't
+                    // collide with the left / right sensors that start there
+                    i2cWrite(0x29, 0x8A, TOF_FRONT_ADDR);
+                    delay(2);
+                    Serial.printf("[WARN] Front ToF moved off 0x29 to 0x%02X so the side sensors can start\n",
+                                  TOF_FRONT_ADDR);
+                }
+                Serial.printf("[FAIL] %s ToF not working%s\n", name[i],
+                              i == TOF_FRONT ? " (power-cycle the robot; an XSHUT pin on the front "
+                                               "sensor makes resets reliable)" : "");
             }
             if (i < 2) {
                 Serial.printf("[ToF] Waiting %lu ms before the next sensor...\n",
@@ -564,6 +638,9 @@ private:
                 delay(TOF_INIT_GAP_MS); // Gap before switching on the next sensor
             }
         }
+        scanI2C0("after ToF start-up (expect 0x30 right, 0x31 left, 0x32 front)");
+        Serial.printf("[ToF] Front %s | Left %s | Right %s\n", tof.ok[TOF_FRONT] ? "OK" : "FAIL",
+                      tof.ok[TOF_LEFT] ? "OK" : "FAIL", tof.ok[TOF_RIGHT] ? "OK" : "FAIL");
     }
 };
 

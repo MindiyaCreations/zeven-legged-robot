@@ -128,9 +128,10 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 
 ### Ball Gripper & Pitch-Tilt Release
 - Centralized NVS angles for Home ($75^\circ$), Grab ($20^\circ$), and Release ($140^\circ$).
-- **Grab:** the body lowers to the *total robot height while grabbing* (default 65 mm) and walks forward the *front movement distance* (default 5 mm) before closing — the gripper moves last, once the body is down and in place — then rises.
-- **Pitch-Tilt Release:** the front legs go to the *front leg height* (default 75 mm) and the back legs to the *back leg height* (default 125 mm), and only once tilted does the gripper open to the release angle, lowering the ball onto the drop zone before levelling back.
-- All four are in *Constant Calibration → Gripper* (saved in NVS; heights 50–150 mm, forward 0–100 mm).
+- **Grab:** first the robot takes small steps forward or back until the front ToF reads the *approach distance* ± *tolerance* (defaults 40 ± 5 mm, Gripper tab; no reading counts as too far; gives up after 10 s). Then, standing still, only colour sensor 2 (LDR GPIO 10 / LED GPIO 3) is lit and read for the **ball colour** and it is remembered for Task 3. Colour sensor 2's own LED and the indicator LED then stay lit in that colour until the ball is released (tasks that briefly use the indicator return it to the ball colour). Then the body lowers to the *total robot height while grabbing* (default 65 mm), the gripper closes and **stays locked on the ball**, and once it has finished the robot walks forward the *front movement distance* (default 5 mm) and stands up.
+- **Pitch-Tilt Release:** the front legs go to the *front leg height* (default 75 mm) and the back legs to the *back leg height* (default 125 mm), and only once tilted does the gripper sweep from the locked grab position to the release angle (then returns home), lowering the ball onto the drop zone before levelling back.
+- **Gripping / releasing time:** how long the gripper takes to close (grab) or open (release), which sets how slowly it moves (default 2 s each, 0–10 s; 0 = at once). A 0.3 s settle follows before the robot rises / levels.
+- All of these are in *Constant Calibration → Gripper* (saved in NVS; heights 50–150 mm, forward 0–100 mm, times 0–10 s).
 
 ### Task 1: Grid Navigation (`ControlMode::TASK1`)
 3 × 3 line grid, nodes 25 cm apart (numbering and routes in `ESP32/src/task1_routes.h`):
@@ -165,15 +166,15 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 - Any step that does not finish within `TASK2_STEP_TIMEOUT_MS` stops the robot with the reason logged.
 
 ### Task 3: Colour Stations & Ball Place (`ControlMode::TASK3`)
-Runs as a step program built at start from `BOX` (Tasks tab: 0 = red, 1 = blue, 2 = green station):
+Runs as a step program built at start from `BOX`: the station matching the **ball colour read during the grab** (stations are in the fixed order red, blue, green). Before any ball colour is read it uses the Tasks-tab `BOX` (0 = red, 1 = blue, 2 = green); the `T3 RED/GREEN/BLUE` button modes override it for testing.
 
-1. `MoveUntilDetectColor(Red)` → if `BOX = 0`: `GoAndPlace`
-2. `MoveUntilDetectColor(Blue)` → if `BOX = 1`: `GoAndPlace`
-3. `MoveUntilDetectColor(Green)` → if `BOX = 2`: `GoAndPlace`
-4. Line follow until a right turn, turn right (line), line follow until T, stop.
+1. `MoveUntilDetectColor` at the 1st junction → `GoAndPlace` **only if the colour read there matches the ball colour**, else continue
+2. The same at the 2nd junction
+3. The same at the 3rd junction (a ball already placed is never placed again)
+4. Line follow until a right turn, turn right (line), line follow until T, forward *after the last T* (default 10 cm, Tasks tab), stop.
 
-- **MoveUntilDetectColor:** line follow until T, forward `TASK3_DETECT_COLOR_FRONT_DIS` (default 10 cm, 0–100 cm, IMU heading), stop, lower the body to the colour reading height (default 80 mm, Tasks tab), read colour sensor 1 (`sensors.color[1]`, LDR GPIO 10 / LED GPIO 3) and light the indicator in that colour for 3 s (a mismatch with the station's colour is logged).
-- **GoAndPlace:** turn left line without the forward step, line follow until T, ball drop (for now: blink green 3 s), back `TASK3_BALL_PLACE_BACK_DIS` (default 10 cm, 0–100 cm, IMU heading), U-turn line, line follow until T, turn left line.
+- **MoveUntilDetectColor:** line follow until T, forward `TASK3_DETECT_COLOR_FRONT_DIS` (default 10 cm, 0–100 cm, IMU heading), stop, lower the body to the colour reading height (default 80 mm, Tasks tab), read only colour sensor 1 (`sensors.color[0]`, LDR GPIO 9 / LED GPIO 11; sensor 2 stays dark) and light the indicator in that colour for 3 s (a mismatch with the station's colour is logged).
+- **GoAndPlace:** forward *before the left turn* (default 10 cm, Tasks tab), turn left line without the forward step, line follow until the left and right ToF both see walls (the colour segment), forward *to the release point* (default 5 cm, Tasks tab), **ball release sequence**, back `TASK3_BALL_PLACE_BACK_DIS` (default 10 cm, 0–100 cm, IMU heading), U-turn line, line follow until T, turn left line.
 - Junctions are ignored for `TASK3_JUNCTION_BLANK_MM` after each turn (the turn ends at the junction it turned at).
 - **Start:** `T3 RED` / `T3 GREEN` / `T3 BLUE` in the Button 1 list (ball to that station, overriding the Tasks-tab BOX), or `▶ START TASK 3` in the dashboard (uses the Tasks-tab BOX). The *Task 3* card shows the three stations (colour read, ✓/✗, ★ ball station), the whole program with the current step, junction, distance and an event log (`{"type":"task3"}` / `{"type":"task3_log"}`; serial `[TASK3] ...`).
 

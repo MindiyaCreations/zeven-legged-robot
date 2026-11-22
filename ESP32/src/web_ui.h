@@ -1010,7 +1010,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div class="t1-info">
           <div class="t1-row"><span>State</span><b id="t3StateTxt">IDLE</b></div>
           <div class="t1-row"><span>Step</span><b id="t3Step" class="mono">–</b></div>
-          <div class="t1-row"><span>Ball station (BOX)</span><b id="t3Box" class="mono">–</b></div>
+          <div class="t1-row"><span>Ball colour (grab)</span><b id="t3Ball" class="mono">–</b></div>
+          <div class="t1-row"><span>Target junction</span><b id="t3Box" class="mono">–</b></div>
           <div class="t1-row"><span>Line / junction</span><b id="t3Junc" class="mono">–</b></div>
           <div class="t1-row"><span>Distance travelled</span><b id="t3Dist" class="mono">–</b></div>
         </div>
@@ -1330,12 +1331,24 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div style="font-size: 0.70rem; color: var(--accent-cyan); font-weight: 700; margin: 10px 0 4px;">GRAB BALL</div>
         <div class="slider-group">
           <div class="slider-item">
+            <div class="slider-label"><span>Approach: front ToF distance to stop at</span><span id="val_grip_tof">40 mm</span></div>
+            <input type="range" id="p_grip_tof" min="10" max="300" step="1" value="40" oninput="updateCalLabel('grip_tof', this.value, ' mm')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Approach: distance tolerance (±)</span><span id="val_grip_tof_tol">5 mm</span></div>
+            <input type="range" id="p_grip_tof_tol" min="1" max="50" step="1" value="5" oninput="updateCalLabel('grip_tof_tol', this.value, ' mm')">
+          </div>
+          <div class="slider-item">
             <div class="slider-label"><span>Total robot height while grabbing</span><span id="val_grip_grab_h">65 mm</span></div>
             <input type="range" id="p_grip_grab_h" min="50" max="150" step="1" value="65" oninput="updateCalLabel('grip_grab_h', this.value, ' mm')">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Front movement distance</span><span id="val_grip_grab_fwd">5 mm</span></div>
             <input type="range" id="p_grip_grab_fwd" min="0" max="100" step="1" value="5" oninput="updateCalLabel('grip_grab_fwd', this.value, ' mm')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Gripping time (how long the gripper takes to close)</span><span id="val_grip_grab_t">2.0 s</span></div>
+            <input type="range" id="p_grip_grab_t" min="0" max="10" step="0.1" value="2.0" oninput="updateCalLabel('grip_grab_t', Number(this.value).toFixed(1), ' s')">
           </div>
         </div>
         <div style="font-size: 0.70rem; color: var(--accent-cyan); font-weight: 700; margin: 10px 0 4px;">RELEASE BALL</div>
@@ -1347,6 +1360,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <div class="slider-item">
             <div class="slider-label"><span>Front leg height</span><span id="val_grip_rel_front">75 mm</span></div>
             <input type="range" id="p_grip_rel_front" min="50" max="150" step="1" value="75" oninput="updateCalLabel('grip_rel_front', this.value, ' mm')">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Releasing time (how long the gripper takes to open)</span><span id="val_grip_rel_t">2.0 s</span></div>
+            <input type="range" id="p_grip_rel_t" min="0" max="10" step="0.1" value="2.0" oninput="updateCalLabel('grip_rel_t', Number(this.value).toFixed(1), ' s')">
           </div>
         </div>
         <button class="primary" style="margin-top: 6px;" onclick="applyGripperCal(true)">💾 SAVE GRIPPER TO FLASH</button>
@@ -1377,6 +1394,18 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <div class="slider-item">
             <div class="slider-label"><span>Forward past the T before reading (TASK3_DETECT_COLOR_FRONT_DIS)</span><span id="val_task_t3_fwd">10.0 cm</span></div>
             <input type="range" id="p_task_t3_fwd" min="0" max="100" step="0.5" value="10" oninput="updateCalLabel('task_t3_fwd', Number(this.value).toFixed(1), ' cm')" onchange="applyTaskCal(false)">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Forward after the colour read, before the left turn</span><span id="val_task_t3_pre">10.0 cm</span></div>
+            <input type="range" id="p_task_t3_pre" min="0" max="100" step="0.5" value="10.0" oninput="updateCalLabel('task_t3_pre', Number(this.value).toFixed(1), ' cm')" onchange="applyTaskCal(false)">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Forward from both walls to the release point</span><span id="val_task_t3_rel">5.0 cm</span></div>
+            <input type="range" id="p_task_t3_rel" min="0" max="100" step="0.5" value="5.0" oninput="updateCalLabel('task_t3_rel', Number(this.value).toFixed(1), ' cm')" onchange="applyTaskCal(false)">
+          </div>
+          <div class="slider-item">
+            <div class="slider-label"><span>Forward after the last T, before stopping</span><span id="val_task_t3_end">10.0 cm</span></div>
+            <input type="range" id="p_task_t3_end" min="0" max="100" step="0.5" value="10" oninput="updateCalLabel('task_t3_end', Number(this.value).toFixed(1), ' cm')" onchange="applyTaskCal(false)">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Back after the ball drop (TASK3_BALL_PLACE_BACK_DIS)</span><span id="val_task_t3_back">10.0 cm</span></div>
@@ -1792,6 +1821,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       grab_walk: parseFloat(document.getElementById('p_grip_grab_fwd').value),
       release_back: parseFloat(document.getElementById('p_grip_rel_back').value),
       release_front: parseFloat(document.getElementById('p_grip_rel_front').value),
+      grab_time: parseFloat(document.getElementById('p_grip_grab_t').value),
+      grab_tof_mm: parseFloat(document.getElementById('p_grip_tof').value),
+      grab_tof_tol_mm: parseFloat(document.getElementById('p_grip_tof_tol').value),
+      release_time: parseFloat(document.getElementById('p_grip_rel_t').value),
       save: save
     };
     sendApiOrWs('/api/settings/gripper', payload, save ? '💾 Gripper angles saved via REST/WS' : 'Gripper applied');
@@ -1808,6 +1841,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       t3_place_back_cm: parseFloat(document.getElementById('p_task_t3_back').value),
       t3_box: parseFloat(document.getElementById('p_task_t3_box').value),
       t3_read_height: parseFloat(document.getElementById('p_task_t3_read_h').value),
+      t3_pre_turn_cm: parseFloat(document.getElementById('p_task_t3_pre').value),
+      t3_release_fwd_cm: parseFloat(document.getElementById('p_task_t3_rel').value),
+      t3_end_fwd_cm: parseFloat(document.getElementById('p_task_t3_end').value),
       save: save
     };
     sendApiOrWs('/api/settings/task', payload, save ? '💾 Task constants saved via REST/WS' : 'Task constants applied');
@@ -2347,6 +2383,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     ['grip_rel', 'gripper', 'release', '°'],
     ['grip_grab_h', 'gripper', 'grab_height', ' mm'], ['grip_grab_fwd', 'gripper', 'grab_walk', ' mm'],
     ['grip_rel_back', 'gripper', 'release_back', ' mm'], ['grip_rel_front', 'gripper', 'release_front', ' mm'],
+    ['grip_grab_t', 'gripper', 'grab_time', ' s'], ['grip_rel_t', 'gripper', 'release_time', ' s'],
+    ['grip_tof', 'gripper', 'grab_tof_mm', ' mm'], ['grip_tof_tol', 'gripper', 'grab_tof_tol_mm', ' mm'],
     ['task_t1_rev', 'task', 't1_reverse_cm', ' cm'],
     ['task_t2_gap', 'task', 't2_min_gap_cm', ' cm'],
     ['task_t2_trim', 'task', 't2_back_trim_cm', ' cm'],
@@ -2354,6 +2392,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     ['task_t3_back', 'task', 't3_place_back_cm', ' cm'],
     ['task_t3_box', 'task', 't3_box', (v) => t3BoxSuffix(v)],
     ['task_t3_read_h', 'task', 't3_read_height', ' mm'],
+    ['task_t3_pre', 'task', 't3_pre_turn_cm', ' cm'], ['task_t3_rel', 'task', 't3_release_fwd_cm', ' cm'],
+    ['task_t3_end', 'task', 't3_end_fwd_cm', ' cm'],
   ];
 
   function populateSettings(cfg) {
@@ -2600,7 +2640,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     const started = s.state !== 'IDLE';
     setT1('t3StateTxt', s.state + '  (' + (s.step_ms / 1000).toFixed(1) + ' s in step)');
     setT1('t3Step', started && s.steps.length ? (s.pc + 1) + ' / ' + s.steps.length + ' · ' + s.steps[s.pc] : '–');
-    setT1('t3Box', s.box + ' · ' + T3_STATIONS[s.box]);
+    setT1('t3Ball', s.ball_color >= 0 ? COLOR_IDS[s.ball_color] : 'not read yet (uses Tasks-tab BOX)');
+    setT1('t3Box', T3_STATIONS[s.box] + ' (Go&Place only where the colour read matches)');
     setT1('t3Junc', s.junction + ' · 0x' + s.line_mask.toString(16).toUpperCase().padStart(2, '0'));
     setT1('t3Dist', s.dist_mm + ' mm');
     const ev = document.getElementById('t3Event');
