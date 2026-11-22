@@ -71,6 +71,41 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     border: 1px solid currentColor;
     font-family: 'JetBrains Mono', monospace;
   }
+
+  /* Full-page red overlay while the robot is not connected */
+  .disc-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(127, 29, 29, 0.55);
+    backdrop-filter: blur(5px) grayscale(0.7);
+    -webkit-backdrop-filter: blur(5px) grayscale(0.7);
+  }
+  .disc-overlay.show { display: flex; }
+  .disc-card {
+    text-align: center;
+    padding: 28px 40px;
+    border-radius: 16px;
+    background: rgba(15, 23, 42, 0.94);
+    border: 2px solid var(--accent-red);
+    animation: disc-pulse 1.6s ease-in-out infinite;
+  }
+  .disc-card svg { color: var(--accent-red); }
+  .disc-title {
+    color: var(--accent-red);
+    font: 800 2rem 'JetBrains Mono', monospace;
+    letter-spacing: 4px;
+    margin-top: 6px;
+  }
+  .disc-sub { color: #e2e8f0; margin-top: 8px; font-size: 0.85rem; }
+  @keyframes disc-pulse {
+    0%, 100% { box-shadow: 0 0 18px rgba(248, 113, 113, 0.35); }
+    50%      { box-shadow: 0 0 42px rgba(248, 113, 113, 0.75); }
+  }
   .status-dot {
     width: 8px;
     height: 8px;
@@ -670,11 +705,19 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
   <div id="connStatus" class="status-badge">
     <span class="status-dot"></span>
-    <span id="connText">DEMO SIMULATION</span>
+    <span id="connText">CONNECTING...</span>
   </div>
 </header>
 
 <div id="trimToast" class="trim-toast" style="display: none;"></div>
+
+<div id="discOverlay" class="disc-overlay" role="alertdialog" aria-live="assertive" aria-labelledby="discTitle">
+  <div class="disc-card">
+    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+    <div class="disc-title" id="discTitle">DISCONNECTED</div>
+    <div class="disc-sub" id="discSub">Connecting to robot...</div>
+  </div>
+</div>
 
 <!-- DASHBOARD PAGE: SENSORS TELEMETRY (LEFT) + MOTION & CALIBRATION (RIGHT) -->
 <div class="grid-container" id="page-dashboard">
@@ -1449,10 +1492,6 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   }
 
   function sendTrims(save = false) {
-    if (isDemoMode) {
-      showTrimToast(save ? '💾 Trims saved (Simulation)' : 'Trims applied (Simulation)');
-      return;
-    }
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ cmd: "trims", trims: currentTrims, save: save }));
   }
@@ -2104,38 +2143,88 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
   }
 
-  // WebSocket Connection
-  let ws, isDemoMode = false;
-  let _demoInterval = null, _demoPhase = 0;
+  // WebSocket connection. No simulated values: while the robot is not
+  // connected the page is covered by the red DISCONNECTED overlay.
+  const LINK_TIMEOUT_MS = 4000;    // No message this long = robot gone (IMU calibration blocks ~2.4 s)
+  const CONNECT_TIMEOUT_MS = 4000; // A connect attempt that hangs this long is retried
+  const pageLoadMs = Date.now();
+  let ws = null, linkUp = false, everConnected = false;
+  let lastRxMs = 0, linkLostMs = 0, reconnectTimer = null;
+
+  function updateLinkUi() {
+    const fileMode = location.protocol === 'file:';
+    // Short grace on first load so a fast LAN connect does not flash the overlay
+    const show = !linkUp && (everConnected || fileMode || Date.now() - pageLoadMs > 1500);
+    document.getElementById('discOverlay').classList.toggle('show', show);
+    if (show) {
+      document.getElementById('discSub').innerText = fileMode
+        ? "Open this page from the robot's IP address"
+        : everConnected
+          ? 'Link lost ' + Math.round((Date.now() - linkLostMs) / 1000) + ' s ago, reconnecting...'
+          : 'Connecting to robot...';
+    }
+    const [text, color, bg] = linkUp ? ['CONNECTED', 'var(--accent-green)', 'rgba(52, 211, 153, 0.15)']
+      : show ? ['DISCONNECTED', 'var(--accent-red)', 'rgba(248, 113, 113, 0.15)']
+      : ['CONNECTING...', 'var(--accent-amber)', 'rgba(251, 191, 36, 0.15)'];
+    const badge = document.getElementById('connStatus');
+    badge.style.color = color;
+    badge.style.background = bg;
+    document.getElementById('connText').innerText = text;
+  }
+
+  // Tear down the current socket (closed, silent or stuck connecting) and retry
+  function dropConnection() {
+    if (ws) {
+      ws.onopen = ws.onclose = ws.onmessage = ws.onerror = null;
+      try { ws.close(); } catch (e) {}
+      ws = null;
+    }
+    stopMoveHeartbeat();
+    if (linkUp) {
+      linkUp = false;
+      linkLostMs = Date.now();
+    }
+    updateLinkUi();
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connectWS, 1000);
+  }
+
+  // A robot that loses power never closes its socket, so the browser can take
+  // minutes to fire onclose; telemetry (10 Hz) going silent is detected here.
+  function linkWatchdog() {
+    if (ws) {
+      const silentMs = Date.now() - lastRxMs;
+      if ((ws.readyState === WebSocket.OPEN && silentMs > LINK_TIMEOUT_MS) ||
+          (ws.readyState === WebSocket.CONNECTING && silentMs > CONNECT_TIMEOUT_MS)) {
+        dropConnection();
+        return;
+      }
+    }
+    updateLinkUi();
+  }
 
   function connectWS() {
-    if (window.location.protocol === 'file:') {
-      startDemoMode();
+    if (location.protocol === 'file:') {
+      updateLinkUi();
       return;
     }
     const uri = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
     ws = new WebSocket(uri);
     ws.binaryType = "arraybuffer";
+    lastRxMs = Date.now();
 
     ws.onopen = () => {
-      document.getElementById('connStatus').style.background = 'rgba(52, 211, 153, 0.15)';
-      document.getElementById('connStatus').style.color = 'var(--accent-green)';
-      document.getElementById('connText').innerText = 'CONNECTED';
-      isDemoMode = false;
-      if (_demoInterval) { clearInterval(_demoInterval); _demoInterval = null; }
+      lastRxMs = Date.now();
+      linkUp = true;
+      everConnected = true;
+      updateLinkUi();
       ws.send(JSON.stringify({ cmd: "get_settings" }));
     };
 
-    ws.onclose = () => {
-      stopMoveHeartbeat();
-      document.getElementById('connStatus').style.background = 'rgba(251, 191, 36, 0.15)';
-      document.getElementById('connStatus').style.color = 'var(--accent-amber)';
-      document.getElementById('connText').innerText = 'RECONNECTING...';
-      startDemoMode();
-      setTimeout(connectWS, 2000);
-    };
+    ws.onclose = dropConnection;
 
     ws.onmessage = (evt) => {
+      lastRxMs = Date.now();
       try {
         if (evt.data instanceof ArrayBuffer) {
           const dv = new DataView(evt.data);
@@ -2199,45 +2288,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     };
   }
 
-  function startDemoMode() {
-    if (isDemoMode) return;
-    isDemoMode = true;
-    _demoPhase = 0;
-    document.getElementById('connText').innerText = 'DEMO SIMULATION';
-    _demoInterval = setInterval(() => {
-      _demoPhase += 0.05;
-      const mask = (Math.sin(_demoPhase) > 0.3) ? 0x18 : (Math.sin(_demoPhase) < -0.3 ? 0x0C : 0x30);
-      const irVals = [];
-      for (let i = 0; i < 8; i++) irVals.push((mask >> (7 - i)) & 1);
-
-      renderTelemetry({
-        angles: [90, 90, 90, 90, 90, 90, 90, 90],
-        grab: { deg: 75.0, state: 0 },
-        ir: { hex: '0x' + mask.toString(16).toUpperCase().padStart(2, '0'), binary: mask.toString(2).padStart(8, '0'), vals: irVals },
-        line_err: Math.sin(_demoPhase) * 12.0,
-        junction: (Math.abs(Math.sin(_demoPhase)) > 0.85 ? 1 : 0),
-        tof: [
-          { mm: 220 + Math.floor(Math.sin(_demoPhase) * 30), raw: 220 },
-          { mm: 350 + Math.floor(Math.cos(_demoPhase) * 40), raw: 350 },
-          { mm: 340 - Math.floor(Math.cos(_demoPhase) * 40), raw: 340 }
-        ],
-        imu: {
-          ax: Math.floor(Math.sin(_demoPhase) * 40),
-          ay: Math.floor(Math.cos(_demoPhase) * 40),
-          az: 981,
-          gx: 0, gy: 0, gz: 0,
-          pitch: Math.sin(_demoPhase) * 3.5,
-          roll: Math.cos(_demoPhase) * 2.0
-        },
-        color: { id: 1, s1: 1, s2: 0 },
-        ctrlMode: 4,
-        wall: { source: 1, err: 4.5 }
-      });
-    }, 100);
-  }
-
   window.onload = () => {
     connectWS();
+    setInterval(linkWatchdog, 500);
     updateAllTrimDisplays();
   };
 </script>
