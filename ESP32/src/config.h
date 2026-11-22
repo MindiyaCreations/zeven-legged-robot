@@ -99,6 +99,8 @@ constexpr uint8_t TOFL_ADDR      = 0x31; // Left ToF remapped address
 constexpr uint8_t PIN_TOFR_XSHUT = 14;   // Right ToF XSHUT pin
 constexpr uint8_t TOFR_ADDR      = 0x30; // Right ToF remapped address
 constexpr float   DEFAULT_TOF_LPF_ALPHA = 0.40f; // Low-pass filter factor (0.05=max smooth, 1.0=raw)
+constexpr uint32_t TOF_BOOT_DELAY_MS = 100; // Wait after switching a ToF on (XSHUT HIGH) before initialising it
+constexpr uint32_t TOF_INIT_GAP_MS   = 50;  // Pause after each ToF is set up, before switching on the next
 
 // ----------------- I2C Bus 1 (Line Tracker) -------------------------
 constexpr uint8_t I2C1_SDA = 16;
@@ -149,7 +151,7 @@ constexpr float IMU_UTURN_LINE_PRE_DEG      = 120.0f;// U-Turn line pre-turn ang
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_WALL_FOLLOW_MIN = 40.0f;  // Minimum valid wall distance (WALL_FOLLOW_MIN, mm)
 constexpr float DEFAULT_WALL_FOLLOW_MAX = 220.0f; // Maximum valid wall distance (WALL_FOLLOW_MAX, mm)
-constexpr float DEFAULT_WALL_TARGET_MM  = 120.0f; // Target distance to wall (mm)
+constexpr float DEFAULT_WALL_SIZE_MM    = 240.0f; // Wall size: left + right ToF distance when centred (mm); one-wall target = half
 constexpr float DEFAULT_WALL_KP         = 0.0150f;
 constexpr float DEFAULT_WALL_KI         = 0.0000f;
 constexpr float DEFAULT_WALL_KD         = 0.0020f;

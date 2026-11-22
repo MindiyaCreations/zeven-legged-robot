@@ -1101,8 +1101,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             <input type="range" id="p_wall_steer" min="0.10" max="1.00" step="0.05" value="0.50" oninput="updateCalLabel('wall_steer', this.value, '')">
           </div>
           <div class="slider-item">
-            <div class="slider-label"><span>Target Distance to Wall (mm)</span><span id="val_wall_target">120.0 mm</span></div>
-            <input type="range" id="p_wall_target" min="30" max="300" step="1" value="120" oninput="updateCalLabel('wall_target', this.value, ' mm')">
+            <div class="slider-label"><span>Wall Size (L + R distance, one-wall target = ½)</span><span id="val_wall_size">240 mm (centre 120 mm)</span></div>
+            <input type="range" id="p_wall_size" min="60" max="600" step="2" value="240" oninput="updateWallSizeLabel(this.value)">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Min Valid Wall (WALL_FOLLOW_MIN, mm)</span><span id="val_wall_min">40.0 mm</span></div>
@@ -1470,6 +1470,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (el) el.innerText = val + suffix;
   }
 
+  // Following a single wall, the robot holds half the wall size (the centre line)
+  function updateWallSizeLabel(v) {
+    updateCalLabel('wall_size', v, ' mm (centre ' + (parseFloat(v) / 2) + ' mm)');
+  }
+
   function sendApiOrWs(endpoint, payload, saveMsg) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
@@ -1523,7 +1528,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       ki: parseFloat(document.getElementById('p_wall_ki').value),
       kd: parseFloat(document.getElementById('p_wall_kd').value),
       max_steer: parseFloat(document.getElementById('p_wall_steer').value),
-      target_dist: parseFloat(document.getElementById('p_wall_target').value),
+      wall_size: parseFloat(document.getElementById('p_wall_size').value),
       min_dist: parseFloat(document.getElementById('p_wall_min').value),
       max_dist: parseFloat(document.getElementById('p_wall_max').value),
       save: save
@@ -2103,9 +2108,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         document.getElementById('p_wall_steer').value = cfg.wall.max_steer;
         updateCalLabel('wall_steer', cfg.wall.max_steer, '');
       }
-      if (cfg.wall.target_dist !== undefined) {
-        document.getElementById('p_wall_target').value = cfg.wall.target_dist;
-        updateCalLabel('wall_target', cfg.wall.target_dist, ' mm');
+      if (cfg.wall.wall_size !== undefined) {
+        document.getElementById('p_wall_size').value = cfg.wall.wall_size;
+        updateWallSizeLabel(cfg.wall.wall_size);
       }
       if (cfg.wall.min_dist !== undefined) {
         document.getElementById('p_wall_min').value = cfg.wall.min_dist;

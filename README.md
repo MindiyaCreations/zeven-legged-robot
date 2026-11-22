@@ -103,7 +103,7 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 - **Modes Available:** `follow_wall_auto` (bilateral/corridor centering or unilateral tracking), `follow_wall_left`, `follow_wall_right`.
 - **Validation Bounds Window ($[\text{WALL\_FOLLOW\_MIN}, \text{WALL\_FOLLOW\_MAX}]$):**
   - Configurable NVS thresholds (`min_dist_mm`, default $40.0\text{ mm}$, and `max_dist_mm`, default $220.0\text{ mm}$).
-  - Target wall separation: `target_dist_mm` (default $120.0\text{ mm}$).
+  - Wall size: `wall_size_mm` (default $240.0\text{ mm}$), the left + right ToF distance when the robot is centred. Following a single wall, the target distance is half of it ($120.0\text{ mm}$ by default), i.e. the corridor centre line. With both walls visible the robot centres on $d_L - d_R = 0$.
 - **Dual Low-Pass Filter Architecture:**
   - **Full-Range Continuous LPF (`lpf_mm`):** Maintained smoothly across the entire physical range of the VL53L0X ($10\text{ mm} \le r < 8190\text{ mm}$) for telemetry logging, UDP/WebSocket streaming, and UI dashboard visualization.
   - **Dedicated Windowed Wall-Follow Reading (`left_wall_mm`, `right_wall_mm`):** Evaluated strictly within $[\text{WALL\_FOLLOW\_MIN}, \text{WALL\_FOLLOW\_MAX}]$. If the reading exceeds this window (such as when passing wall gaps, intersections, or open spaces), the wall reading is **completely disregarded** (`0xFFFF`) and its dedicated filter state is reset (`_wallLpf[idx] = -1`). This guarantees old wall history never lingers to pull the robot into open spaces. The instant a valid wall reappears, it latches immediately without lag.
@@ -251,7 +251,7 @@ While high-speed telemetry is broadcast over raw binary UDP, all robot calibrati
 | `/api/settings` | `POST` | `{"gait":{...}, "line":{...}, ...}` | Atomically updates & saves all settings |
 | `/api/settings/gait` | `POST` | `{"ground":100, "lift":30, "stride":75}` | Calibrates ground height, lift apex, and stride |
 | `/api/settings/line` | `POST` | `{"kp":..., "ki":..., "kd":..., "junction_forward_mm":35}` | Tunes line PID & forward junction distance |
-| `/api/settings/wall` | `POST` | `{"kp":..., "ki":..., "kd":..., "target_dist":120, "min_dist":40, "max_dist":220}` | Tunes wall PID, target distance, and valid distance bounds |
+| `/api/settings/wall` | `POST` | `{"kp":..., "ki":..., "kd":..., "wall_size":240, "min_dist":40, "max_dist":220}` | Tunes wall PID, wall size (one-wall target = half), and valid distance bounds |
 | `/api/wall_follow` | `POST` | `{"mode": "auto" / "left" / "right"}` | Starts wall following mode with gap rejection & IMU hold |
 | `/api/settings/tof` | `POST` | `{"front_offset":0, "left_offset":0, ...}` | Calibrates ToF physical mounting offsets & LPF |
 | `/api/settings/gripper` | `POST` | `{"home":75, "grab":20, "release":140}` | Configures ball gripper mechanism angles |

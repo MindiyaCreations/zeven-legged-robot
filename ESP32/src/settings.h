@@ -35,7 +35,8 @@ struct WallSettings {
     float kp, ki, kd;
     float max_steer;
     float speed;
-    float target_dist_mm; // Desired distance from wall (mm)
+    float wall_size_mm;   // Wall size (corridor width as left + right ToF distance, mm).
+                          // Following one wall, the target is wall_size_mm / 2 (centre).
     float min_dist_mm;    // WALL_FOLLOW_MIN (mm)
     float max_dist_mm;    // WALL_FOLLOW_MAX (mm)
 };
@@ -191,7 +192,7 @@ private:
             {G::WALL, "kd",       "kd",                  &wall.kd,                  nullptr, DEFAULT_WALL_KD,             0.0f,   1.0f},
             {G::WALL, "steer",    "max_steer",           &wall.max_steer,           nullptr, DEFAULT_WALL_STEER,          0.1f,   1.0f},
             {G::WALL, "speed",    "speed",               &wall.speed,               nullptr, DEFAULT_WALL_SPEED,          0.05f,  1.0f},
-            {G::WALL, "target",   "target_dist",         &wall.target_dist_mm,      nullptr, DEFAULT_WALL_TARGET_MM,      30.0f,  300.0f},
+            {G::WALL, "wall_size", "wall_size",          &wall.wall_size_mm,        nullptr, DEFAULT_WALL_SIZE_MM,        60.0f,  600.0f},
             {G::WALL, "min_dist", "min_dist",            &wall.min_dist_mm,         nullptr, DEFAULT_WALL_FOLLOW_MIN,     10.0f,  300.0f},
             {G::WALL, "max_dist", "max_dist",            &wall.max_dist_mm,         nullptr, DEFAULT_WALL_FOLLOW_MAX,     30.0f,  600.0f},
 

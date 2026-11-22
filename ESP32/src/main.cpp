@@ -842,6 +842,7 @@ void executeWallFollow(ControlMode mode) {
       g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
     } else {
       // Track one wall: the requested side, or in AUTO the only wall seen.
+      // The target is half the wall size, i.e. the corridor centre line.
       // Steering sign: a too-far left wall needs a left (negative) steer.
       const bool useLeft = (mode == ControlMode::WALL_FOLLOW_LEFT) ||
                            (mode == ControlMode::WALL_FOLLOW_AUTO && leftHasWall);
@@ -850,7 +851,7 @@ void executeWallFollow(ControlMode mode) {
       const uint16_t d = useLeft ? dL : dR;
       g_wallSource = useLeft ? 1 : 2; // LEFT_TOF / RIGHT_TOF
       if (d != 0xFFFF) {
-        const float err = (float)d - w.target_dist_mm;
+        const float err = (float)d - w.wall_size_mm * 0.5f;
         steer = side * wallPidStep(g_wallSource, err, sensors.tof.sample_ms[idx],
                                    w.kp, w.ki, w.kd);
         g_wallErr = (int16_t)roundf(err * 10.0f); // 0.1 mm
