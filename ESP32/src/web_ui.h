@@ -1059,7 +1059,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <div class="slider-group">
           <div class="slider-item">
             <div class="slider-label"><span>Line Kp (Proportional)</span><span id="val_line_kp">0.0256</span></div>
-            <input type="range" id="p_line_kp" min="0.001" max="0.100" step="0.0005" value="0.0256" oninput="updateCalLabel('line_kp', this.value, '')">
+            <input type="range" id="p_line_kp" min="0.001" max="0.100" step="0.0001" value="0.0256" oninput="updateCalLabel('line_kp', this.value, '')">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Line Ki (Integral)</span><span id="val_line_ki">0.0072</span></div>
@@ -1070,8 +1070,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             <input type="range" id="p_line_kd" min="0.000" max="0.020" step="0.0001" value="0.0017" oninput="updateCalLabel('line_kd', this.value, '')">
           </div>
           <div class="slider-item">
-            <div class="slider-label"><span>Max Steering</span><span id="val_line_steer">1.0</span></div>
-            <input type="range" id="p_line_steer" min="0.2" max="1.0" step="0.05" value="1.0" oninput="updateCalLabel('line_steer', this.value, '')">
+            <div class="slider-label"><span>Max Steering</span><span id="val_line_steer">0.6226</span></div>
+            <input type="range" id="p_line_steer" min="0.2" max="1.0" step="0.0001" value="0.6226" oninput="updateCalLabel('line_steer', this.value, '')">
           </div>
           <div class="slider-item">
             <div class="slider-label"><span>Junction Forward Distance (mm)</span><span id="val_line_junc_fwd">35.0 mm</span></div>
@@ -1132,8 +1132,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
             <input type="range" id="p_tof_right" min="-300" max="300" step="1" value="0" oninput="updateCalLabel('tof_right', this.value, ' mm')" onchange="applyTofCal(false)">
           </div>
           <div class="slider-item">
-            <div class="slider-label"><span>LPF Alpha Filter Coefficient</span><span id="val_tof_alpha">0.25</span></div>
-            <input type="range" id="p_tof_alpha" min="0.01" max="1.00" step="0.01" value="0.25" oninput="updateCalLabel('tof_alpha', this.value, '')" onchange="applyTofCal(false)">
+            <div class="slider-label"><span>LPF Alpha Filter Coefficient</span><span id="val_tof_alpha">0.40</span></div>
+            <input type="range" id="p_tof_alpha" min="0.01" max="1.00" step="0.01" value="0.40" oninput="updateCalLabel('tof_alpha', this.value, '')" onchange="applyTofCal(false)">
           </div>
         </div>
         <button class="primary" style="margin-top: 6px;" onclick="applyTofCal(true)">💾 SAVE TOF CALIBRATION TO FLASH</button>
@@ -1471,8 +1471,9 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   }
 
   // Following a single wall, the robot holds half the wall size (the centre line)
+  const wallSizeSuffix = (v) => ' mm (centre ' + (parseFloat(v) / 2) + ' mm)';
   function updateWallSizeLabel(v) {
-    updateCalLabel('wall_size', v, ' mm (centre ' + (parseFloat(v) / 2) + ' mm)');
+    updateCalLabel('wall_size', v, wallSizeSuffix(v));
   }
 
   function sendApiOrWs(endpoint, payload, saveMsg) {
@@ -2068,84 +2069,34 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   }
 
   // Populate Setting Values from Robot JSON
+  // Show a setting loaded from the robot on its slider and label (skipped while
+  // that slider is being dragged). The label shows the slider's own value, i.e.
+  // exactly what SAVE sends back. suffix may be a function of that value.
+  function setCal(id, v, suffix) {
+    const el = document.getElementById('p_' + id);
+    if (!el || v === undefined || v === null || document.activeElement === el) return;
+    el.value = v;
+    const shown = Number(el.value).toFixed((String(el.step).split('.')[1] || '').length);
+    updateCalLabel(id, shown, typeof suffix === 'function' ? suffix(shown) : suffix);
+  }
+
+  // [slider id (p_<id> / val_<id>), settings group, JSON key, label suffix]
+  const CAL_FIELDS = [
+    ['ground', 'gait', 'ground', ' mm'], ['lift', 'gait', 'lift', ' mm'], ['stride', 'gait', 'stride', ' mm'],
+    ['line_kp', 'line', 'kp', ''], ['line_ki', 'line', 'ki', ''], ['line_kd', 'line', 'kd', ''],
+    ['line_steer', 'line', 'max_steer', ''], ['line_junc_fwd', 'line', 'junction_forward_mm', ' mm'],
+    ['wall_kp', 'wall', 'kp', ''], ['wall_ki', 'wall', 'ki', ''], ['wall_kd', 'wall', 'kd', ''],
+    ['wall_steer', 'wall', 'max_steer', ''], ['wall_size', 'wall', 'wall_size', wallSizeSuffix],
+    ['wall_min', 'wall', 'min_dist', ' mm'], ['wall_max', 'wall', 'max_dist', ' mm'],
+    ['tof_front', 'tof', 'front_offset', ' mm'], ['tof_left', 'tof', 'left_offset', ' mm'],
+    ['tof_right', 'tof', 'right_offset', ' mm'], ['tof_alpha', 'tof', 'lpf_alpha', ''],
+    ['grip_home', 'gripper', 'home', '°'], ['grip_grab', 'gripper', 'grab', '°'],
+    ['grip_rel', 'gripper', 'release', '°'],
+  ];
+
   function populateSettings(cfg) {
-    if (cfg.gait) {
-      if (document.activeElement !== document.getElementById('p_ground')) {
-        document.getElementById('p_ground').value = cfg.gait.ground;
-        updateCalLabel('ground', cfg.gait.ground, ' mm');
-      }
-      if (document.activeElement !== document.getElementById('p_lift')) {
-        document.getElementById('p_lift').value = cfg.gait.lift;
-        updateCalLabel('lift', cfg.gait.lift, ' mm');
-      }
-      if (document.activeElement !== document.getElementById('p_stride')) {
-        document.getElementById('p_stride').value = cfg.gait.stride;
-        updateCalLabel('stride', cfg.gait.stride, ' mm');
-      }
-    }
-    if (cfg.line) {
-      document.getElementById('p_line_kp').value = cfg.line.kp;
-      updateCalLabel('line_kp', cfg.line.kp, '');
-      document.getElementById('p_line_ki').value = cfg.line.ki;
-      updateCalLabel('line_ki', cfg.line.ki, '');
-      document.getElementById('p_line_kd').value = cfg.line.kd;
-      updateCalLabel('line_kd', cfg.line.kd, '');
-      document.getElementById('p_line_steer').value = cfg.line.max_steer;
-      updateCalLabel('line_steer', cfg.line.max_steer, '');
-      if (cfg.line.junction_forward_mm !== undefined) {
-        document.getElementById('p_line_junc_fwd').value = cfg.line.junction_forward_mm;
-        updateCalLabel('line_junc_fwd', cfg.line.junction_forward_mm, ' mm');
-      }
-    }
-    if (cfg.wall) {
-      document.getElementById('p_wall_kp').value = cfg.wall.kp;
-      updateCalLabel('wall_kp', cfg.wall.kp, '');
-      document.getElementById('p_wall_ki').value = cfg.wall.ki;
-      updateCalLabel('wall_ki', cfg.wall.ki, '');
-      document.getElementById('p_wall_kd').value = cfg.wall.kd;
-      updateCalLabel('wall_kd', cfg.wall.kd, '');
-      if (cfg.wall.max_steer !== undefined) {
-        document.getElementById('p_wall_steer').value = cfg.wall.max_steer;
-        updateCalLabel('wall_steer', cfg.wall.max_steer, '');
-      }
-      if (cfg.wall.wall_size !== undefined) {
-        document.getElementById('p_wall_size').value = cfg.wall.wall_size;
-        updateWallSizeLabel(cfg.wall.wall_size);
-      }
-      if (cfg.wall.min_dist !== undefined) {
-        document.getElementById('p_wall_min').value = cfg.wall.min_dist;
-        updateCalLabel('wall_min', cfg.wall.min_dist, ' mm');
-      }
-      if (cfg.wall.max_dist !== undefined) {
-        document.getElementById('p_wall_max').value = cfg.wall.max_dist;
-        updateCalLabel('wall_max', cfg.wall.max_dist, ' mm');
-      }
-    }
-    if (cfg.tof) {
-      if (document.activeElement !== document.getElementById('p_tof_front')) {
-        document.getElementById('p_tof_front').value = cfg.tof.front_offset;
-        updateCalLabel('tof_front', cfg.tof.front_offset, ' mm');
-      }
-      if (document.activeElement !== document.getElementById('p_tof_left')) {
-        document.getElementById('p_tof_left').value = cfg.tof.left_offset;
-        updateCalLabel('tof_left', cfg.tof.left_offset, ' mm');
-      }
-      if (document.activeElement !== document.getElementById('p_tof_right')) {
-        document.getElementById('p_tof_right').value = cfg.tof.right_offset;
-        updateCalLabel('tof_right', cfg.tof.right_offset, ' mm');
-      }
-      if (document.activeElement !== document.getElementById('p_tof_alpha')) {
-        document.getElementById('p_tof_alpha').value = cfg.tof.lpf_alpha;
-        updateCalLabel('tof_alpha', cfg.tof.lpf_alpha, '');
-      }
-    }
-    if (cfg.gripper) {
-      document.getElementById('p_grip_home').value = cfg.gripper.home;
-      updateCalLabel('grip_home', cfg.gripper.home, '°');
-      document.getElementById('p_grip_grab').value = cfg.gripper.grab;
-      updateCalLabel('grip_grab', cfg.gripper.grab, '°');
-      document.getElementById('p_grip_rel').value = cfg.gripper.release;
-      updateCalLabel('grip_rel', cfg.gripper.release, '°');
+    for (const [id, group, key, suffix] of CAL_FIELDS) {
+      if (cfg[group]) setCal(id, cfg[group][key], suffix);
     }
     if (cfg.trims && Array.isArray(cfg.trims)) {
       for (let i = 0; i < 8; i++) currentTrims[i] = cfg.trims[i] || 0.0;

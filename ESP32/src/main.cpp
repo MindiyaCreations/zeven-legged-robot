@@ -189,6 +189,7 @@ static const SettingsEndpoint SETTINGS_ENDPOINTS[] = {
 String serializeSettingsJson() {
   JsonDocument doc;
   doc["status"] = "ok";
+  doc["type"] = "settings"; // The web UI only applies WS messages tagged "settings"
   for (const SettingsEndpoint &e : SETTINGS_ENDPOINTS) {
     g_settings.toJson(e.group, doc[SETTINGS_JSON_NAME[(int)e.group]].to<JsonObject>());
   }
@@ -1661,6 +1662,7 @@ void setup() {
     AsyncWebServerResponse *response = request->beginResponse_P(
         200, "text/html", INDEX_HTML_GZ, INDEX_HTML_GZ_LEN);
     response->addHeader("Content-Encoding", "gzip");
+    response->addHeader("Cache-Control", "no-cache"); // Always fetch the UI from the current firmware
     request->send(response);
   });
   setupRestApi();
