@@ -152,7 +152,7 @@ constexpr uint32_t IMU_TURN_TIMEOUT_MS_PER_90 = 8000; // Give up on an IMU turn 
 // ── Task 1: Grid Navigation (3x3 nodes, 25 cm apart; routes in task1_routes.h) ─
 constexpr bool     TASK1_GRAB_BALL            = false;  // false: blink the indicator red instead of the grab sequence
 constexpr uint32_t TASK1_BALL_SIGNAL_MS       = 3000;   // Red blink time when TASK1_GRAB_BALL is false
-constexpr float    TASK1_REVERSE_BALL_GRAB_MM = 100.0f; // Back off this far after grabbing the ball (10 cm)
+constexpr float    DEFAULT_TASK1_REVERSE_BALL_GRAB_CM = 10.0f; // Back-off after the ball (Tasks tab, 0-100 cm)
 constexpr uint16_t TASK1_BALL_DETECT_MM       = 80;     // Front ToF at/below this on a leg = ball holder ahead (TUNE)
 constexpr uint8_t  TASK1_BALL_CONFIRM_SAMPLES = 3;      // Consecutive front ToF samples needed (~100 ms)
 constexpr float    TASK1_NODE_BLANK_MM        = 100.0f; // Ignore junctions this far after leaving a node
@@ -161,6 +161,16 @@ constexpr float    TASK1_SQUARE_LEG2_MM       = 125.0f; // After the 90° turn -
 constexpr uint32_t TASK1_SEEK_LINE_TIMEOUT_MS = 10000;  // Start: fail if no line is found
 constexpr uint32_t TASK1_LEG_TIMEOUT_MS       = 15000;  // Fail if the next node is not reached
 constexpr uint32_t TASK1_STEP_TIMEOUT_MS      = 20000;  // Fail if a grab / reverse / square step stalls
+constexpr bool     TASK1_CHAIN_TASK2          = false;  // true: start Task 2 as soon as Task 1 is done
+
+// ── Task 2: wall follow -> left opening -> back up -> turn left -> line ──────
+constexpr uint16_t FRONT_OBJECT_DETECT_MM     = 150;    // Step 1: block ahead at/below this (front ToF, TUNE)
+constexpr uint16_t TASK2_FRONT_STOP_MM        = 60;     // Step 2 safety: fail if this close before the opening
+constexpr float    TASK2_LEFT_GAP_MM          = 50.0f;  // Step 2: left wall missing for more than this (5 cm) ...
+constexpr float    TASK2_LEFT_WALL_MM         = 10.0f;  // ... then present again for this (1 cm)
+constexpr float    DEFAULT_TASK2_BACK_CM      = 10.0f;  // Step 3 back-up (TASK2_BACK_DIS, Tasks tab 0-100 cm)
+constexpr uint32_t TASK2_STEP_TIMEOUT_MS      = 30000;  // Fail if a wall-follow / back-up step does not finish
+static_assert(TASK2_FRONT_STOP_MM < FRONT_OBJECT_DETECT_MM, "the step 2 stop must be closer than the step 1 block");
 
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_WALL_FOLLOW_MIN = 40.0f;  // Minimum valid wall distance (WALL_FOLLOW_MIN, mm)

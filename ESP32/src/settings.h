@@ -3,7 +3,7 @@
 //  settings.h – Persistent Robot Settings & NVS Flash Storage Manager
 //  Robot: EN2533 Zeven Quadruped (ESP32-S3)
 //
-//  Runtime-tunable settings in six groups, each one NVS namespace and one
+//  Runtime-tunable settings in seven groups, each one NVS namespace and one
 //  JSON object. A single field table (RobotSettings::forEach) lists every
 //  setting's NVS key, JSON key, default and valid range; it drives loading,
 //  saving, factory reset, bounds checking and JSON input/output.
@@ -54,14 +54,24 @@ struct GripperSettings {
     float release_angle; // Ball release angle (deg)
 };
 
-enum class SettingsGroup : uint8_t { GAIT, LINE, WALL, TOF, GRIPPER, TRIMS };
+// Task-specific constants (web UI "Tasks" tab), prefixed by task number
+struct TaskSettings {
+    float t1_reverse_cm; // Task 1: back off this far after the ball (TASK1_REVERSE_BALL_GRAB, cm)
+    float t2_back_cm;    // Task 2: back up this far after the left opening (TASK2_BACK_DIS, cm)
+};
+
+enum class SettingsGroup : uint8_t { GAIT, LINE, WALL, TOF, GRIPPER, TRIMS, TASK };
 constexpr SettingsGroup ALL_SETTINGS_GROUPS[] = {SettingsGroup::GAIT, SettingsGroup::LINE,
                                                  SettingsGroup::WALL, SettingsGroup::TOF,
-                                                 SettingsGroup::GRIPPER, SettingsGroup::TRIMS};
+                                                 SettingsGroup::GRIPPER, SettingsGroup::TRIMS,
+                                                 SettingsGroup::TASK};
 
 // NVS namespace and JSON object name of each group (indexed by SettingsGroup)
-constexpr const char *SETTINGS_NVS_NS[]    = {"gait_cfg", "line_cfg", "wall_cfg", "tof_cfg", "grip_cfg", "trims"};
-constexpr const char *SETTINGS_JSON_NAME[] = {"gait", "line", "wall", "tof", "gripper", "trims"};
+constexpr const char *SETTINGS_NVS_NS[]    = {"gait_cfg", "line_cfg", "wall_cfg", "tof_cfg", "grip_cfg", "trims", "task_cfg"};
+constexpr const char *SETTINGS_JSON_NAME[] = {"gait", "line", "wall", "tof", "gripper", "trims", "task"};
+static_assert(sizeof(SETTINGS_NVS_NS) / sizeof(SETTINGS_NVS_NS[0]) == sizeof(ALL_SETTINGS_GROUPS) / sizeof(ALL_SETTINGS_GROUPS[0]) &&
+              sizeof(SETTINGS_JSON_NAME) / sizeof(SETTINGS_JSON_NAME[0]) == sizeof(ALL_SETTINGS_GROUPS) / sizeof(ALL_SETTINGS_GROUPS[0]),
+              "one NVS namespace and JSON name per settings group");
 
 // One setting: where it lives (float or int16), its keys, default and range
 struct SettingField {
@@ -84,6 +94,7 @@ public:
     ToFSettings     tof;
     GripperSettings gripper;
     float           servo_trim[8];
+    TaskSettings    task;
 
     // Load one group from NVS (missing keys -> defaults), then bounds-check it
     void load(SettingsGroup g) {
@@ -213,6 +224,9 @@ private:
             {G::TRIMS, "t5", nullptr, &servo_trim[5], nullptr, 0.0f, -15.0f, 15.0f},
             {G::TRIMS, "t6", nullptr, &servo_trim[6], nullptr, 0.0f, -15.0f, 15.0f},
             {G::TRIMS, "t7", nullptr, &servo_trim[7], nullptr, 0.0f, -15.0f, 15.0f},
+
+            {G::TASK, "t1_rev_cm", "t1_reverse_cm",       &task.t1_reverse_cm,       nullptr, DEFAULT_TASK1_REVERSE_BALL_GRAB_CM, 0.0f, 100.0f},
+            {G::TASK, "t2_back_cm", "t2_back_cm",         &task.t2_back_cm,          nullptr, DEFAULT_TASK2_BACK_CM,              0.0f, 100.0f},
         };
         for (const SettingField &f : fields) {
             if (f.group == g) fn(f);

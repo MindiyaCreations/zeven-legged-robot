@@ -124,6 +124,12 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   .t1-log:empty::before { content: 'No events yet'; color: var(--text-muted); }
   .t1-log .fail { color: var(--accent-red); }
   .t1-log .done { color: var(--accent-green); }
+  .t2-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.74rem; }
+  .t2-steps li { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 6px; color: var(--text-muted); border: 1px solid transparent; }
+  .t2-steps li b { min-width: 16px; font-family: 'JetBrains Mono', monospace; }
+  .t2-steps li.now { color: var(--text-main); border-color: var(--accent-cyan); background: rgba(56, 189, 248, 0.10); }
+  .t2-steps li.done { color: var(--accent-green); }
+  .t2-steps li.failed { color: var(--accent-red); border-color: var(--accent-red); background: rgba(248, 113, 113, 0.10); }
   .status-dot {
     width: 8px;
     height: 8px;
@@ -943,8 +949,43 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button onclick="task1Cmd('ball')" title="Act as if the ball holder was just seen ahead (tests the recovery routes)">⚾ SIMULATE BALL</button>
         <button class="danger" onclick="task1Cmd('stop')">■ STOP</button>
       </div>
-      <div class="t1-log-head"><span>EVENT LOG</span><button onclick="clearTask1Log()">clear</button></div>
+      <div class="t1-log-head"><span>EVENT LOG</span><button onclick="clearTaskLog('t1Log')">clear</button></div>
       <div id="t1Log" class="t1-log mono" aria-live="polite"></div>
+    </div>
+
+    <!-- TASK 2: WALL / LEFT OPENING / LINE STATE & DEBUG -->
+    <div class="card" id="task2Card">
+      <div class="card-header">
+        <span class="card-title">
+          <span>🧱</span> Task 2 · Wall, Opening &amp; Line
+        </span>
+        <span id="t2State" class="hex-pill" style="color: var(--text-muted);">IDLE</span>
+      </div>
+      <div class="t1-body">
+        <ol id="t2Steps" class="t2-steps">
+          <li data-step="1"><b>1</b><span>Wall follow until a block is ahead</span></li>
+          <li data-step="2"><b>2</b><span>Wall follow until the left opening is passed</span></li>
+          <li data-step="3"><b>3</b><span>Back up TASK2_BACK_DIS (IMU heading)</span></li>
+          <li data-step="4"><b>4</b><span>Turn left 90°</span></li>
+          <li data-step="5"><b>5</b><span>Wall follow until a line is found</span></li>
+        </ol>
+        <div class="t1-info">
+          <div class="t1-row"><span>State</span><b id="t2StateTxt">IDLE</b></div>
+          <div class="t1-row"><span>Front ToF</span><b id="t2Front" class="mono">–</b></div>
+          <div class="t1-row"><span>Left wall</span><b id="t2Left" class="mono">–</b></div>
+          <div class="t1-row"><span>Opening</span><b id="t2Gap" class="mono">–</b></div>
+          <div class="t1-row"><span>Back distance</span><b id="t2Back" class="mono">–</b></div>
+          <div class="t1-row"><span>Step distance</span><b id="t2Dist" class="mono">–</b></div>
+          <div class="t1-row"><span>Line</span><b id="t2Line" class="mono">–</b></div>
+        </div>
+      </div>
+      <div id="t2Event" class="t1-event">Idle</div>
+      <div class="btn-row t1-btns">
+        <button class="primary" onclick="task2Cmd('start')">▶ START TASK 2</button>
+        <button class="danger" onclick="task2Cmd('stop')">■ STOP</button>
+      </div>
+      <div class="t1-log-head"><span>EVENT LOG</span><button onclick="clearTaskLog('t2Log')">clear</button></div>
+      <div id="t2Log" class="t1-log mono" aria-live="polite"></div>
     </div>
 
     <!-- MOTION CONTROLLER (D-PAD & MODES - NO JOYSTICK) -->
@@ -1127,6 +1168,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button class="cal-subtab" onclick="switchCalTab('wall')">Wall PID</button>
         <button class="cal-subtab" onclick="switchCalTab('tof')">ToF Offsets</button>
         <button class="cal-subtab" onclick="switchCalTab('gripper')">Gripper</button>
+        <button class="cal-subtab" onclick="switchCalTab('task')">Tasks</button>
       </div>
 
       <!-- 1. GAIT CALIBRATION PANEL -->
@@ -1250,6 +1292,25 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           </div>
         </div>
         <button class="primary" style="margin-top: 6px;" onclick="applyGripperCal(true)">💾 SAVE GRIPPER TO FLASH</button>
+      </div>
+
+      <!-- 6. TASK CONSTANTS PANEL -->
+      <div class="cal-panel" id="cal-task">
+        <div style="font-size: 0.70rem; color: var(--accent-cyan); font-weight: 700; margin-bottom: 4px;">TASK 1 · GRID NAVIGATION</div>
+        <div class="slider-group">
+          <div class="slider-item">
+            <div class="slider-label"><span>Reverse after ball (TASK1_REVERSE_BALL_GRAB)</span><span id="val_task_t1_rev">10.0 cm</span></div>
+            <input type="range" id="p_task_t1_rev" min="0" max="100" step="0.5" value="10" oninput="updateCalLabel('task_t1_rev', Number(this.value).toFixed(1), ' cm')" onchange="applyTaskCal(false)">
+          </div>
+        </div>
+        <div style="font-size: 0.70rem; color: var(--accent-cyan); font-weight: 700; margin: 10px 0 4px;">TASK 2 · WALL, LEFT OPENING &amp; LINE</div>
+        <div class="slider-group">
+          <div class="slider-item">
+            <div class="slider-label"><span>Back distance after the opening (TASK2_BACK_DIS)</span><span id="val_task_t2_back">10.0 cm</span></div>
+            <input type="range" id="p_task_t2_back" min="0" max="100" step="0.5" value="10" oninput="updateCalLabel('task_t2_back', Number(this.value).toFixed(1), ' cm')" onchange="applyTaskCal(false)">
+          </div>
+        </div>
+        <button class="primary" style="margin-top: 6px;" onclick="applyTaskCal(true)">💾 SAVE TASK CONSTANTS TO FLASH</button>
       </div>
 
       <!-- Master Action Buttons -->
@@ -1649,6 +1710,17 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
       save: save
     };
     sendApiOrWs('/api/settings/gripper', payload, save ? '💾 Gripper angles saved via REST/WS' : 'Gripper applied');
+  }
+
+  // Task constants: applied live on release of a slider, saved with the button
+  function applyTaskCal(save = false) {
+    const payload = {
+      cmd: "set_task",
+      t1_reverse_cm: parseFloat(document.getElementById('p_task_t1_rev').value),
+      t2_back_cm: parseFloat(document.getElementById('p_task_t2_back').value),
+      save: save
+    };
+    sendApiOrWs('/api/settings/task', payload, save ? '💾 Task constants saved via REST/WS' : 'Task constants applied');
   }
 
   function saveAllSettings() {
@@ -2183,6 +2255,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     ['tof_right', 'tof', 'right_offset', ' mm'], ['tof_alpha', 'tof', 'lpf_alpha', ''],
     ['grip_home', 'gripper', 'home', '°'], ['grip_grab', 'gripper', 'grab', '°'],
     ['grip_rel', 'gripper', 'release', '°'],
+    ['task_t1_rev', 'task', 't1_reverse_cm', ' cm'],
+    ['task_t2_back', 'task', 't2_back_cm', ' cm'],
   ];
 
   function populateSettings(cfg) {
@@ -2294,8 +2368,8 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     svg.innerHTML = g;
   }
 
-  function appendTask1Log(m) {
-    const log = document.getElementById('t1Log');
+  function appendTaskLog(logId, m) {
+    const log = document.getElementById(logId);
     if (!log) return;
     const row = document.createElement('div');
     row.textContent = '[' + (m.t / 1000).toFixed(1) + 's] ' + m.state + ': ' + m.msg;
@@ -2307,10 +2381,51 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
-  function clearTask1Log() {
-    const log = document.getElementById('t1Log');
+  function clearTaskLog(logId) {
+    const log = document.getElementById(logId);
     if (log) log.textContent = '';
   }
+
+  // ---------------------------------------------------------------------------
+  // Task 2: wall follow -> left opening -> back up -> turn left -> line
+  // ---------------------------------------------------------------------------
+  function task2Cmd(action) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "task2", action: action }));
+    }
+    showTrimToast(action === 'start' ? '▶ Task 2: start' : '■ Task 2: stop');
+  }
+
+  function renderTask2(s) {
+    const color = s.state === 'DONE' ? 'var(--accent-green)'
+      : s.state === 'FAILED' ? 'var(--accent-red)'
+      : s.active ? 'var(--accent-cyan)' : 'var(--text-muted)';
+    const pill = document.getElementById('t2State');
+    pill.textContent = s.state.replace(/_/g, ' ');
+    pill.style.color = color;
+    if (s.step > 0) t2LastStep = s.step;
+    document.querySelectorAll('#t2Steps li').forEach((li) => {
+      const n = Number(li.dataset.step);
+      const failedHere = s.state === 'FAILED' && n === t2LastStep;
+      li.className = failedHere ? 'failed' : s.step === 6 || (s.active && n < s.step) ? 'done' : s.active && n === s.step ? 'now' : '';
+    });
+
+    const started = s.active || s.state !== 'IDLE';
+    setT1('t2StateTxt', s.state + (s.step >= 1 && s.step <= 5 ? '  · step ' + s.step : '') + '  (' + (s.state_ms / 1000).toFixed(1) + ' s)');
+    setT1('t2Front', (s.front_mm === null ? 'out of range' : s.front_mm + ' mm') + ' (block ≤ ' + s.block_mm + ', stop ≤ ' + s.stop_mm + ')');
+    setT1('t2Left', s.left_mm === null ? 'no wall' : 'wall ' + s.left_mm + ' mm');
+    setT1('t2Gap', !started ? '–' : s.gap_seen
+      ? 'found (' + s.gap_mm + ' mm) · wall again ' + s.wall_again_mm + ' / ' + s.wall_need_mm + ' mm'
+      : 'no wall ' + s.gap_mm + ' / >' + s.gap_need_mm + ' mm');
+    setT1('t2Back', Number(s.back_cm).toFixed(1) + ' cm');
+    setT1('t2Dist', s.dist_mm + ' mm');
+    setT1('t2Line', '0x' + s.line_mask.toString(16).toUpperCase().padStart(2, '0'));
+    const ev = document.getElementById('t2Event');
+    ev.textContent = s.event;
+    ev.style.borderLeftColor = color;
+    if (s.active) setT1('ctrlMode', 'TASK 2');
+  }
+  let t2LastStep = 0;
 
   // WebSocket connection. No simulated values: while the robot is not
   // connected the page is covered by the red DISCONNECTED overlay.
@@ -2449,7 +2564,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           } else if (parsed.type === 'task1') {
             renderTask1(parsed);
           } else if (parsed.type === 'task1_log') {
-            appendTask1Log(parsed);
+            appendTaskLog('t1Log', parsed);
+          } else if (parsed.type === 'task2') {
+            renderTask2(parsed);
+          } else if (parsed.type === 'task2_log') {
+            appendTaskLog('t2Log', parsed);
           } else if (parsed.type === 'trims') {
             for (let i = 0; i < 8; i++) currentTrims[i] = parsed.trims[i] || 0.0;
             updateAllTrimDisplays();

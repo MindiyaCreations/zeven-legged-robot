@@ -145,16 +145,27 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
   - North: straight to the line, turn left, nodes `0 1 2 3 4 5 6 7 8`.
   - West: straight to the line, turn right, nodes `0 5 6 7 4 1 2 3 8`.
 - **Nodes:** every node is a junction; any junction type confirmed on 3 line samples counts as reaching the next node. Turns use the Turn Left/Right Line maneuvers; junctions are ignored for `TASK1_NODE_BLANK_MM` after leaving a node.
-- **Ball holder:** on a leg after node 0, the front ToF at/below `TASK1_BALL_DETECT_MM` means the holder is at the next node. The robot stops and, with `TASK1_GRAB_BALL = false` (current setting), blinks the indicator LED red for 3 s instead of grabbing. It then reverses `TASK1_REVERSE_BALL_GRAB_MM` (10 cm), makes a line U-turn and follows the line back to the previous node.
+- **Ball holder:** on a leg after node 0, the front ToF at/below `TASK1_BALL_DETECT_MM` means the holder is at the next node. The robot stops and, with `TASK1_GRAB_BALL = false` (current setting), blinks the indicator LED red for 3 s instead of grabbing. It then reverses `TASK1_REVERSE_BALL_GRAB` (default 10 cm; set 0–100 cm in the dashboard's *Constant Calibration → Tasks* tab, saved in NVS; 0 skips the reverse), makes a line U-turn and follows the line back to the previous node.
 - **Recovery:** that node + heading is one of 10 states, each with a route to node 8 that never enters the holder's node: `0E: 0 5 4 3 8`, `0S: 0 1 2 3 8`, `1E: 1 4 3 8`, `2S: 2 1 4 7 8`, `3W: 3 8`, `4W: 4 3 8`, `4N: 4 3 8`, `5S: 5 4 3 8`, `6E: 6 5 4 3 8`, `7N: 7 8`.
 - **Transition to Task 2:** at node 8 (facing N or W) the robot follows the line `TASK1_SQUARE_LEG1_MM`, turns 90° towards the square north-west of node 8 (left if facing N, right if facing W) and walks `TASK1_SQUARE_LEG2_MM` into its centre.
 - **Debug:** the dashboard's *Task 1 · Grid Navigation* card shows the state, node, heading, route, ball, front ToF, junction and leg distance on a live grid map, plus an event log (WebSocket `{"type":"task1"}` status and `{"type":"task1_log"}` events). `⚾ SIMULATE BALL` (`{"cmd":"task1","action":"ball"}`) tests the recovery routes without a ball holder. The same events are printed on serial as `[TASK1] ...`.
-- All distances, thresholds and timeouts are constants in `config.h` (Task 1 section).
+- All distances, thresholds and timeouts are constants in `config.h` (Task 1 section). Set `TASK1_CHAIN_TASK2 = true` to start Task 2 as soon as Task 1 is done.
+
+### Task 2: Wall, Left Opening & Line (`ControlMode::TASK2`)
+1. Wall follow (auto) until the front ToF sees a block within `FRONT_OBJECT_DETECT_MM` (150 mm, tune for the arena).
+2. Wall follow on until the left ToF has had **no valid wall for more than 5 cm** of travel (`TASK2_LEFT_GAP_MM`) and then **a wall again for 1 cm** (`TASK2_LEFT_WALL_MM`); shorter dropouts are ignored. Safety: fails if the front gets within `TASK2_FRONT_STOP_MM` first.
+3. Stop, then walk back `TASK2_BACK_DIS` (default 10 cm; 0–100 cm in *Constant Calibration → Tasks*) holding the IMU heading (steer correction inverted while walking backward).
+4. Turn left 90° (IMU turn).
+5. Wall follow until the line sensor sees a line, then stop.
+
+- **Start:** select `TASK 2` with Button 1 and press Button 0, or `▶ START TASK 2` in the dashboard.
+- **Debug:** the *Task 2 · Wall, Opening & Line* card highlights the current step and shows the front ToF, left wall, opening progress (no-wall / wall-again distances), back distance and step distance, with an event log (`{"type":"task2"}` / `{"type":"task2_log"}`; serial `[TASK2] ...`).
+- Any step that does not finish within `TASK2_STEP_TIMEOUT_MS` stops the robot with the reason logged.
 
 ### Physical Buttons (Button 0 = GPIO 40, Button 1 = GPIO 39) & OLED
-- **Button 1** selects the next mode (only while the robot is idle): `T1 NORTH` → `T1 WEST` → `LINE` → `LINE 90` → `WALL` → `GRAB` → `RELEASE` → `COLOR` → back to `T1 NORTH`.
+- **Button 1** selects the next mode (only while the robot is idle): `T1 NORTH` → `T1 WEST` → `TASK 2` → `LINE` → `LINE 90` → `WALL` → `GRAB` → `RELEASE` → `COLOR` → back to `T1 NORTH`.
 - **Button 0** starts the selected mode, or stops the robot if anything is running.
-- While idle the OLED shows the selected mode in large text and `B0:start B1:next n/8`; while running it shows the active mode and its live status. The list is `BUTTON_MODES` in `main.cpp`.
+- While idle the OLED shows the selected mode in large text and `B0:start B1:next n/9`; while running it shows the active mode and its live status. The list is `BUTTON_MODES` in `main.cpp`.
 
 ---
 
@@ -281,6 +292,7 @@ While high-speed telemetry is broadcast over raw binary UDP, all robot calibrati
 | `/api/wall_follow` | `POST` | `{"mode": "auto" / "left" / "right"}` | Starts wall following mode with gap rejection & IMU hold |
 | `/api/settings/tof` | `POST` | `{"front_offset":0, "left_offset":0, ...}` | Calibrates ToF physical mounting offsets & LPF |
 | `/api/settings/gripper` | `POST` | `{"home":75, "grab":20, "release":140}` | Configures ball gripper mechanism angles |
+| `/api/settings/task` | `POST` | `{"t1_reverse_cm":10, "t2_back_cm":10}` | Task constants (Task 1 reverse after the ball, Task 2 back distance; 0–100 cm) |
 | `/api/settings/trims` | `POST` | `{"trims":[...], "save":true}` | Calibrates 8-channel servo zero offsets |
 | `/api/settings/save` | `POST` | None | Commits all runtime configurations to NVS Flash |
 | `/api/settings/reload` | `POST` | None | Reloads settings from NVS Flash |
