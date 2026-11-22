@@ -147,6 +147,7 @@ constexpr float IMU_TURN_RIGHT_90_DEG       = 90.0f; // Turn Right angle from IM
 constexpr float IMU_TURN_LINE_PRE_DEG       = 60.0f; // Pre-turn angle before line acquisition (deg)
 constexpr float IMU_UTURN_DEG               = 180.0f;// Standalone U-Turn angle from IMU (deg)
 constexpr float IMU_UTURN_LINE_PRE_DEG      = 120.0f;// U-Turn line pre-turn angle before line acquisition (deg)
+constexpr uint32_t IMU_TURN_TIMEOUT_MS_PER_90 = 8000; // Give up on an IMU turn after this per 90° (never under 8 s)
 
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_WALL_FOLLOW_MIN = 40.0f;  // Minimum valid wall distance (WALL_FOLLOW_MIN, mm)

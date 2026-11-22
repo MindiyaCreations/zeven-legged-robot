@@ -1539,9 +1539,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     sendApiOrWs('/api/settings/gait', payload, save ? '💾 Gait saved via REST/WS' : null);
   }
 
+  // t is the /api/turn/<t> name; the WS action names the U-turns without a "turn_" prefix
   function triggerTurn(t) {
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ cmd: "action", action: "turn_" + t }));
+      ws.send(JSON.stringify({ cmd: "action", action: t.startsWith('uturn') ? t : "turn_" + t }));
     } else {
       fetch('/api/turn/' + t, { method: 'POST' }).catch(e => console.warn(e));
     }

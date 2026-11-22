@@ -329,8 +329,8 @@ struct ManeuverController {
                     g_settings.line.junction_forward_mm);
     } else {
       enter(ManeuverSubState::IMU_TURN);
-      Serial.printf("[MANEUVER] %s: turning %.0f deg (IMU-guided)...\n", def().name,
-                    def().angleDeg);
+      Serial.printf("[MANEUVER] %s: turning %.0f deg (IMU-guided, %.1f s limit)...\n",
+                    def().name, def().angleDeg, turnTimeoutMs() / 1000.0f);
     }
   }
 
@@ -368,14 +368,18 @@ struct ManeuverController {
 
     case ManeuverSubState::IMU_TURN:
       pivot();
-      if (turned >= def().angleDeg || elapsed >= 8000) {
+      if (turned >= def().angleDeg || elapsed >= turnTimeoutMs()) {
+        if (turned >= def().angleDeg) {
+          Serial.printf("[MANEUVER] %s: turned %.1f deg (target %.1f deg)\n", def().name,
+                        turned, def().angleDeg);
+        } else {
+          Serial.printf("[MANEUVER] %s: TIMED OUT after %lu ms at %.1f of %.1f deg "
+                        "(pivot too slow?)\n", def().name, elapsed, turned, def().angleDeg);
+        }
         if (def().seekLine) {
-          Serial.printf("[MANEUVER] Pre-turn %.1f° reached. Turning until center "
-                        "sensor on line...\n", def().angleDeg);
+          Serial.println(F("[MANEUVER] Turning on until a center sensor sees the line..."));
           enter(ManeuverSubState::LINE_SEEK);
         } else {
-          Serial.printf("[MANEUVER] Turn completed! Reached %.1f deg (target: %.1f deg)\n",
-                        turned, def().angleDeg);
           finish();
         }
       }
@@ -385,8 +389,13 @@ struct ManeuverController {
       pivot();
       // Center sensors S4 (bit 4, 0x10) or S5 (bit 3, 0x08) -> bitmask 0x18
       if ((irMask & 0x18) != 0 || elapsed >= 4000) {
-        Serial.println(F("[MANEUVER] Center sensors (S4/S5) locked onto line! "
-                         "Maneuver complete."));
+        if (irMask & 0x18) {
+          Serial.println(F("[MANEUVER] Center sensors (S4/S5) locked onto line! "
+                           "Maneuver complete."));
+        } else {
+          Serial.printf("[MANEUVER] %s: line not found within 4 s of seeking, "
+                        "stopping the turn\n", def().name);
+        }
         resetLineFollowState();
         finish();
       }
@@ -398,6 +407,14 @@ struct ManeuverController {
   }
 
 private:
+  // An IMU turn gets IMU_TURN_TIMEOUT_MS_PER_90 per 90° (180° -> 16 s), never
+  // less than one 90° budget, so long turns are not cut short by a fixed cap
+  uint32_t turnTimeoutMs() const {
+    const uint32_t scaled =
+        (uint32_t)(def().angleDeg / 90.0f * (float)IMU_TURN_TIMEOUT_MS_PER_90);
+    return max(IMU_TURN_TIMEOUT_MS_PER_90, scaled);
+  }
+
   // Switch sub-state; a turn phase takes its yaw baseline and starts pivoting
   void enter(ManeuverSubState s) {
     state = s;
@@ -497,7 +514,10 @@ void processCommand(const RobotCommand &cmd) {
         return;
       }
     }
-    stopAll(); // "stop" (or anything unknown)
+    // "stop", or anything unknown (logged so a misnamed command is visible)
+    if (strcmp(cmd.text, "stop") != 0)
+      Serial.printf("[CMD] Unknown action '%s' -> stopping\n", cmd.text);
+    stopAll();
     break;
 
   case CmdType::MODE:
