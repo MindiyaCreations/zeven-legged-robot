@@ -163,14 +163,23 @@ constexpr uint32_t TASK1_LEG_TIMEOUT_MS       = 15000;  // Fail if the next node
 constexpr uint32_t TASK1_STEP_TIMEOUT_MS      = 20000;  // Fail if a grab / reverse / square step stalls
 constexpr bool     TASK1_CHAIN_TASK2          = false;  // true: start Task 2 as soon as Task 1 is done
 
-// ── Task 2: wall follow -> left opening -> back up -> turn left -> line ──────
-constexpr uint16_t FRONT_OBJECT_DETECT_MM     = 150;    // Step 1: block ahead at/below this (front ToF, TUNE)
-constexpr uint16_t TASK2_FRONT_STOP_MM        = 60;     // Step 2 safety: fail if this close before the opening
-constexpr float    TASK2_LEFT_GAP_MM          = 50.0f;  // Step 2: left wall missing for more than this (5 cm) ...
-constexpr float    TASK2_LEFT_WALL_MM         = 10.0f;  // ... then present again for this (1 cm)
-constexpr float    DEFAULT_TASK2_BACK_CM      = 10.0f;  // Step 3 back-up (TASK2_BACK_DIS, Tasks tab 0-100 cm)
+// ── Task 2: wall follow -> push the box past the left opening -> back to its
+//    middle -> turn left -> line ──────────────────────────────────────────────
+constexpr uint16_t FRONT_OBJECT_DETECT_MM     = 150;    // Step 1: box ahead at/below this (front ToF, TUNE)
+constexpr float    DEFAULT_TASK2_MIN_GAP_CM   = 15.0f;  // Step 2: no left wall for at least this = the opening (TASK2_MIN_GAP, Tasks tab)
+constexpr float    TASK2_LEFT_WALL_MM         = 10.0f;  // Step 2: wall present again for this = its far edge (1 cm)
+constexpr float    DEFAULT_TASK2_BACK_TRIM_CM = 0.0f;   // Step 3: added to the back-up to the middle (TASK2_BACK_DIS, Tasks tab)
 constexpr uint32_t TASK2_STEP_TIMEOUT_MS      = 30000;  // Fail if a wall-follow / back-up step does not finish
-static_assert(TASK2_FRONT_STOP_MM < FRONT_OBJECT_DETECT_MM, "the step 2 stop must be closer than the step 1 block");
+
+// ── Task 3: colour stations (red, blue, green) and ball placing ─────────────
+constexpr float    DEFAULT_TASK3_PLACE_BACK_CM = 10.0f; // Back after the ball drop (TASK3_BALL_PLACE_BACK_DIS, Tasks tab 0-100 cm)
+constexpr float    DEFAULT_TASK3_COLOR_FWD_CM  = 10.0f; // Forward past the T before reading (TASK3_DETECT_COLOR_FRONT_DIS, 0-100 cm)
+constexpr float    DEFAULT_TASK3_BOX           = 0.0f;  // Station that gets the ball (BOX: 0 red, 1 blue, 2 green; Tasks tab)
+constexpr uint32_t TASK3_BALL_DROP_MS          = 3000;  // Ball drop placeholder: green blink time
+constexpr uint32_t TASK3_COLOR_SHOW_MS         = 3000;  // Indicator shows the colour read for this long
+constexpr float    DEFAULT_TASK3_READ_HEIGHT   = 80.0f; // Body height while reading the colour (mm, Tasks tab)
+constexpr float    TASK3_JUNCTION_BLANK_MM     = 100.0f; // Ignore junctions this far after a turn
+constexpr uint32_t TASK3_STEP_TIMEOUT_MS       = 30000; // Fail if a step does not finish
 
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_WALL_FOLLOW_MIN = 40.0f;  // Minimum valid wall distance (WALL_FOLLOW_MIN, mm)
@@ -187,6 +196,8 @@ constexpr float WALL_IMU_KP             = 0.035f; // Heading hold proportional g
 constexpr float DEFAULT_GRAB_HOME_ANGLE    = 75.0f; // Neutral resting angle (deg)
 constexpr float DEFAULT_GRAB_ANGLE         = 20.0f; // Ball capture angle (deg)
 constexpr float DEFAULT_RELEASE_ANGLE      = 140.0f;// Ball release angle (deg)
-constexpr float RELEASE_FRONT_DROP         = 25.0f; // Front body height drop during release (mm)
-constexpr float RELEASE_BACK_LIFT          = 25.0f; // Rear body height increase during release (mm)
+constexpr float DEFAULT_GRAB_HEIGHT        = 65.0f; // Body (robot) height while grabbing (mm, Gripper tab)
+constexpr float DEFAULT_GRAB_WALK          = 5.0f;  // Forward walk while low to grab (mm, Gripper tab)
+constexpr float DEFAULT_RELEASE_FRONT_H    = 75.0f; // Front leg height during release (mm, Gripper tab)
+constexpr float DEFAULT_RELEASE_BACK_H     = 125.0f;// Back leg height during release (mm, Gripper tab)
 

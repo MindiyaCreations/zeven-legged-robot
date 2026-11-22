@@ -163,6 +163,7 @@ public:
     ToFSnapshot   tof;
     IMUSnapshot   imu;
     ColorReading  color[2];   // Color sensor 1 (GPIO 9/11) and 2 (GPIO 10/3)
+    uint32_t      colorReadMs = 0; // millis() of the last colour reading (0 = none yet)
     YawIntegrator yaw;
 
     float getYaw() const { return imu.yaw_deg; }
@@ -397,6 +398,7 @@ public:
         delay(600);
         _ledCol[0][0] = _ledCol[1][0] = CRGB::Black;
         FastLED.show();
+        colorReadMs = millis() | 1; // Never 0 once read
         return color[0].color_id;
     }
 

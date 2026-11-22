@@ -52,12 +52,22 @@ struct GripperSettings {
     float home_angle;    // Neutral resting angle (deg)
     float grab_angle;    // Ball capture angle (deg)
     float release_angle; // Ball release angle (deg)
+    float grab_height;   // Grab: total robot (body) height while grabbing (mm)
+    float grab_walk;     // Grab: forward movement while low (mm)
+    float release_front; // Release: front leg height (mm)
+    float release_back;  // Release: back leg height (mm)
 };
 
 // Task-specific constants (web UI "Tasks" tab), prefixed by task number
 struct TaskSettings {
-    float t1_reverse_cm; // Task 1: back off this far after the ball (TASK1_REVERSE_BALL_GRAB, cm)
-    float t2_back_cm;    // Task 2: back up this far after the left opening (TASK2_BACK_DIS, cm)
+    float t1_reverse_cm;   // Task 1: back off this far after the ball (TASK1_REVERSE_BALL_GRAB, cm)
+    float t2_min_gap_cm;   // Task 2: no left wall for at least this = the opening (TASK2_MIN_GAP, cm)
+    float t2_back_trim_cm; // Task 2: added to the back-up to the opening's middle; corrects for
+                           // where the left ToF sits vs the turning point (TASK2_BACK_DIS, cm, +/-)
+    float t3_place_back_cm; // Task 3: back after the ball drop (TASK3_BALL_PLACE_BACK_DIS, cm)
+    float t3_color_fwd_cm;  // Task 3: forward past the T before the colour read (TASK3_DETECT_COLOR_FRONT_DIS, cm)
+    float t3_box;           // Task 3: station that gets the ball (BOX: 0 red, 1 blue, 2 green)
+    float t3_read_height;   // Task 3: body height while reading the colour (mm)
 };
 
 enum class SettingsGroup : uint8_t { GAIT, LINE, WALL, TOF, GRIPPER, TRIMS, TASK };
@@ -215,6 +225,10 @@ private:
             {G::GRIPPER, "home",    "home",              &gripper.home_angle,       nullptr, DEFAULT_GRAB_HOME_ANGLE,     0.0f,   180.0f},
             {G::GRIPPER, "grab",    "grab",              &gripper.grab_angle,       nullptr, DEFAULT_GRAB_ANGLE,          0.0f,   180.0f},
             {G::GRIPPER, "release", "release",           &gripper.release_angle,    nullptr, DEFAULT_RELEASE_ANGLE,       0.0f,   180.0f},
+            {G::GRIPPER, "grab_h",  "grab_height",       &gripper.grab_height,      nullptr, DEFAULT_GRAB_HEIGHT,         GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
+            {G::GRIPPER, "grab_fwd", "grab_walk",        &gripper.grab_walk,        nullptr, DEFAULT_GRAB_WALK,           0.0f,   100.0f},
+            {G::GRIPPER, "rel_front", "release_front",   &gripper.release_front,    nullptr, DEFAULT_RELEASE_FRONT_H,     GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
+            {G::GRIPPER, "rel_back", "release_back",     &gripper.release_back,     nullptr, DEFAULT_RELEASE_BACK_H,      GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
 
             {G::TRIMS, "t0", nullptr, &servo_trim[0], nullptr, 0.0f, -15.0f, 15.0f},
             {G::TRIMS, "t1", nullptr, &servo_trim[1], nullptr, 0.0f, -15.0f, 15.0f},
@@ -226,7 +240,12 @@ private:
             {G::TRIMS, "t7", nullptr, &servo_trim[7], nullptr, 0.0f, -15.0f, 15.0f},
 
             {G::TASK, "t1_rev_cm", "t1_reverse_cm",       &task.t1_reverse_cm,       nullptr, DEFAULT_TASK1_REVERSE_BALL_GRAB_CM, 0.0f, 100.0f},
-            {G::TASK, "t2_back_cm", "t2_back_cm",         &task.t2_back_cm,          nullptr, DEFAULT_TASK2_BACK_CM,              0.0f, 100.0f},
+            {G::TASK, "t2_gap_cm",  "t2_min_gap_cm",      &task.t2_min_gap_cm,       nullptr, DEFAULT_TASK2_MIN_GAP_CM,           1.0f, 100.0f},
+            {G::TASK, "t2_trim_cm", "t2_back_trim_cm",    &task.t2_back_trim_cm,     nullptr, DEFAULT_TASK2_BACK_TRIM_CM,         -20.0f, 20.0f},
+            {G::TASK, "t3_back_cm", "t3_place_back_cm",   &task.t3_place_back_cm,    nullptr, DEFAULT_TASK3_PLACE_BACK_CM,        0.0f, 100.0f},
+            {G::TASK, "t3_fwd_cm",  "t3_color_fwd_cm",    &task.t3_color_fwd_cm,     nullptr, DEFAULT_TASK3_COLOR_FWD_CM,         0.0f, 100.0f},
+            {G::TASK, "t3_box",     "t3_box",             &task.t3_box,              nullptr, DEFAULT_TASK3_BOX,                  0.0f, 2.0f},
+            {G::TASK, "t3_read_h",  "t3_read_height",     &task.t3_read_height,      nullptr, DEFAULT_TASK3_READ_HEIGHT,          GROUND_DISTANCE_MIN, GROUND_DISTANCE_MAX},
         };
         for (const SettingField &f : fields) {
             if (f.group == g) fn(f);

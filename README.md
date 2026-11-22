@@ -128,7 +128,9 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 
 ### Ball Gripper & Pitch-Tilt Release
 - Centralized NVS angles for Home ($75^\circ$), Grab ($20^\circ$), and Release ($140^\circ$).
-- **Pitch-Tilt Release:** Upon release, the front leg height drops by $25\text{ mm}$ while the rear leg height lifts by $25\text{ mm}$, smoothly lowering the ball directly onto the drop zone before leveling back to neutral.
+- **Grab:** the body lowers to the *total robot height while grabbing* (default 65 mm) and walks forward the *front movement distance* (default 5 mm) before closing — the gripper moves last, once the body is down and in place — then rises.
+- **Pitch-Tilt Release:** the front legs go to the *front leg height* (default 75 mm) and the back legs to the *back leg height* (default 125 mm), and only once tilted does the gripper open to the release angle, lowering the ball onto the drop zone before levelling back.
+- All four are in *Constant Calibration → Gripper* (saved in NVS; heights 50–150 mm, forward 0–100 mm).
 
 ### Task 1: Grid Navigation (`ControlMode::TASK1`)
 3 × 3 line grid, nodes 25 cm apart (numbering and routes in `ESP32/src/task1_routes.h`):
@@ -152,20 +154,34 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 - All distances, thresholds and timeouts are constants in `config.h` (Task 1 section). Set `TASK1_CHAIN_TASK2 = true` to start Task 2 as soon as Task 1 is done.
 
 ### Task 2: Wall, Left Opening & Line (`ControlMode::TASK2`)
-1. Wall follow (auto) until the front ToF sees a block within `FRONT_OBJECT_DETECT_MM` (150 mm, tune for the arena).
-2. Wall follow on until the left ToF has had **no valid wall for more than 5 cm** of travel (`TASK2_LEFT_GAP_MM`) and then **a wall again for 1 cm** (`TASK2_LEFT_WALL_MM`); shorter dropouts are ignored. Safety: fails if the front gets within `TASK2_FRONT_STOP_MM` first.
-3. Stop, then walk back `TASK2_BACK_DIS` (default 10 cm; 0–100 cm in *Constant Calibration → Tasks*) holding the IMU heading (steer correction inverted while walking backward).
+1. Wall follow (auto) until the front ToF sees the box within `FRONT_OBJECT_DETECT_MM` (150 mm, tune for the arena).
+2. Keep wall following, **pushing the box** (no walls where the box is found, so the IMU holds the heading), until the **left wall appears** (1 cm unbroken), and after it the left ToF shows the opening: **no wall for at least `TASK2_MIN_GAP`** (default 15 cm for the 30 cm opening; Tasks tab) and then **a wall again** for 1 cm (`TASK2_LEFT_WALL_MM`). Both edges are recorded on the gait odometer at the first sample of each reading; dropouts shorter than the confirmation lengths are ignored on either side, so single glitches neither confirm nor move an edge. When the far edge passes the left ToF, the box ahead of the robot is already past the opening.
+3. Stop, then walk to the **middle of the opening**, (near + far edge) / 2, plus `TASK2_BACK_DIS`, holding the IMU heading (steer correction inverted while walking backward). The ToF beam blurs both edges equally and the same odometer measures and backs up, so neither error shifts the middle. `TASK2_BACK_DIS` is now a signed correction (−20..+20 cm, default 0, Tasks tab) for where the left ToF sits relative to the turning point: e.g. ToF 4 cm ahead of the pivot → −4 cm.
 4. Turn left 90° (IMU turn).
 5. Wall follow until the line sensor sees a line, then stop.
 
 - **Start:** select `TASK 2` with Button 1 and press Button 0, or `▶ START TASK 2` in the dashboard.
-- **Debug:** the *Task 2 · Wall, Opening & Line* card highlights the current step and shows the front ToF, left wall, opening progress (no-wall / wall-again distances), back distance and step distance, with an event log (`{"type":"task2"}` / `{"type":"task2_log"}`; serial `[TASK2] ...`).
+- **Debug:** the *Task 2 · Wall, Opening & Line* card highlights the current step and shows the front ToF, left wall, opening progress, the measured edges and middle, the planned move to the middle (with progress) and the distance travelled in the current step, with an event log (`{"type":"task2"}` / `{"type":"task2_log"}`; serial `[TASK2] ...`).
 - Any step that does not finish within `TASK2_STEP_TIMEOUT_MS` stops the robot with the reason logged.
 
+### Task 3: Colour Stations & Ball Place (`ControlMode::TASK3`)
+Runs as a step program built at start from `BOX` (Tasks tab: 0 = red, 1 = blue, 2 = green station):
+
+1. `MoveUntilDetectColor(Red)` → if `BOX = 0`: `GoAndPlace`
+2. `MoveUntilDetectColor(Blue)` → if `BOX = 1`: `GoAndPlace`
+3. `MoveUntilDetectColor(Green)` → if `BOX = 2`: `GoAndPlace`
+4. Line follow until a right turn, turn right (line), line follow until T, stop.
+
+- **MoveUntilDetectColor:** line follow until T, forward `TASK3_DETECT_COLOR_FRONT_DIS` (default 10 cm, 0–100 cm, IMU heading), stop, lower the body to the colour reading height (default 80 mm, Tasks tab), read colour sensor 1 (`sensors.color[1]`, LDR GPIO 10 / LED GPIO 3) and light the indicator in that colour for 3 s (a mismatch with the station's colour is logged).
+- **GoAndPlace:** turn left line without the forward step, line follow until T, ball drop (for now: blink green 3 s), back `TASK3_BALL_PLACE_BACK_DIS` (default 10 cm, 0–100 cm, IMU heading), U-turn line, line follow until T, turn left line.
+- Junctions are ignored for `TASK3_JUNCTION_BLANK_MM` after each turn (the turn ends at the junction it turned at).
+- **Start:** `T3 RED` / `T3 GREEN` / `T3 BLUE` in the Button 1 list (ball to that station, overriding the Tasks-tab BOX), or `▶ START TASK 3` in the dashboard (uses the Tasks-tab BOX). The *Task 3* card shows the three stations (colour read, ✓/✗, ★ ball station), the whole program with the current step, junction, distance and an event log (`{"type":"task3"}` / `{"type":"task3_log"}`; serial `[TASK3] ...`).
+
 ### Physical Buttons (Button 0 = GPIO 40, Button 1 = GPIO 39) & OLED
-- **Button 1** selects the next mode (only while the robot is idle): `T1 NORTH` → `T1 WEST` → `TASK 2` → `LINE` → `LINE 90` → `WALL` → `GRAB` → `RELEASE` → `COLOR` → back to `T1 NORTH`.
+- **Button 1** selects the next mode (only while the robot is idle): `ALL NORTH` → `ALL WEST` → `T1 NORTH` → `T1 WEST` → `TASK 2` → `T3 RED` → `T3 GREEN` → `T3 BLUE` → `LINE` → `LINE 90` → `WALL` → `GRAB` → `RELEASE` → `COLOR` → back to `ALL NORTH`.
 - **Button 0** starts the selected mode, or stops the robot if anything is running.
-- While idle the OLED shows the selected mode in large text and `B0:start B1:next n/9`; while running it shows the active mode and its live status. The list is `BUTTON_MODES` in `main.cpp`.
+- `ALL NORTH` / `ALL WEST` run start to end: Task 1 with that start orientation, then Task 2 straight after (also `▶▶ START → END` in the Task 1 card, or `{"cmd":"task1","action":"start_north_full"}` / `start_west_full`).
+- While idle the OLED shows the selected mode in large text and `B0:go B1:next n/14`; while running it shows the active mode and its live status. The list is `BUTTON_MODES` in `main.cpp`.
 
 ---
 
@@ -292,7 +308,7 @@ While high-speed telemetry is broadcast over raw binary UDP, all robot calibrati
 | `/api/wall_follow` | `POST` | `{"mode": "auto" / "left" / "right"}` | Starts wall following mode with gap rejection & IMU hold |
 | `/api/settings/tof` | `POST` | `{"front_offset":0, "left_offset":0, ...}` | Calibrates ToF physical mounting offsets & LPF |
 | `/api/settings/gripper` | `POST` | `{"home":75, "grab":20, "release":140}` | Configures ball gripper mechanism angles |
-| `/api/settings/task` | `POST` | `{"t1_reverse_cm":10, "t2_back_cm":10}` | Task constants (Task 1 reverse after the ball, Task 2 back distance; 0–100 cm) |
+| `/api/settings/task` | `POST` | `{"t1_reverse_cm":10, "t2_min_gap_cm":15, "t2_back_trim_cm":0, "t3_color_fwd_cm":10, "t3_place_back_cm":10, "t3_box":0}` | Task constants (Task 1 reverse after the ball 0–100 cm; Task 2 minimum opening 1–100 cm and turn-point correction −20..+20 cm) |
 | `/api/settings/trims` | `POST` | `{"trims":[...], "save":true}` | Calibrates 8-channel servo zero offsets |
 | `/api/settings/save` | `POST` | None | Commits all runtime configurations to NVS Flash |
 | `/api/settings/reload` | `POST` | None | Reloads settings from NVS Flash |

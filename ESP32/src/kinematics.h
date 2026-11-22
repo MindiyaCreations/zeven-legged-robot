@@ -18,7 +18,7 @@
 //
 //  Ball grab (servo on channel 8, rests at 90 deg):
 //    grab    : body lowers while the servo sweeps slowly 90 -> grabAngle,
-//              small forward walk (GRAB_WALK_MM), wait,
+//              small forward walk (gripper.grab_walk), wait,
 //              body goes up while the servo sweeps slowly back to 90.
 //    release : servo -> releaseAngle, wait, servo -> 90.
 //  Both only start while the robot stands still. The sequences are non-blocking
@@ -77,10 +77,8 @@ constexpr float TURN_STEP_FACTOR = 0.6f;  // pivot turn uses this fraction of th
 constexpr uint32_t RAMP_MS = 500; // ramp step length / lift in or out (soft start, no current surges)
 
 // ---- Ball grab mechanism ----
-constexpr float GRAB_BODY_DROP = 35.0f;    // mm, body lowered by this while grabbing
 constexpr uint32_t GRAB_WAIT_MS = 2000;    // ms, wait while grabbing / releasing
 constexpr float GRAB_SWEEP_DPS = 30.0f;    // deg per second, slow grab servo sweep
-constexpr float GRAB_WALK_MM = 5.0f;       // mm, small forward walk while the body is low
 constexpr float GRAB_WALK_STEP_MM = 10.0f; // mm, step length for this small walk
 constexpr float GRAB_WALK_LIFT_MM = 10.0f; // mm, foot lift for this small walk
 
@@ -116,6 +114,7 @@ enum GrabState {
   GRAB_WALK_STOP,
   GRAB_HOLD,
   GRAB_RAISE,
+  RELEASE_TILT, // Tilting to the release leg heights (gripper not moved yet)
   RELEASE_WAIT
 };
 
@@ -293,10 +292,11 @@ public:
     return grabWalking ? GRAB_WALK_LIFT_MM : stepHeight;
   }
 
-  // Body height at leg i (0,1 = front), including the forward release tilt
+  // Body height at leg i (0,1 = front), including the release tilt towards
+  // the front / back leg heights set in the Gripper tab
   float legHeight(uint8_t i) const {
-    return bodyHeightNow +
-           (i < 2 ? -RELEASE_FRONT_DROP : RELEASE_BACK_LIFT) * releasePitchNow;
+    const float target = i < 2 ? g_settings.gripper.release_front : g_settings.gripper.release_back;
+    return bodyHeightNow + (target - bodyHeightTarget) * releasePitchNow;
   }
 
   // Signed ramp amplitude with smooth start/stop
@@ -385,25 +385,22 @@ public:
   void startGrab() {
     if (!grabReady())
       return;
-    grabServoJump(grabAngle);
-    grabDrop = GRAB_BODY_DROP;
+    // Body down and forward first; the gripper closes last (GRAB_WALK_STOP)
+    grabDrop = bodyHeightTarget - g_settings.gripper.grab_height; // Down to the grab height
     poseSent = false;
     grabState = GRAB_LOWER;
-    Serial.print(F("grabbing: body down, servo to "));
-    Serial.print(grabAngle);
-    Serial.println(F(" deg"));
+    Serial.println(F("grabbing: body down, then forward, gripper last"));
   }
 
   void startRelease() {
     if (!grabReady())
       return;
-    grabServoJump(releaseAngle);
+    // Tilt to the release leg heights first; the gripper opens last (RELEASE_TILT)
     releasePitchTarget = 1.0f; // Tilt forward down (front lowers, back raises)
     poseSent = false;
-    grabTimerMs = millis();
-    grabState = RELEASE_WAIT;
-    Serial.printf("[GRAB] Releasing: servo %.1f deg, forward tilt (front -%.0fmm, back +%.0fmm)\n",
-                  releaseAngle, RELEASE_FRONT_DROP, RELEASE_BACK_LIFT);
+    grabState = RELEASE_TILT;
+    Serial.printf("[GRAB] Releasing: tilting (front %.0f mm, back %.0f mm), then servo %.1f deg\n",
+                  g_settings.gripper.release_front, g_settings.gripper.release_back, releaseAngle);
   }
 
   // 's' during the grab: stop walking, arm back, body up
@@ -444,7 +441,7 @@ public:
     case GRAB_WALK: {
       float rampOutMm =
           0.5f * GRAB_WALK_STEP_MM * (float)RAMP_MS / (float)cycleMs;
-      float stopAtMm = GRAB_WALK_MM - rampOutMm;
+      float stopAtMm = g_settings.gripper.grab_walk - rampOutMm;
       if (stopAtMm < 0.0f)
         stopAtMm = 0.0f;
       if (grabWalkedMm >= stopAtMm) {
@@ -458,8 +455,10 @@ public:
     case GRAB_WALK_STOP:
       if (robotAtRest() && grabArrived()) {
         grabWalking = false;
+        grabServoJump(grabAngle); // Gripper moves last, once low and in place
         grabTimerMs = millis();
         grabState = GRAB_HOLD;
+        Serial.printf("[GRAB] In place -> gripper to %.1f deg\n", grabAngle);
       }
       break;
 
@@ -477,6 +476,15 @@ public:
       if (grabArrived()) {
         grabState = GRAB_IDLE;
         Serial.println(F("grab done"));
+      }
+      break;
+
+    case RELEASE_TILT:
+      if (releasePitchNow == releasePitchTarget && grabArrived()) {
+        grabServoJump(releaseAngle); // Gripper moves last, once tilted
+        grabTimerMs = millis();
+        grabState = RELEASE_WAIT;
+        Serial.printf("[GRAB] Tilted -> gripper to %.1f deg\n", releaseAngle);
       }
       break;
 
