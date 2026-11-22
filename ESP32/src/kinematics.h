@@ -535,10 +535,10 @@ public:
     if (phase >= 1.0f)
       phase -= 1.0f;
 
-    // distance travelled (maneuvers) and in the grab walk
+    // distance travelled, forward or backward (maneuvers, Task 1 legs and
+    // reverse) and in the grab walk
     float strideEff = signedSmooth(strideScale);
-    if (strideEff > 0.0f)
-      distanceWalkedMm += effStepLength() * strideEff * dPhase;
+    distanceWalkedMm += effStepLength() * fabsf(strideEff) * dPhase;
     if (grabWalking)
       grabWalkedMm += GRAB_WALK_STEP_MM * strideEff * dPhase;
 

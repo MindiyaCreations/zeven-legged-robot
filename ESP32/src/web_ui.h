@@ -106,6 +106,24 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     0%, 100% { box-shadow: 0 0 18px rgba(248, 113, 113, 0.35); }
     50%      { box-shadow: 0 0 42px rgba(248, 113, 113, 0.75); }
   }
+
+  /* Task 1 grid navigation card */
+  .t1-body { display: grid; grid-template-columns: minmax(150px, 200px) 1fr; gap: 12px; align-items: start; }
+  @media (max-width: 560px) { .t1-body { grid-template-columns: 1fr; } }
+  .t1-map { width: 100%; height: auto; display: block; background: #020617; border-radius: 10px; border: 1px solid var(--card-border); }
+  .t1-info { display: flex; flex-direction: column; font-size: 0.76rem; min-width: 0; }
+  .t1-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.15); }
+  .t1-row span { color: var(--text-muted); white-space: nowrap; }
+  .t1-row b { text-align: right; overflow-wrap: anywhere; }
+  .t1-event { margin-top: 10px; padding: 7px 9px; border-radius: 8px; background: rgba(56, 189, 248, 0.08); border-left: 3px solid var(--accent-cyan); font-size: 0.78rem; }
+  .t1-btns { margin-top: 10px; flex-wrap: wrap; }
+  .t1-btns button { flex: 1 1 120px; padding: 7px 6px; font-size: 0.70rem; font-weight: 700; }
+  .t1-log-head { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.70rem; color: var(--text-muted); font-weight: 700; letter-spacing: 0.5px; }
+  .t1-log-head button { padding: 2px 8px; font-size: 0.65rem; }
+  .t1-log { margin-top: 4px; max-height: 150px; overflow-y: auto; font-size: 0.68rem; line-height: 1.45; background: #020617; border-radius: 8px; padding: 6px 8px; border: 1px solid var(--card-border); }
+  .t1-log:empty::before { content: 'No events yet'; color: var(--text-muted); }
+  .t1-log .fail { color: var(--accent-red); }
+  .t1-log .done { color: var(--accent-green); }
   .status-dot {
     width: 8px;
     height: 8px;
@@ -895,6 +913,39 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
   <!-- RIGHT COLUMN: MOTION CONTROLS + CONSTANT CALIBRATION & TUNING -->
   <div style="display: flex; flex-direction: column; gap: 14px;">
+
+    <!-- TASK 1: GRID NAVIGATION STATE & DEBUG -->
+    <div class="card" id="task1Card">
+      <div class="card-header">
+        <span class="card-title">
+          <span>🧭</span> Task 1 · Grid Navigation
+        </span>
+        <span id="t1State" class="hex-pill" style="color: var(--text-muted);">IDLE</span>
+      </div>
+      <div class="t1-body">
+        <svg id="t1Map" class="t1-map" viewBox="0 0 220 220" role="img" aria-label="Task 1 grid map with the robot position"></svg>
+        <div class="t1-info">
+          <div class="t1-row"><span>State</span><b id="t1StateTxt">IDLE</b></div>
+          <div class="t1-row"><span>Start facing</span><b id="t1Facing">–</b></div>
+          <div class="t1-row"><span>Node → next</span><b id="t1Node">–</b></div>
+          <div class="t1-row"><span>Heading</span><b id="t1Heading">–</b></div>
+          <div class="t1-row"><span>Route</span><b id="t1Route" class="mono">–</b></div>
+          <div class="t1-row"><span>Ball holder</span><b id="t1Ball">–</b></div>
+          <div class="t1-row"><span>Front ToF</span><b id="t1Front" class="mono">–</b></div>
+          <div class="t1-row"><span>Line / junction</span><b id="t1Junc" class="mono">–</b></div>
+          <div class="t1-row"><span>Leg distance</span><b id="t1Dist" class="mono">–</b></div>
+        </div>
+      </div>
+      <div id="t1Event" class="t1-event">Idle</div>
+      <div class="btn-row t1-btns">
+        <button class="primary" onclick="task1Cmd('start_north')">▶ START · FACING N</button>
+        <button class="primary" onclick="task1Cmd('start_west')">▶ START · FACING W</button>
+        <button onclick="task1Cmd('ball')" title="Act as if the ball holder was just seen ahead (tests the recovery routes)">⚾ SIMULATE BALL</button>
+        <button class="danger" onclick="task1Cmd('stop')">■ STOP</button>
+      </div>
+      <div class="t1-log-head"><span>EVENT LOG</span><button onclick="clearTask1Log()">clear</button></div>
+      <div id="t1Log" class="t1-log mono" aria-live="polite"></div>
+    </div>
 
     <!-- MOTION CONTROLLER (D-PAD & MODES - NO JOYSTICK) -->
     <div class="card">
@@ -2144,6 +2195,123 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Task 1: grid navigation state, map and event log (firmware Task1Controller)
+  // ---------------------------------------------------------------------------
+  // Node grid positions [column W->E, row S->N], as in task1_routes.h
+  const T1_POS = [[2, 0], [1, 0], [0, 0], [0, 1], [1, 1], [2, 1], [2, 2], [1, 2], [0, 2]];
+  const T1_HEADING = { N: 'NORTH', E: 'EAST', S: 'SOUTH', W: 'WEST' };
+  const T1_ANGLE = { N: 0, E: 90, S: 180, W: 270 };
+  const T1_START = [190, 196]; // START box (south-east of node 0)
+  const t1xy = (n) => [50 + T1_POS[n][0] * 60, 170 - T1_POS[n][1] * 60];
+
+  function task1Cmd(action) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ cmd: "task1", action: action }));
+    }
+    const msg = { start_north: '▶ Task 1: start facing NORTH', start_west: '▶ Task 1: start facing WEST',
+                  ball: '⚾ Task 1: simulated ball', stop: '■ Task 1: stop' };
+    showTrimToast(msg[action] || action);
+  }
+
+  function setT1(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  function renderTask1(s) {
+    const color = s.state === 'DONE' ? 'var(--accent-green)'
+      : s.state === 'FAILED' ? 'var(--accent-red)'
+      : s.active ? 'var(--accent-cyan)' : 'var(--text-muted)';
+    const pill = document.getElementById('t1State');
+    pill.textContent = s.state.replace(/_/g, ' ');
+    pill.style.color = color;
+
+    const started = s.active || s.node >= 0 || s.state !== 'IDLE';
+    setT1('t1StateTxt', s.state + '  (' + (s.state_ms / 1000).toFixed(1) + ' s)');
+    setT1('t1Facing', started ? T1_HEADING[s.facing] : '–');
+    setT1('t1Node', started ? (s.node >= 0 ? s.node : 'start') + ' → ' + (s.target >= 0 ? s.target : '–') : '–');
+    setT1('t1Heading', started ? T1_HEADING[s.heading] : '–');
+    setT1('t1Route', started && s.route.length
+      ? s.route.map((n, i) => (i === s.route_idx && s.active ? '[' + n + ']' : String(n))).join(' ') + (s.recovering ? '  (recovery)' : '')
+      : '–');
+    setT1('t1Ball', s.ball_handled ? 'at node ' + s.ball_node + ' · ' + (s.grab_enabled ? 'grabbed' : 'signalled')
+      : s.ball_node >= 0 ? 'at node ' + s.ball_node + ' · ' + (s.grab_enabled ? 'grabbing…' : 'blinking red…')
+      : started ? 'searching' : '–');
+    setT1('t1Front', s.front_mm === null ? 'out of range' : s.front_mm + ' mm (ball ≤ ' + s.ball_detect_mm + ')');
+    setT1('t1Junc', s.junction + ' · 0x' + s.line_mask.toString(16).toUpperCase().padStart(2, '0'));
+    setT1('t1Dist', s.dist_mm + ' mm');
+    const ev = document.getElementById('t1Event');
+    ev.textContent = s.event;
+    ev.style.borderLeftColor = color;
+    if (s.active) setT1('ctrlMode', 'TASK 1');
+    drawTask1Map(s);
+  }
+
+  function drawTask1Map(s) {
+    const svg = document.getElementById('t1Map');
+    if (!svg) return;
+    const line = (x1, y1, x2, y2, st) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" style="${st}"/>`;
+    const grid = 'stroke:#475569;stroke-width:5;stroke-linecap:round';
+    let g = '';
+    // Arena lines as on the sheet (rows/columns with their extensions to the edges)
+    g += line(10, 170, 210, 170, grid) + line(50, 110, 170, 110, grid) + line(10, 50, 210, 50, grid);
+    g += line(50, 10, 50, 170, grid) + line(110, 50, 110, 170, grid) + line(170, 50, 170, 210, grid);
+    g += `<rect x="12" y="12" width="36" height="36" rx="4" style="fill:rgba(52,211,153,0.10);stroke:var(--accent-green);stroke-dasharray:3 2"/>`;
+    g += `<text x="30" y="34" text-anchor="middle" style="fill:var(--accent-green);font:700 9px sans-serif">END</text>`;
+    g += `<text x="${T1_START[0]}" y="${T1_START[1] + 18}" text-anchor="middle" style="fill:var(--text-muted);font:700 8px sans-serif">START</text>`;
+
+    // Planned route: done part dim, remaining part bright
+    if (s.route && s.route.length > 1 && (s.active || s.state === 'DONE')) {
+      const pts = s.route.map(t1xy);
+      const split = Math.max(0, Math.min(s.route_idx - 1, pts.length - 1));
+      const poly = (arr, st) => arr.length > 1 ? `<polyline points="${arr.map((p) => p.join(',')).join(' ')}" style="fill:none;${st}"/>` : '';
+      g += poly(pts.slice(0, split + 1), 'stroke:rgba(56,189,248,0.30);stroke-width:3');
+      g += poly(pts.slice(split), 'stroke:var(--accent-cyan);stroke-width:3;stroke-dasharray:6 4');
+    }
+
+    // Nodes (target ringed, ball holder blue)
+    for (let n = 0; n < 9; n++) {
+      const [x, y] = t1xy(n);
+      const isBall = n === s.ball_node;
+      g += `<circle cx="${x}" cy="${y}" r="9" style="fill:${isBall ? '#1d4ed8' : '#0f172a'};stroke:${n === s.target ? 'var(--accent-amber)' : '#64748b'};stroke-width:${n === s.target ? 3 : 1.5}"/>`;
+      g += `<text x="${x}" y="${y + 3.5}" text-anchor="middle" style="fill:#e2e8f0;font:700 10px sans-serif">${n}</text>`;
+      if (isBall) g += `<text x="${x + 13}" y="${y - 9}" style="fill:#93c5fd;font:700 8px sans-serif">${s.ball_handled ? '✓' : 'BALL'}</text>`;
+    }
+
+    // Robot: at the last node, partway towards the target while driving
+    if (s.active || s.state === 'DONE' || s.state === 'FAILED') {
+      let [x, y] = s.node >= 0 ? t1xy(s.node) : T1_START;
+      if (s.target >= 0 && s.node >= 0 && /FOLLOW|RETURN|REVERSE|SIGNAL|STOP|GRAB/.test(s.state)) {
+        const [tx, ty] = t1xy(s.target);
+        x += (tx - x) * 0.4; y += (ty - y) * 0.4;
+      } else if (s.state === 'DONE') {
+        [x, y] = [30, 30]; // Centre of the NW square
+      }
+      const c = s.state === 'FAILED' ? 'var(--accent-red)' : 'var(--accent-amber)';
+      g += `<g transform="translate(${x},${y}) rotate(${T1_ANGLE[s.heading] || 0})"><polygon points="0,-11 8,7 0,3 -8,7" style="fill:${c};stroke:#020617;stroke-width:1.5"/></g>`;
+    }
+    svg.innerHTML = g;
+  }
+
+  function appendTask1Log(m) {
+    const log = document.getElementById('t1Log');
+    if (!log) return;
+    const row = document.createElement('div');
+    row.textContent = '[' + (m.t / 1000).toFixed(1) + 's] ' + m.state + ': ' + m.msg;
+    if (/FAILED/.test(m.msg)) row.className = 'fail';
+    else if (/complete/.test(m.msg)) row.className = 'done';
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
+    log.appendChild(row);
+    while (log.children.length > 100) log.removeChild(log.firstChild);
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  function clearTask1Log() {
+    const log = document.getElementById('t1Log');
+    if (log) log.textContent = '';
+  }
+
   // WebSocket connection. No simulated values: while the robot is not
   // connected the page is covered by the red DISCONNECTED overlay.
   const LINK_TIMEOUT_MS = 4000;    // No message this long = robot gone (IMU calibration blocks ~2.4 s)
@@ -2278,6 +2446,10 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
           const parsed = JSON.parse(evt.data);
           if (parsed.type === 'settings') {
             populateSettings(parsed);
+          } else if (parsed.type === 'task1') {
+            renderTask1(parsed);
+          } else if (parsed.type === 'task1_log') {
+            appendTask1Log(parsed);
           } else if (parsed.type === 'trims') {
             for (let i = 0; i < 8; i++) currentTrims[i] = parsed.trims[i] || 0.0;
             updateAllTrimDisplays();
@@ -2292,6 +2464,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(
   window.onload = () => {
     connectWS();
     setInterval(linkWatchdog, 500);
+    drawTask1Map({ state: 'IDLE', active: false, node: -1, target: -1, ball_node: -1, route: [] });
     updateAllTrimDisplays();
   };
 </script>

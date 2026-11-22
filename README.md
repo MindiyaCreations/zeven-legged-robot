@@ -15,7 +15,7 @@ The robot features an **eight-actuator 5-bar linkage leg mechanism**, direct ESP
 ## 📑 Table of Contents
 
 - [System Architecture](#system-architecture)
-- [Kinematics & Autonomous Maneuvers](#kinematics--autonomous-maneuvers)
+- [Kinematics & Autonomous Maneuvers](#kinematics--autonomous-maneuvers) (incl. [Task 1: Grid Navigation](#task-1-grid-navigation-controlmodetask1))
 - [Hardware & Pin Mapping](#hardware--pin-mapping)
 - [Dual I2C & Sensor Subsystems](#dual-i2c--sensor-subsystems)
 - [FreeRTOS Multi-Core Firmware Design](#freertos-multi-core-firmware-design)
@@ -129,6 +129,32 @@ $$\text{Stride}_{\text{turn}} = k_{\text{step}} \cdot \text{turnEff} \cdot (\tex
 ### Ball Gripper & Pitch-Tilt Release
 - Centralized NVS angles for Home ($75^\circ$), Grab ($20^\circ$), and Release ($140^\circ$).
 - **Pitch-Tilt Release:** Upon release, the front leg height drops by $25\text{ mm}$ while the rear leg height lifts by $25\text{ mm}$, smoothly lowering the ball directly onto the drop zone before leveling back to neutral.
+
+### Task 1: Grid Navigation (`ControlMode::TASK1`)
+3 × 3 line grid, nodes 25 cm apart (numbering and routes in `ESP32/src/task1_routes.h`):
+
+```
+8 --- 7 --- 6        N
+|     |     |      W + E
+3 --- 4 --- 5        S
+|     |     |
+2 --- 1 --- 0    START (south-east of node 0)
+```
+
+- **Start:** select `T1 NORTH` or `T1 WEST` with Button 1 and press Button 0 (see *Physical Buttons* below), or use the UI's START buttons.
+  - North: straight to the line, turn left, nodes `0 1 2 3 4 5 6 7 8`.
+  - West: straight to the line, turn right, nodes `0 5 6 7 4 1 2 3 8`.
+- **Nodes:** every node is a junction; any junction type confirmed on 3 line samples counts as reaching the next node. Turns use the Turn Left/Right Line maneuvers; junctions are ignored for `TASK1_NODE_BLANK_MM` after leaving a node.
+- **Ball holder:** on a leg after node 0, the front ToF at/below `TASK1_BALL_DETECT_MM` means the holder is at the next node. The robot stops and, with `TASK1_GRAB_BALL = false` (current setting), blinks the indicator LED red for 3 s instead of grabbing. It then reverses `TASK1_REVERSE_BALL_GRAB_MM` (10 cm), makes a line U-turn and follows the line back to the previous node.
+- **Recovery:** that node + heading is one of 10 states, each with a route to node 8 that never enters the holder's node: `0E: 0 5 4 3 8`, `0S: 0 1 2 3 8`, `1E: 1 4 3 8`, `2S: 2 1 4 7 8`, `3W: 3 8`, `4W: 4 3 8`, `4N: 4 3 8`, `5S: 5 4 3 8`, `6E: 6 5 4 3 8`, `7N: 7 8`.
+- **Transition to Task 2:** at node 8 (facing N or W) the robot follows the line `TASK1_SQUARE_LEG1_MM`, turns 90° towards the square north-west of node 8 (left if facing N, right if facing W) and walks `TASK1_SQUARE_LEG2_MM` into its centre.
+- **Debug:** the dashboard's *Task 1 · Grid Navigation* card shows the state, node, heading, route, ball, front ToF, junction and leg distance on a live grid map, plus an event log (WebSocket `{"type":"task1"}` status and `{"type":"task1_log"}` events). `⚾ SIMULATE BALL` (`{"cmd":"task1","action":"ball"}`) tests the recovery routes without a ball holder. The same events are printed on serial as `[TASK1] ...`.
+- All distances, thresholds and timeouts are constants in `config.h` (Task 1 section).
+
+### Physical Buttons (GPIO 39 / 40) & OLED
+- **Button 1** selects the next mode (only while the robot is idle): `T1 NORTH` → `T1 WEST` → `LINE` → `LINE 90` → `WALL` → `GRAB` → `RELEASE` → `COLOR` → back to `T1 NORTH`.
+- **Button 0** starts the selected mode, or stops the robot if anything is running.
+- While idle the OLED shows the selected mode in large text and `B0:start B1:next n/8`; while running it shows the active mode and its live status. The list is `BUTTON_MODES` in `main.cpp`.
 
 ---
 

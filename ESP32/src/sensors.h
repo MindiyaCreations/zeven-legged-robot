@@ -167,6 +167,13 @@ public:
 
     float getYaw() const { return imu.yaw_deg; }
 
+    // Status indicator WS2812B (GPIO 42). Call on changes only: each call
+    // pushes all three LEDs.
+    void setIndicator(const CRGB &c) {
+        _ledIndicator[0] = c;
+        FastLED.show();
+    }
+
     /**
      * Zero-rate gyro bias and stationary attitude calibration.
      * Call when robot is stationary (e.g. standing stable).

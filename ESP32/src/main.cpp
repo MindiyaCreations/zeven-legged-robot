@@ -18,6 +18,7 @@
 #include "sensors.h"
 #include "servo_ctrl.h"
 #include "settings.h"
+#include "task1_routes.h"
 #include "web_ui_gz.h"
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
@@ -63,7 +64,8 @@ enum class ControlMode : uint8_t {
   LINE_FOLLOW_90 = 3, // Autonomous line follow WITH 90 deg turn spot turning
   WALL_FOLLOW_AUTO = 4,
   WALL_FOLLOW_LEFT = 5,
-  WALL_FOLLOW_RIGHT = 6
+  WALL_FOLLOW_RIGHT = 6,
+  TASK1 = 7 // Task 1 grid navigation (Task1Controller)
 };
 ControlMode currentMode = ControlMode::STOP;
 
@@ -86,7 +88,8 @@ enum class CmdType {
   CALIBRATE_IMU,
   RESET_TRIMS,
   APPLY_SETTINGS,
-  CLIENT_LOST // A WebSocket client disconnected
+  CLIENT_LOST, // A WebSocket client disconnected
+  TASK1        // text: start_north / start_west / ball (simulated) / stop
 };
 
 struct RobotCommand {
@@ -123,6 +126,7 @@ JointTargets currentTargets;
 // Forward Declarations
 void resetWallFollowState();
 void resetLineFollowState();
+void updateLinePid();
 
 // Queue a command without payload for the main loop
 static void queueCmd(CmdType type, const char *text = nullptr, bool viaWs = false) {
@@ -210,8 +214,10 @@ String serializeSettingsJson() {
   return out;
 }
 
-void sendAllSettingsWs(AsyncWebSocketClient *client = nullptr) {
-  String out = serializeSettingsJson();
+// Send a text frame to one client, or to every connected client
+static void wsSendText(const String &out, AsyncWebSocketClient *client = nullptr) {
+  if (!client && ws.count() == 0)
+    return;
   if (xSemaphoreTake(g_wsMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
     if (client && client->status() == WS_CONNECTED && client->canSend()) {
       client->text(out);
@@ -224,6 +230,10 @@ void sendAllSettingsWs(AsyncWebSocketClient *client = nullptr) {
     }
     xSemaphoreGive(g_wsMutex);
   }
+}
+
+void sendAllSettingsWs(AsyncWebSocketClient *client = nullptr) {
+  wsSendText(serializeSettingsJson(), client);
 }
 
 // A settings edit from WS/REST: copy + bounds-check the fields, save if
@@ -318,7 +328,8 @@ struct ManeuverController {
       Serial.println(F("[MANEUVER] Ignored: grab/release sequence running"));
       return;
     }
-    gaitCtrl.setGait(GAIT_TROT);
+    if (gaitCtrl.robotAtRest()) // Gait can only change while standing (else it just warns)
+      gaitCtrl.setGait(GAIT_TROT);
     type = m;
     returnMode = resumeMode;
     if (def().forwardFirst) {
@@ -446,6 +457,564 @@ private:
 static ManeuverController g_maneuver;
 
 // -----------------------------------------------------------------------------
+//  Task 1: Grid Navigation
+// -----------------------------------------------------------------------------
+// START -> walk straight to the first line -> turn onto it (left facing N,
+// right facing W) -> drive the search route node by node (junction = node).
+// When the front ToF sees the ball holder on a leg: stop, grab the ball (or,
+// with TASK1_GRAB_BALL false, blink the indicator red), back off
+// TASK1_REVERSE_BALL_GRAB_MM, U-turn on the line and follow it back to the
+// previous node, then take that state's recovery route to node 8 (never
+// entering the holder's node). From node 8 (facing N or W) walk into the
+// centre of the square north-west of it. Grid model + routes: task1_routes.h.
+enum class Task1State : uint8_t {
+  IDLE = 0,
+  SEEK_LINE,      // Walk straight (IMU heading hold) until the line sensor sees a line
+  TURN_ONTO_LINE, // Line turn onto the first line
+  FOLLOW,         // Line follow to the next route node (junction = node reached)
+  NODE_TURN,      // Line turn at a node towards the next one
+  BALL_SIGNAL,    // Ball holder ahead: stop and blink the indicator red
+  BALL_STOP,      // Ball holder ahead: stop and wait to stand still (grab enabled)
+  BALL_GRAB,      // Grab sequence running
+  BALL_REVERSE,   // Walk back TASK1_REVERSE_BALL_GRAB_MM
+  BALL_UTURN,     // Line U-turn
+  BALL_RETURN,    // Line follow back to the previous node
+  SQUARE_LEG1,    // Node 8: follow the line half a square
+  SQUARE_TURN,    // 90° IMU turn towards the square
+  SQUARE_LEG2,    // Walk (IMU heading hold) into the square centre
+  DONE,
+  FAILED
+};
+static const char *const TASK1_STATE_NAMES[] = {
+    "IDLE",        "SEEK_LINE",   "TURN_ONTO_LINE", "FOLLOW",      "NODE_TURN", "BALL_SIGNAL",
+    "BALL_STOP",   "BALL_GRAB",   "BALL_REVERSE",   "BALL_UTURN",  "BALL_RETURN",
+    "SQUARE_LEG1", "SQUARE_TURN", "SQUARE_LEG2",    "DONE",        "FAILED"};
+static_assert(sizeof(TASK1_STATE_NAMES) / sizeof(TASK1_STATE_NAMES[0]) ==
+                  (size_t)Task1State::FAILED + 1,
+              "TASK1_STATE_NAMES must match Task1State");
+
+static bool isJunction(JunctionType j) {
+  return j == JunctionType::T_JUNCTION || j == JunctionType::LEFT_TURN ||
+         j == JunctionType::RIGHT_TURN;
+}
+
+struct Task1Controller {
+  Task1State state = Task1State::IDLE;
+  uint32_t stateStartMs = 0;
+  Heading facing = HEAD_N;  // Start orientation (button / UI)
+  Heading heading = HEAD_N; // Current heading on the grid
+  int8_t node = -1;         // Last node reached (-1 = none yet)
+  Task1Route route = {0, {}};
+  uint8_t routeIdx = 0;     // route.nodes[routeIdx] = node being driven to
+  bool recovering = false;  // Driving a recovery route (ball already handled)
+  bool ballHandled = false; // Ball grabbed (or signalled) on this run
+  int8_t ballNode = -1;     // Node with the ball holder, once seen
+  int8_t ballFromNode = -1; // Node the robot came from when it saw the holder
+  int8_t squareTurn = 0;    // -1 left / +1 right at the end of SQUARE_LEG1
+  float blankMm = 0.0f;     // Junctions are ignored until this far into the leg
+  float holdYaw = 0.0f;     // Heading hold target while walking off the line
+  bool ledOn = false;       // Red blink phase (BALL_SIGNAL)
+  char lastEvent[112] = "Idle";
+  volatile bool statusDirty = true; // Push the status to the UI now (any task)
+  uint32_t lastStatusMs = 0;
+
+  // Debouncers, advanced once per new sensor sample (line / front ToF ~30 Hz)
+  uint8_t juncCount = 0, lineCount = 0, ballCount = 0;
+  uint32_t juncSampleMs = 0, lineSampleMs = 0, ballSampleMs = 0;
+
+  bool active() const {
+    return state != Task1State::IDLE && state != Task1State::DONE &&
+           state != Task1State::FAILED;
+  }
+  const char *stateName() const { return TASK1_STATE_NAMES[(int)state]; }
+
+  // Node the robot is heading for (-1 = none)
+  int8_t targetNode() const {
+    switch (state) {
+    case Task1State::SEEK_LINE:
+    case Task1State::TURN_ONTO_LINE:
+    case Task1State::FOLLOW:
+    case Task1State::NODE_TURN:
+      return routeIdx < route.len ? route.nodes[routeIdx] : -1;
+    case Task1State::BALL_REVERSE:
+    case Task1State::BALL_UTURN:
+    case Task1State::BALL_RETURN:
+      return ballFromNode;
+    default:
+      return -1;
+    }
+  }
+
+  void start(Heading f) {
+    if (gaitCtrl.grabBusy()) {
+      log("Start refused: grab/release sequence running");
+      return;
+    }
+    facing = heading = f;
+    node = -1;
+    route = (f == HEAD_N) ? ROUTE_START_NORTH : ROUTE_START_WEST;
+    routeIdx = 0;
+    recovering = ballHandled = false;
+    ballNode = ballFromNode = -1;
+    currentMode = ControlMode::TASK1;
+    if (gaitCtrl.robotAtRest())
+      gaitCtrl.setGait(GAIT_TROT);
+    holdYaw = sensors.getYaw();
+    lineCount = 0;
+    lineSampleMs = sensors.line.timestamp_ms;
+    gaitCtrl.walkForward();
+    enter(Task1State::SEEK_LINE);
+    log("Start facing %s: walking straight to the first line", f == HEAD_N ? "NORTH" : "WEST");
+  }
+
+  // Stopped from outside (stop button, another mode/command). The caller owns the legs.
+  void abort(const char *why) {
+    if (!active())
+      return;
+    enter(Task1State::IDLE);
+    log("Stopped (%s)", why);
+  }
+
+  // Test hook: act as if the front ToF had just seen the ball holder
+  void simulateBall() {
+    if (state == Task1State::FOLLOW && !ballHandled && !recovering && routeIdx > 0)
+      onBall(true);
+    else
+      log("Simulated ball ignored: only on a search leg after node 0 (state %s)", stateName());
+  }
+
+  void update() {
+    const uint32_t elapsed = millis() - stateStartMs;
+    switch (state) {
+    case Task1State::SEEK_LINE:
+      holdHeading();
+      if (lineSeen()) {
+        const int8_t turn = (facing == HEAD_N) ? -1 : +1; // N: turn left, W: turn right
+        heading = turnedHeading(heading, turn);
+        enter(Task1State::TURN_ONTO_LINE);
+        log("Line found -> turning %s onto it (now facing %s), on to node %d",
+            turn < 0 ? "left" : "right", HEADING_NAME[heading], route.nodes[0]);
+        g_maneuver.start(turn < 0 ? ManeuverType::TURN_LEFT_LINE : ManeuverType::TURN_RIGHT_LINE,
+                         ControlMode::TASK1);
+      } else if (elapsed > TASK1_SEEK_LINE_TIMEOUT_MS) {
+        fail("no line found within %lu s", (unsigned long)(TASK1_SEEK_LINE_TIMEOUT_MS / 1000));
+      }
+      break;
+
+    case Task1State::TURN_ONTO_LINE:
+      if (!g_maneuver.isActive())
+        startFollow(Task1State::FOLLOW, 0.0f); // No crossing line near: detect node 0 at once
+      break;
+
+    case Task1State::NODE_TURN:
+      if (!g_maneuver.isActive())
+        startFollow(Task1State::FOLLOW, TASK1_NODE_BLANK_MM);
+      break;
+
+    case Task1State::FOLLOW:
+    case Task1State::BALL_RETURN: {
+      trackLine();
+      const bool junction = junctionConfirmed() && gaitCtrl.getDistanceWalked() >= blankMm;
+      if (state == Task1State::FOLLOW) {
+        // The holder is never at node 0, so look for it from the second leg on
+        if (!ballHandled && !recovering && routeIdx > 0 && ballAhead()) {
+          onBall(false);
+          break;
+        }
+        if (junction) {
+          arrive(route.nodes[routeIdx]);
+          break;
+        }
+      } else if (junction) {
+        backAtNode();
+        break;
+      }
+      if (elapsed > TASK1_LEG_TIMEOUT_MS)
+        fail("node %d not reached within %lu s", targetNode(),
+             (unsigned long)(TASK1_LEG_TIMEOUT_MS / 1000));
+      break;
+    }
+
+    case Task1State::BALL_SIGNAL: {
+      // Robot ramps to a stop while the indicator blinks red at 4 Hz
+      const bool on = ((elapsed / 125) % 2) == 0;
+      if (on != ledOn) {
+        ledOn = on;
+        sensors.setIndicator(on ? CRGB::Red : CRGB::Black);
+      }
+      if (elapsed >= TASK1_BALL_SIGNAL_MS)
+        afterBall("Ball signalled (red LED)");
+      break;
+    }
+
+    case Task1State::BALL_STOP:
+      if (gaitCtrl.robotAtRest() && gaitCtrl.poseSent) {
+        gaitCtrl.startGrab();
+        if (gaitCtrl.grabBusy()) {
+          enter(Task1State::BALL_GRAB);
+          log("Standing still -> grabbing the ball");
+        }
+      } else if (elapsed > TASK1_STEP_TIMEOUT_MS) {
+        fail("robot did not come to rest for the grab");
+      }
+      break;
+
+    case Task1State::BALL_GRAB:
+      if (!gaitCtrl.grabBusy())
+        afterBall("Ball grabbed");
+      else if (elapsed > TASK1_STEP_TIMEOUT_MS)
+        fail("grab sequence did not finish");
+      break;
+
+    case Task1State::BALL_REVERSE:
+      if (gaitCtrl.getDistanceWalked() >= TASK1_REVERSE_BALL_GRAB_MM - rampOutMm()) {
+        heading = turnedHeading(heading, 2);
+        enter(Task1State::BALL_UTURN);
+        log("Reversed ~%.0f mm -> line U-turn (now facing %s)", TASK1_REVERSE_BALL_GRAB_MM,
+            HEADING_NAME[heading]);
+        g_maneuver.start(ManeuverType::UTURN_LINE, ControlMode::TASK1);
+      } else if (elapsed > TASK1_STEP_TIMEOUT_MS) {
+        fail("reverse did not finish");
+      }
+      break;
+
+    case Task1State::BALL_UTURN:
+      if (!g_maneuver.isActive()) {
+        startFollow(Task1State::BALL_RETURN, 0.0f);
+        log("U-turn done -> following the line back to node %d", ballFromNode);
+      }
+      break;
+
+    case Task1State::SQUARE_LEG1:
+      trackLine();
+      if (gaitCtrl.getDistanceWalked() >= TASK1_SQUARE_LEG1_MM - rampOutMm()) {
+        heading = turnedHeading(heading, squareTurn);
+        enter(Task1State::SQUARE_TURN);
+        log("%.0f mm past node 8 -> turning %s (now facing %s)", TASK1_SQUARE_LEG1_MM,
+            squareTurn < 0 ? "left" : "right", HEADING_NAME[heading]);
+        g_maneuver.start(squareTurn < 0 ? ManeuverType::TURN_LEFT_90 : ManeuverType::TURN_RIGHT_90,
+                         ControlMode::TASK1);
+      } else if (elapsed > TASK1_STEP_TIMEOUT_MS) {
+        fail("first square leg did not finish");
+      }
+      break;
+
+    case Task1State::SQUARE_TURN:
+      if (!g_maneuver.isActive()) {
+        holdYaw = sensors.getYaw();
+        gaitCtrl.resetDistanceWalked();
+        gaitCtrl.walkForward();
+        enter(Task1State::SQUARE_LEG2);
+        log("Turn done -> %.0f mm into the square", TASK1_SQUARE_LEG2_MM);
+      }
+      break;
+
+    case Task1State::SQUARE_LEG2:
+      holdHeading();
+      if (gaitCtrl.getDistanceWalked() >= TASK1_SQUARE_LEG2_MM - rampOutMm()) {
+        gaitCtrl.stop();
+        currentMode = ControlMode::STOP;
+        enter(Task1State::DONE);
+        log("Centred on the NW square facing %s - Task 1 complete", HEADING_NAME[heading]);
+      } else if (elapsed > TASK1_STEP_TIMEOUT_MS) {
+        fail("second square leg did not finish");
+      }
+      break;
+
+    default:
+      break;
+    }
+  }
+
+  // Push the status to the UI: at once on a change, else 4 Hz running / 1 Hz idle
+  void publish() {
+    const uint32_t now = millis();
+    if (!statusDirty && now - lastStatusMs < (active() ? 250u : 1000u))
+      return;
+    statusDirty = false;
+    lastStatusMs = now;
+    if (ws.count() == 0)
+      return;
+
+    JsonDocument doc;
+    doc["type"] = "task1";
+    doc["state"] = stateName();
+    doc["active"] = active();
+    doc["state_ms"] = now - stateStartMs;
+    doc["facing"] = HEADING_NAME[facing];
+    doc["heading"] = HEADING_NAME[heading];
+    doc["node"] = node;
+    doc["target"] = targetNode();
+    doc["recovering"] = recovering;
+    JsonArray r = doc["route"].to<JsonArray>();
+    for (uint8_t i = 0; i < route.len; i++)
+      r.add(route.nodes[i]);
+    doc["route_idx"] = routeIdx;
+    doc["ball_node"] = ballNode;
+    doc["ball_from"] = ballFromNode;
+    doc["ball_handled"] = ballHandled;
+    doc["grab_enabled"] = TASK1_GRAB_BALL;
+    const uint16_t front = sensors.tof.lpf_mm[TOF_FRONT];
+    if (sensors.tof.ok[TOF_FRONT] && front != 0xFFFF)
+      doc["front_mm"] = front;
+    else
+      doc["front_mm"] = nullptr;
+    doc["ball_detect_mm"] = TASK1_BALL_DETECT_MM;
+    doc["junction"] = junctionToString(sensors.line.junction);
+    doc["line_mask"] = sensors.line.raw_mask;
+    doc["dist_mm"] = (int)gaitCtrl.getDistanceWalked();
+    doc["event"] = lastEvent;
+    String out;
+    serializeJson(doc, out);
+    wsSendText(out);
+  }
+
+private:
+  void enter(Task1State s) {
+    if (state == Task1State::BALL_SIGNAL && s != Task1State::BALL_SIGNAL && ledOn) {
+      ledOn = false;
+      sensors.setIndicator(CRGB::Black);
+    }
+    state = s;
+    stateStartMs = millis();
+    statusDirty = true;
+  }
+
+  // Event: serial log + WebSocket log line + "last event" in the status
+  __attribute__((format(printf, 2, 3))) void log(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(lastEvent, sizeof(lastEvent), fmt, ap);
+    va_end(ap);
+    Serial.printf("[TASK1] %s\n", lastEvent);
+    statusDirty = true;
+    if (ws.count() == 0)
+      return;
+    JsonDocument doc;
+    doc["type"] = "task1_log";
+    doc["t"] = millis();
+    doc["state"] = stateName();
+    doc["msg"] = lastEvent;
+    String out;
+    serializeJson(doc, out);
+    wsSendText(out);
+  }
+
+  __attribute__((format(printf, 2, 3))) void fail(const char *fmt, ...) {
+    char why[80];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(why, sizeof(why), fmt, ap);
+    va_end(ap);
+    const char *was = stateName();
+    g_maneuver.cancel();
+    currentMode = ControlMode::STOP;
+    gaitCtrl.stop();
+    enter(Task1State::FAILED);
+    log("FAILED in %s: %s", was, why);
+  }
+
+  // Distance the gait still covers after a stop (half a ramp at full stride),
+  // so distance-based stops land on the target instead of overshooting it
+  float rampOutMm() const {
+    return 0.5f * gaitCtrl.stepLength * (float)RAMP_MS / (float)gaitCtrl.cycleMs;
+  }
+
+  // Start a line-following leg; junctions count only after `blank` mm
+  void startFollow(Task1State s, float blank) {
+    gaitCtrl.resetDistanceWalked();
+    blankMm = blank;
+    resetLineFollowState();
+    juncCount = 0;
+    juncSampleMs = sensors.line.timestamp_ms;
+    ballCount = 0;
+    ballSampleMs = sensors.tof.sample_ms[TOF_FRONT];
+    gaitCtrl.walkForward();
+    enter(s);
+  }
+
+  // Line PID on clean samples. While a junction (or the line just crossed)
+  // is under the array the centroid is skewed, so the steer is held instead.
+  void trackLine() {
+    if (isJunction(sensors.line.junction)) {
+      pid.last_sample_ms = sensors.line.timestamp_ms;
+      pid.have_prev = false;
+    } else {
+      updateLinePid();
+    }
+    gaitCtrl.strideTarget = sensors.line.on_line ? 1.0f : 0.5f;
+    gaitCtrl.turnTarget = 0.0f;
+    gaitCtrl.liftTarget = 1.0f;
+  }
+
+  // Walking off the line: IMU heading hold (same gain as the wall follower)
+  void holdHeading() {
+    const float maxSteer = g_settings.line.max_steer;
+    gaitCtrl.steerTarget = constrain(-WALL_IMU_KP * wrapDeg180(sensors.getYaw() - holdYaw),
+                                     -maxSteer, maxSteer);
+    gaitCtrl.strideTarget = 1.0f;
+    gaitCtrl.turnTarget = 0.0f;
+    gaitCtrl.liftTarget = 1.0f;
+  }
+
+  // Start: the line sensor sees a line on 2 consecutive new samples
+  bool lineSeen() {
+    const LineSnapshot &ln = sensors.line;
+    if (ln.timestamp_ms != lineSampleMs) {
+      lineSampleMs = ln.timestamp_ms;
+      lineCount = ln.on_line ? (uint8_t)min(lineCount + 1, 255) : 0;
+    }
+    return lineCount >= 2;
+  }
+
+  // Any junction type on JUNCTION_CONFIRM_SAMPLES consecutive new samples
+  bool junctionConfirmed() {
+    const LineSnapshot &ln = sensors.line;
+    if (ln.timestamp_ms != juncSampleMs) {
+      juncSampleMs = ln.timestamp_ms;
+      juncCount = isJunction(ln.junction) ? (uint8_t)min(juncCount + 1, 255) : 0;
+    }
+    return juncCount >= JUNCTION_CONFIRM_SAMPLES;
+  }
+
+  // Ball holder: front ToF at/below TASK1_BALL_DETECT_MM on consecutive new samples
+  bool ballAhead() {
+    const ToFSnapshot &t = sensors.tof;
+    if (t.sample_ms[TOF_FRONT] != ballSampleMs) {
+      ballSampleMs = t.sample_ms[TOF_FRONT];
+      const uint16_t d = t.lpf_mm[TOF_FRONT];
+      const bool close = t.ok[TOF_FRONT] && d != 0xFFFF && d <= TASK1_BALL_DETECT_MM;
+      ballCount = close ? (uint8_t)min(ballCount + 1, 255) : 0;
+    }
+    return ballCount >= TASK1_BALL_CONFIRM_SAMPLES;
+  }
+
+  void onBall(bool simulated) {
+    ballNode = route.nodes[routeIdx];
+    ballFromNode = node;
+    gaitCtrl.stop();
+    enter(TASK1_GRAB_BALL ? Task1State::BALL_STOP : Task1State::BALL_SIGNAL);
+    const uint16_t d = sensors.tof.lpf_mm[TOF_FRONT];
+    log("%sBall holder ahead at node %d (front ToF %d mm) -> stop, %s", simulated ? "[SIMULATED] " : "",
+        ballNode, d == 0xFFFF ? -1 : (int)d, TASK1_GRAB_BALL ? "grab" : "blink red 3 s");
+  }
+
+  // Ball grabbed or signalled: back off before the U-turn
+  void afterBall(const char *what) {
+    ballHandled = true;
+    gaitCtrl.resetDistanceWalked();
+    gaitCtrl.walkBackward();
+    enter(Task1State::BALL_REVERSE);
+    log("%s -> reversing %.0f mm", what, TASK1_REVERSE_BALL_GRAB_MM);
+  }
+
+  // Back at the node the robot came from: switch to that state's recovery route
+  void backAtNode() {
+    const Task1Route *r =
+        (ballFromNode >= 0) ? findRecoveryRoute((uint8_t)ballFromNode, heading) : nullptr;
+    if (!r) {
+      fail("no recovery route for node %d facing %s", ballFromNode, HEADING_NAME[heading]);
+      return;
+    }
+    route = *r;
+    routeIdx = 0;
+    recovering = true;
+    char path[32];
+    routeText(path, sizeof(path));
+    log("Back at node %d facing %s -> recovery route %s", ballFromNode, HEADING_NAME[heading], path);
+    arrive((uint8_t)ballFromNode);
+  }
+
+  // Node route.nodes[routeIdx] reached: go straight / turn towards the next one
+  void arrive(uint8_t n) {
+    node = (int8_t)n;
+    if (routeIdx + 1 >= route.len) {
+      if (n == 8)
+        startSquare();
+      else
+        fail("route ended at node %d instead of 8", n);
+      return;
+    }
+    const uint8_t next = route.nodes[routeIdx + 1];
+    Heading want;
+    if (!headingBetween(n, next, want)) {
+      fail("route error: node %d -> %d are not neighbours", n, next);
+      return;
+    }
+    const int8_t turn = turnBetween(heading, want);
+    if (turn == 2) {
+      fail("node %d -> %d would need an about-turn", n, next);
+      return;
+    }
+    routeIdx++;
+    static const char *const TURN_NAME[3] = {"turn left", "straight on", "turn right"};
+    log("Node %d reached facing %s -> %s to node %d", n, HEADING_NAME[heading],
+        TURN_NAME[turn + 1], next);
+    if (turn == 0) {
+      startFollow(Task1State::FOLLOW, TASK1_NODE_BLANK_MM); // Cross the junction
+      return;
+    }
+    heading = want;
+    enter(Task1State::NODE_TURN);
+    g_maneuver.start(turn < 0 ? ManeuverType::TURN_LEFT_LINE : ManeuverType::TURN_RIGHT_LINE,
+                     ControlMode::TASK1);
+  }
+
+  // Node 8 facing N: along the line north, then left (W) into the square.
+  // Facing W: along the line west, then right (N).
+  void startSquare() {
+    if (heading == HEAD_N)
+      squareTurn = -1;
+    else if (heading == HEAD_W)
+      squareTurn = +1;
+    else {
+      fail("reached node 8 facing %s (expected N or W)", HEADING_NAME[heading]);
+      return;
+    }
+    log("Node 8 reached facing %s -> %.0f mm on, turn %s, %.0f mm into the NW square",
+        HEADING_NAME[heading], TASK1_SQUARE_LEG1_MM, squareTurn < 0 ? "left" : "right",
+        TASK1_SQUARE_LEG2_MM);
+    startFollow(Task1State::SQUARE_LEG1, 1e9f); // Follow the line; no node detection
+  }
+
+  void routeText(char *buf, size_t len) const {
+    size_t pos = 0;
+    buf[0] = '\0';
+    for (uint8_t i = 0; i < route.len && pos + 3 < len; i++)
+      pos += snprintf(buf + pos, len - pos, i ? "-%d" : "%d", route.nodes[i]);
+  }
+};
+
+static Task1Controller g_task1;
+
+// -----------------------------------------------------------------------------
+//  Physical-button mode selector: Button 1 picks, Button 0 starts / stops
+// -----------------------------------------------------------------------------
+struct ButtonMode {
+  const char *name; // Shown on the OLED in the size-2 font (max 10 chars)
+  CmdType type;     // Command queued when Button 0 starts it
+  const char *text; // Command text (nullptr = none)
+};
+static const ButtonMode BUTTON_MODES[] = {
+    {"T1 NORTH", CmdType::TASK1, "start_north"},  // Task 1, robot placed facing North
+    {"T1 WEST", CmdType::TASK1, "start_west"},    // Task 1, robot placed facing West
+    {"LINE", CmdType::MODE, "follow_line"},       // Smooth PID line follow
+    {"LINE 90", CmdType::MODE, "follow_line_90"}, // Line follow with 90° junction turns
+    {"WALL", CmdType::MODE, "follow_wall_auto"},  // Wall follow (auto: corridor / one wall)
+    {"GRAB", CmdType::GRAB, nullptr},             // Ball grab sequence
+    {"RELEASE", CmdType::RELEASE, nullptr},       // Ball release (pitch tilt)
+    {"COLOR", CmdType::READ_COLOR, nullptr},      // One colour reading (~0.9 s)
+};
+constexpr uint8_t BUTTON_MODE_COUNT = sizeof(BUTTON_MODES) / sizeof(BUTTON_MODES[0]);
+static uint8_t g_buttonMode = 0; // Entry Button 0 starts
+
+// Anything moving or sequencing: Button 0 then means "stop"
+static bool robotBusy() {
+  return currentMode != ControlMode::STOP || g_maneuver.isActive() || g_task1.active() ||
+         gaitCtrl.grabBusy();
+}
+
+// -----------------------------------------------------------------------------
 //  Command Processor (runs in the main loop)
 // -----------------------------------------------------------------------------
 // ACTION names that start an autonomous maneuver
@@ -490,6 +1059,7 @@ static const struct {
 // Soft stop of everything: the gait ramps to rest over RAMP_MS (no leg snap);
 // a running grab is aborted
 static void stopAll() {
+  g_task1.abort("stop");
   g_maneuver.stop();
   currentMode = ControlMode::STOP;
   gaitCtrl.stop();
@@ -498,6 +1068,7 @@ static void stopAll() {
 void processCommand(const RobotCommand &cmd) {
   switch (cmd.type) {
   case CmdType::ACTION:
+    g_task1.abort("manual command"); // Any drive command takes over from Task 1
     for (const auto &a : MANEUVER_ACTIONS) {
       if (strcmp(cmd.text, a.name) == 0) {
         g_maneuver.start(a.type, ControlMode::STOP);
@@ -538,6 +1109,7 @@ void processCommand(const RobotCommand &cmd) {
     }
     for (const auto &m : FOLLOW_MODES) {
       if (strcmp(cmd.text, m.name) == 0) {
+        g_task1.abort("mode change");
         g_maneuver.cancel();
         currentMode = m.mode;
         resetLineFollowState();
@@ -630,6 +1202,19 @@ void processCommand(const RobotCommand &cmd) {
       Serial.println(F("[FAILSAFE] WebSocket client lost -> stopping manual drive"));
       currentMode = ControlMode::STOP;
       gaitCtrl.stop();
+    }
+    break;
+
+  case CmdType::TASK1: // Task 1 is autonomous: it keeps running without a client
+    if (strcmp(cmd.text, "start_north") == 0 || strcmp(cmd.text, "start_west") == 0) {
+      stopAll();
+      g_task1.start(cmd.text[6] == 'w' ? HEAD_W : HEAD_N);
+    } else if (strcmp(cmd.text, "ball") == 0) {
+      g_task1.simulateBall();
+    } else {
+      if (strcmp(cmd.text, "stop") != 0)
+        Serial.printf("[CMD] Unknown task1 action '%s' -> stopping\n", cmd.text);
+      stopAll();
     }
     break;
   }
@@ -906,6 +1491,7 @@ const char* getModeDisplayStr(ControlMode mode) {
     case ControlMode::WALL_FOLLOW_AUTO: return "WALL AUTO";
     case ControlMode::WALL_FOLLOW_LEFT: return "WALL LEFT";
     case ControlMode::WALL_FOLLOW_RIGHT:return "WALL RIGHT";
+    case ControlMode::TASK1:            return "TASK 1";
     default:                            return "UNKNOWN";
   }
 }
@@ -923,20 +1509,39 @@ void updateOLED() {
   snprintf(l1, sizeof(l1), "[%c] %s", wifiChar,
            staOk ? WiFi.localIP().toString().c_str() : "Zeven_AP");
 
-  // Line 2: Running Mode Display (large, prominent)
-  const char *l2 = getModeDisplayStr(currentMode);
+  // Line 2 (large): the running mode, or while idle the mode Button 0 starts
+  const bool idle = !robotBusy();
+  const bool stopMode = (currentMode == ControlMode::STOP);
+  const char *l2 = idle ? BUTTON_MODES[g_buttonMode].name
+                   : (stopMode && g_maneuver.isActive()) ? "TURN"
+                   : (stopMode && gaitCtrl.grabBusy())
+                       ? (gaitCtrl.grabState == RELEASE_WAIT ? "RELEASE" : "GRAB")
+                       : getModeDisplayStr(currentMode);
 
-  // Line 3: Key Telemetry Summary (Yaw & body height)
-  snprintf(l3, sizeof(l3), "Yaw:%+6.1f B:%dmm", wrapDeg180(sensors.getYaw()), (int)gaitCtrl.bodyHeightTarget);
+  // Line 3: button hint while idle, else yaw & body height
+  char yawLine[32];
+  snprintf(yawLine, sizeof(yawLine), "Yaw:%+6.1f B:%dmm", wrapDeg180(sensors.getYaw()),
+           (int)gaitCtrl.bodyHeightTarget);
+  if (idle)
+    snprintf(l3, sizeof(l3), "B0:start B1:next %d/%d", g_buttonMode + 1, BUTTON_MODE_COUNT);
+  else
+    snprintf(l3, sizeof(l3), "%s", yawLine);
 
-  // Line 4: Wall source/error, line error, or hint
+  // Line 4: Wall source/error, line error, Task 1 status, or yaw / stop hint
   if (isWallMode(currentMode)) {
     static const char *const WALL_SRC[5] = {"D", "L", "R", "D", "IMU"};
     snprintf(l4, sizeof(l4), "W:%s E:%+.1f", WALL_SRC[g_wallSource % 5], (float)g_wallErr / 10.0f);
   } else if (currentMode == ControlMode::LINE_FOLLOW || currentMode == ControlMode::LINE_FOLLOW_90) {
     snprintf(l4, sizeof(l4), "Line Err: %+dmm", (int)sensors.line.error_mm);
+  } else if (currentMode == ControlMode::TASK1 || g_task1.state == Task1State::DONE ||
+             g_task1.state == Task1State::FAILED) {
+    // Task 1 state, last node > next node, heading (kept after DONE / FAILED)
+    snprintf(l4, sizeof(l4), "%.11s %d>%d %s", g_task1.stateName(), g_task1.node,
+             g_task1.targetNode(), HEADING_NAME[g_task1.heading]);
+  } else if (idle) {
+    snprintf(l4, sizeof(l4), "%s", yawLine);
   } else {
-    snprintf(l4, sizeof(l4), "Btn0:Start/Stop");
+    snprintf(l4, sizeof(l4), "B0:stop");
   }
 
   static char lastFrame[4 * 32] = "";
@@ -971,36 +1576,32 @@ static bool buttonPressed(uint8_t pin, bool &last, uint32_t &pressMs, uint32_t n
   return pressed;
 }
 
-// Button 0: start (walk forward) / stop. Button 1: cycle
-// STOP/MANUAL -> LINE -> LINE 90 -> WALL AUTO -> STOP.
+// Button 1: select the next mode in BUTTON_MODES (shown on the OLED; only
+// while idle). Button 0: start the selected mode, or stop if anything runs.
 void updateButtons() {
   static bool last0 = HIGH, last1 = HIGH;
   static uint32_t press0 = 0, press1 = 0;
   const uint32_t now = millis();
 
-  if (buttonPressed(PIN_BUTTON0, last0, press0, now)) {
-    const bool start = (currentMode == ControlMode::STOP);
-    Serial.println(start ? F("[BUTTON 0] Pressed -> START ROBOT (FWD)")
-                         : F("[BUTTON 0] Pressed -> STOP ROBOT"));
-    if (start)
-      queueCmd(CmdType::ACTION, "fwd");
-    else
-      queueCmd(CmdType::STOP);
+  if (buttonPressed(PIN_BUTTON1, last1, press1, now)) {
+    if (robotBusy()) {
+      Serial.println(F("[BUTTON 1] Ignored while running (Button 0 stops)"));
+    } else {
+      g_buttonMode = (g_buttonMode + 1) % BUTTON_MODE_COUNT;
+      Serial.printf("[BUTTON 1] Selected %s (%d/%d)\n", BUTTON_MODES[g_buttonMode].name,
+                    g_buttonMode + 1, BUTTON_MODE_COUNT);
+    }
   }
 
-  if (buttonPressed(PIN_BUTTON1, last1, press1, now)) {
-    const char *next = nullptr;
-    if (currentMode == ControlMode::STOP || currentMode == ControlMode::MANUAL)
-      next = "follow_line";
-    else if (currentMode == ControlMode::LINE_FOLLOW)
-      next = "follow_line_90";
-    else if (currentMode == ControlMode::LINE_FOLLOW_90)
-      next = "follow_wall_auto";
-    Serial.printf("[BUTTON 1] Pressed -> %s\n", next ? next : "STOP");
-    if (next)
-      queueCmd(CmdType::MODE, next);
-    else
+  if (buttonPressed(PIN_BUTTON0, last0, press0, now)) {
+    if (robotBusy()) {
+      Serial.println(F("[BUTTON 0] Stop"));
       queueCmd(CmdType::STOP);
+    } else {
+      const ButtonMode &m = BUTTON_MODES[g_buttonMode];
+      Serial.printf("[BUTTON 0] Start %s\n", m.name);
+      queueCmd(m.type, m.text);
+    }
   }
 }
 
@@ -1040,9 +1641,14 @@ void updateServos() {
     }
   }
 
-  // B. Closed-Loop Autonomous Maneuvers & Steering
+  // B. Closed-Loop Autonomous Maneuvers & Steering. Task 1 drives the
+  // maneuver controller for its turns (they return to ControlMode::TASK1).
+  if (g_task1.active() && currentMode != ControlMode::TASK1 && !g_maneuver.isActive())
+    g_task1.abort("mode changed"); // Safety net; commands abort it explicitly
   if (g_maneuver.isActive()) {
     g_maneuver.update(sensors.line.raw_mask, sensors.getYaw());
+  } else if (currentMode == ControlMode::TASK1) {
+    g_task1.update();
   } else if (currentMode == ControlMode::LINE_FOLLOW ||
              currentMode == ControlMode::LINE_FOLLOW_90) {
     executeLineFollow(currentMode == ControlMode::LINE_FOLLOW_90);
@@ -1063,6 +1669,9 @@ void updateServos() {
     g_imuCalPending = false;
     sensors.calibrateIMU(500);
   }
+
+  // E. Task 1 state/debug to the web UI (on change, else 4 Hz running / 1 Hz idle)
+  g_task1.publish();
 }
 
 // -----------------------------------------------------------------------------
@@ -1217,6 +1826,11 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
   }
   if (strcmp(cmd, "get_settings") == 0 || strcmp(cmd, "get_trims") == 0) {
     sendAllSettingsWs();
+    g_task1.statusDirty = true; // Main loop sends the Task 1 status too
+    return;
+  }
+  if (strcmp(cmd, "task1") == 0) {
+    queueCmd(CmdType::TASK1, doc["action"] | "", true);
     return;
   }
   if (strcmp(cmd, "trims") == 0) {
@@ -1274,6 +1888,7 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
                   client->id(), client->remoteIP().toString().c_str(),
                   ESP.getFreeHeap());
     sendAllSettingsWs(client);
+    g_task1.statusDirty = true; // Main loop sends the Task 1 status
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("[WS] Client #%u disconnected\n", client->id());
     queueCmd(CmdType::CLIENT_LOST);

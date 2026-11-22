@@ -86,8 +86,8 @@ constexpr uint8_t OLED_WIDTH    = 128;
 constexpr uint8_t OLED_HEIGHT   = 64;
 
 // Physical Buttons (Active LOW with internal pull-up)
-constexpr uint8_t PIN_BUTTON0 = 39; // Button 0: Start / Stop toggle
-constexpr uint8_t PIN_BUTTON1 = 40; // Button 1: Mode toggle / Auxiliary
+constexpr uint8_t PIN_BUTTON0 = 39; // Button 0: start the selected mode / stop when running
+constexpr uint8_t PIN_BUTTON1 = 40; // Button 1: select the next mode (BUTTON_MODES in main.cpp)
 
 // Bosch BMI160 6-Axis IMU
 constexpr uint8_t BMI160_ADDR = 0x68;
@@ -148,6 +148,19 @@ constexpr float IMU_TURN_LINE_PRE_DEG       = 60.0f; // Pre-turn angle before li
 constexpr float IMU_UTURN_DEG               = 180.0f;// Standalone U-Turn angle from IMU (deg)
 constexpr float IMU_UTURN_LINE_PRE_DEG      = 120.0f;// U-Turn line pre-turn angle before line acquisition (deg)
 constexpr uint32_t IMU_TURN_TIMEOUT_MS_PER_90 = 8000; // Give up on an IMU turn after this per 90° (never under 8 s)
+
+// ── Task 1: Grid Navigation (3x3 nodes, 25 cm apart; routes in task1_routes.h) ─
+constexpr bool     TASK1_GRAB_BALL            = false;  // false: blink the indicator red instead of the grab sequence
+constexpr uint32_t TASK1_BALL_SIGNAL_MS       = 3000;   // Red blink time when TASK1_GRAB_BALL is false
+constexpr float    TASK1_REVERSE_BALL_GRAB_MM = 100.0f; // Back off this far after grabbing the ball (10 cm)
+constexpr uint16_t TASK1_BALL_DETECT_MM       = 80;     // Front ToF at/below this on a leg = ball holder ahead (TUNE)
+constexpr uint8_t  TASK1_BALL_CONFIRM_SAMPLES = 3;      // Consecutive front ToF samples needed (~100 ms)
+constexpr float    TASK1_NODE_BLANK_MM        = 100.0f; // Ignore junctions this far after leaving a node
+constexpr float    TASK1_SQUARE_LEG1_MM       = 125.0f; // Node 8 -> along the line (half of the 25 cm square)
+constexpr float    TASK1_SQUARE_LEG2_MM       = 125.0f; // After the 90° turn -> into the square centre
+constexpr uint32_t TASK1_SEEK_LINE_TIMEOUT_MS = 10000;  // Start: fail if no line is found
+constexpr uint32_t TASK1_LEG_TIMEOUT_MS       = 15000;  // Fail if the next node is not reached
+constexpr uint32_t TASK1_STEP_TIMEOUT_MS      = 20000;  // Fail if a grab / reverse / square step stalls
 
 // ── Wall Following PID & Speed ───────────────────────────────────────────────
 constexpr float DEFAULT_WALL_FOLLOW_MIN = 40.0f;  // Minimum valid wall distance (WALL_FOLLOW_MIN, mm)
