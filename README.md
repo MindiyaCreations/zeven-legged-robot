@@ -49,7 +49,7 @@ Designed in Altium around an **ESP32-S3-WROOM-1**:
 |---|---|
 | ![PCB 3D render](images/pcb_3d_render.png) | ![PCB copper layout](images/pcb_layout.png) |
 
-Full schematic and PCB: [`hardware/Zeven_schematic_and_pcb.pdf`](hardware/Zeven_schematic_and_pcb.pdf).
+Full schematic and PCB: [`hardware/Zeven_schematic_and_pcb.pdf`](hardware/Zeven_schematic_and_pcb.pdf). The complete **Altium design project** — schematic, PCB, 3D STEP model, custom footprint/symbol libraries and Gerber outputs — is in [`hardware/altium/`](hardware/altium).
 
 ## Mechanical design & assembly (CAD)
 
@@ -86,6 +86,6 @@ The full robot was modelled in CAD — the **custom board, servos, five-bar-link
 
 - [`ESP32/`](ESP32) — the robot firmware (PlatformIO): kinematics, sensors, servo control, the web UI and telemetry
 - [`Simulation/`](Simulation) — Gazebo world, five-bar IK, gait and line-sensor models, and the RL PID tuner
-- [`hardware/`](hardware) — schematic & PCB document for the custom board
+- [`hardware/`](hardware) — schematic & PCB document, plus the full Altium project ([`hardware/altium/`](hardware/altium)): source, 3D STEP, libraries and Gerbers
 - [`images/`](images) — board renders, PCB layout, CAD assembly views and the walking clip
 - [`TECHNICAL.md`](TECHNICAL.md) — full engineering documentation
