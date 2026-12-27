@@ -8,7 +8,11 @@
 
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3--WROOM--1-blue) ![FreeRTOS](https://img.shields.io/badge/FreeRTOS_Dual--Core-blue) ![5-bar linkage](https://img.shields.io/badge/5--Bar_Linkage_Legs-blue) ![Gazebo](https://img.shields.io/badge/Gazebo_Sim-blue) ![Altium](https://img.shields.io/badge/Altium_Designer-blue) ![WebSocket telemetry](https://img.shields.io/badge/Binary_WebSocket_Telemetry-blue)
 
-![Zeven custom ESP32-S3 control board — 3D render](images/pcb_3d_render.png)
+<p align="center">
+  <img src="images/zeven_walking.gif" alt="Zeven (K9-X) walking the EN2533 competition arena" width="320">
+</p>
+
+<p align="center"><em>Zeven (K9-X) on the EN2533 arena — autonomous walking on five-bar-linkage legs.</em></p>
 
 > **Team naming:** built by Team **ZEVEN** (the board is stamped "Designed by Zeven"). The same team also won **SLRC 2025** with a separate wheeled robot — two different robots, same team.
 
@@ -47,6 +51,18 @@ Designed in Altium around an **ESP32-S3-WROOM-1**:
 
 Full schematic and PCB: [`hardware/Zeven_schematic_and_pcb.pdf`](hardware/Zeven_schematic_and_pcb.pdf).
 
+## Mechanical design & assembly (CAD)
+
+The full robot was modelled in CAD — the **custom board, servos, five-bar-linkage legs, gripper and sensors** fitted together before anything was printed or soldered.
+
+| Full assembly | Isometric view |
+|---|---|
+| ![Zeven CAD — front three-quarter assembly with ToF sensor](images/cad_assembly_front.jpg) | ![Zeven CAD — isometric assembly](images/cad_assembly_iso.jpg) |
+
+| Servo & sensor detail | Gripper & leg linkage |
+|---|---|
+| ![Zeven CAD — leg servos and underside sensor board](images/cad_detail_servos.jpg) | ![Zeven CAD — gripper and five-bar leg linkage](images/cad_detail_gripper.jpg) |
+
 ## Firmware & control
 
 - **Five-bar inverse kinematics** for leg foot-trajectory control, driving servos via ESP32-S3 **LEDC hardware PWM**.
@@ -71,5 +87,5 @@ Full schematic and PCB: [`hardware/Zeven_schematic_and_pcb.pdf`](hardware/Zeven_
 - [`ESP32/`](ESP32) — the robot firmware (PlatformIO): kinematics, sensors, servo control, the web UI and telemetry
 - [`Simulation/`](Simulation) — Gazebo world, five-bar IK, gait and line-sensor models, and the RL PID tuner
 - [`hardware/`](hardware) — schematic & PCB document for the custom board
-- [`images/`](images) — board renders and layout
+- [`images/`](images) — board renders, PCB layout, CAD assembly views and the walking clip
 - [`TECHNICAL.md`](TECHNICAL.md) — full engineering documentation
