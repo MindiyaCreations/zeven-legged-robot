@@ -76,6 +76,11 @@ The full robot was modelled in CAD — the **custom board, servos, five-bar-link
 - 🥇 **1st Place — EN2533 Robot Design & Competition**, University of Moratuwa.
 - **The only team to complete the full task.**
 
+<p align="center">
+  <img src="images/team_zeven.jpg" alt="Team ZEVEN with Zeven and the live tuning dashboard" width="340"><br>
+  <em>Team ZEVEN with Zeven and the live Wi-Fi tuning dashboard.</em>
+</p>
+
 ## What I learned
 
 - **Simulate before you solder.** Developing gait in Gazebo caught control issues early and de-risked the physical build.
