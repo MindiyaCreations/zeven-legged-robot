@@ -94,3 +94,8 @@ The full robot was modelled in CAD — the **custom board, servos, five-bar-link
 - [`hardware/`](hardware) — schematic & PCB document, plus the full Altium project ([`hardware/altium/`](hardware/altium)): source, 3D STEP, libraries and Gerbers
 - [`images/`](images) — board renders, PCB layout, CAD assembly views and the walking clip
 - [`TECHNICAL.md`](TECHNICAL.md) — full engineering documentation
+
+---
+
+### Team ZEVEN
+Mindiya Karunasinghe · Thisulaka Gunaweera · Chirath Nirodha · Isath Manvidu
