@@ -10,3 +10,7 @@ ESP32/compile_commands.json
 .DS_Store
 ._*
 Thumbs.db
+
+# PlatformIO build output
+ESP32/.pio/
+**/.pio/
