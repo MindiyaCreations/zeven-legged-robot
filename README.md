@@ -14,6 +14,10 @@
 
 <p align="center"><em>Zeven (K9-X) on the EN2533 arena — autonomous walking on five-bar-linkage legs.</em></p>
 
+<p align="center">
+  <a href="https://youtu.be/4Q2xbS3qa9E"><b>▶ Watch Zeven run the EN2533 arena (YouTube)</b></a>
+</p>
+
 > **Team naming:** built by Team **ZEVEN** (the board is stamped "Designed by Zeven"). The same team also won **SLRC 2025** with a separate wheeled robot — two different robots, same team.
 
 > 🔧 **For the deep technical write-up** (system architecture, kinematics math, pin mapping, FreeRTOS task design, telemetry protocol, build/flash instructions) see **[TECHNICAL.md](TECHNICAL.md)**.
